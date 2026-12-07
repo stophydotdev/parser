@@ -41,3 +41,13 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
         })
     );
 }
+
+#[test]
+fn marks_larger_and_bold_lines_as_headings() {
+    let pdf = include_bytes!("fixtures/headings.pdf");
+
+    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    let markdown = &document.pages[0].markdown;
+    assert!(markdown.starts_with("# Results\n\nThe survey reached"));
+    assert!(markdown.contains("census.\n\n## Method details\n\nEach office"));
+}

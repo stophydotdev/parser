@@ -1,10 +1,10 @@
-use super::headings;
+use super::headings::Heading;
 use super::lines::Line;
 use super::tables::Table;
 use crate::model::Block;
 
 /// Assembles a page's lines into headings, paragraphs, and tables.
-pub(super) fn blocks(lines: &[Line], tables: &[Table]) -> Vec<Block> {
+pub(super) fn blocks(lines: &[Line], tables: &[Table], headings: &[Heading]) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();
     let mut index = 0;
@@ -15,19 +15,25 @@ pub(super) fn blocks(lines: &[Line], tables: &[Table]) -> Vec<Block> {
             index = table.last + 1;
             continue;
         }
-        let line = &lines[index];
-        if let Some(level) = headings::level(line) {
+        if let Some(heading) = headings.iter().find(|heading| heading.first == index) {
             flush(&mut blocks, &mut paragraph);
+            let text = lines[heading.first..=heading.last]
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
             blocks.push(Block::Heading {
-                level,
-                text: line.text.clone(),
+                level: heading.level,
+                text,
             });
-        } else {
-            if line.breaks {
-                flush(&mut blocks, &mut paragraph);
-            }
-            paragraph.push(&line.text);
+            index = heading.last + 1;
+            continue;
         }
+        let line = &lines[index];
+        if line.breaks {
+            flush(&mut blocks, &mut paragraph);
+        }
+        paragraph.push(&line.text);
         index += 1;
     }
     flush(&mut blocks, &mut paragraph);

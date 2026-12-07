@@ -48,14 +48,25 @@ pub(super) fn extract(
                 _ => ExtractError::PageFailed { page: number },
             };
             let spans = page::spans(&document, number - 1).map_err(failed)?;
-            let lines = lines::lines(spans);
-            let tables = tables::detect(&lines);
-            Ok(ExtractedPage {
-                number,
-                markdown: render::markdown(&blocks::blocks(&lines, &tables)),
-            })
+            let bounds = document
+                .get_page_media_box(number - 1)
+                .ok()
+                .map(|(_, bottom, _, top)| (bottom, top));
+            Ok((number, lines::lines(spans), bounds))
         })
-        .collect::<Result<_, _>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
+    let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _)| lines));
+    let pages = pages
+        .into_par_iter()
+        .map(|(number, lines, bounds)| {
+            let tables = tables::detect(&lines);
+            let headings = headings::detect(&lines, &fonts, bounds);
+            ExtractedPage {
+                number,
+                markdown: render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+            }
+        })
+        .collect();
     Ok(ExtractedDocument { total_pages, pages })
 }
 

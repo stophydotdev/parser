@@ -9,6 +9,39 @@ pub(super) struct Line {
     pub breaks: bool,
 }
 
+impl Line {
+    /// The font size, to the nearest half point, that most characters use.
+    pub fn font_size(&self) -> f32 {
+        let mut sizes: Vec<(f32, usize)> = Vec::new();
+        for span in &self.spans {
+            let size = half_point(span.font_size);
+            let chars = span.text.chars().count();
+            match sizes.iter_mut().find(|(known, _)| *known == size) {
+                Some((_, total)) => *total += chars,
+                None => sizes.push((size, chars)),
+            }
+        }
+        sizes
+            .into_iter()
+            .max_by_key(|&(_, chars)| chars)
+            .map_or(0.0, |(size, _)| size)
+    }
+
+    /// Nearly every character is bold.
+    pub fn is_bold(&self) -> bool {
+        let (bold, total) = self.spans.iter().fold((0, 0), |(bold, total), span| {
+            let chars = span.text.chars().count();
+            (bold + if span.bold { chars } else { 0 }, total + chars)
+        });
+        bold * 20 >= total * 19
+    }
+}
+
+/// Rounds a font size to the nearest half point.
+pub(super) fn half_point(size: f32) -> f32 {
+    (size * 2.0).round() / 2.0
+}
+
 /// Groups reading-ordered spans into lines.
 pub(super) fn lines(spans: Vec<Span>) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
