@@ -16,8 +16,10 @@ serialization = ["dep:serde"]
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
+quick-xml = "=0.42.0"
 rayon = "1.12"
 thiserror = "2"
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [[bench]]
 name = "extraction"

@@ -6,6 +6,20 @@ pub(crate) enum Block {
         text: String,
     },
     Paragraph(String),
+    /// List items in order. Nesting follows each item's depth.
+    List(Vec<ListItem>),
     /// Rows of cells. The first row is the header.
     Table(Vec<Vec<String>>),
+    /// An image, described by its alternative text.
+    Image {
+        alt: String,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ListItem {
+    /// Nesting depth, from 0 for top-level items.
+    pub depth: u8,
+    pub ordered: bool,
+    pub text: String,
 }
