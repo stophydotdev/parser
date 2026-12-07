@@ -1,0 +1,13 @@
+{
+  "name": "astra-pdf",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@interfere/landmines": "0.4.0",
+    "@uinaf/oxlint-plugin-no-comments": "1.2.1",
+    "oxlint": "1.95.0"
+  },
+  "workspaces": [
+    "packages/wasm"
+  ]
+}

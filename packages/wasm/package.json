@@ -1,0 +1,22 @@
+{
+  "name": "@astra-pdf/wasm",
+  "version": "0.1.0",
+  "description": "In-process PDF-to-Markdown extraction from Rust WebAssembly.",
+  "type": "module",
+  "imports": {
+    "#engine": "./dist/engine.cjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist/index.d.ts", "dist/index.js", "dist/engine.cjs", "dist/engine_bg.wasm"],
+  "scripts": {
+    "build": "cargo build --release --locked --target wasm32-unknown-unknown -p astra-pdf-wasm && wasm-bindgen ../../target/wasm32-unknown-unknown/release/astra_pdf_wasm.wasm --target nodejs --out-dir dist --out-name engine && mv dist/engine.js dist/engine.cjs && mv dist/engine.d.ts dist/engine.d.cts && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

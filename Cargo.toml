@@ -1,0 +1,56 @@
+[workspace]
+members = ["crates/astra-pdf", "crates/astra-pdf-wasm"]
+resolver = "3"
+
+[profile.dev]
+debug = 0
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+perf = { level = "deny", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+complexity = { level = "deny", priority = -1 }
+await_holding_lock = "deny"
+await_holding_invalid_type = "deny"
+disallowed_methods = "deny"
+dbg_macro = "deny"
+exit = "deny"
+get_unwrap = "deny"
+rc_buffer = "deny"
+rc_mutex = "deny"
+rest_pat_in_fully_bound_structs = "deny"
+unnecessary_lazy_evaluations = "deny"
+needless_collect = "deny"
+redundant_clone = "deny"
+inefficient_to_string = "deny"
+large_enum_variant = "deny"
+unnecessary_to_owned = "deny"
+implicit_clone = "deny"
+manual_memcpy = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+large_futures = "deny"
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+struct_excessive_bools = "warn"
+fn_params_excessive_bools = "warn"
+match_same_arms = "warn"
+needless_pass_by_value = "warn"
+unused_async = "warn"
+unnecessary_wraps = "warn"
+redundant_closure_for_method_calls = "warn"
+single_match_else = "warn"
+items_after_statements = "warn"
+too_many_lines = "warn"
+manual_let_else = "warn"
+redundant_else = "warn"
+needless_continue = "warn"
+if_not_else = "warn"
+option_option = "warn"
+unused_self = "warn"
+trivially_copy_pass_by_ref = "warn"
+bool_to_int_with_if = "warn"

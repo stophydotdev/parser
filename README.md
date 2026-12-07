@@ -1,0 +1,67 @@
+# astra-pdf
+
+**PDF text into Markdown, one page at a time.**
+
+`astra-pdf` turns embedded PDF text into Markdown with the original page numbers. Use it for document search or AI tools that cite their sources. It reads the whole PDF by default and accepts a page range when you only need an excerpt.
+
+## TypeScript
+
+```ts
+import { extractPdf } from "@astra-pdf/wasm";
+
+const { pages } = await extractPdf(Bun.file("document.pdf"));
+```
+
+[Build and install the package](packages/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
+
+## AI SDK tool
+
+In your app, install `ai` and `zod` alongside `@astra-pdf/wasm`. Attach the PDF to the tool so the model selects pages from that document.
+
+```ts
+import { extractPdf } from "@astra-pdf/wasm";
+import { tool } from "ai";
+import { z } from "zod";
+
+const pdf = Bun.file("document.pdf");
+const tools = {
+  readPdf: tool({
+    description: "Read a page range from the attached PDF.",
+    inputSchema: z.object({
+      start: z.number().int().positive(),
+      end: z.number().int().positive(),
+    }),
+    execute: (pages) => extractPdf(pdf, { pages }),
+  }),
+};
+```
+
+Pass `tools` to `generateText` or `streamText`. The tool returns the original page numbers and Markdown.
+
+## Benchmark
+
+| Runtime | Pages extracted | Median | p95 |
+| --- | ---: | ---: | ---: |
+| Native Rust | 64 | 131 ms | 417 ms |
+| Native Rust | 100 · first run | 211 ms | 559 ms |
+| Native Rust | 100 · repeat | 219 ms | 481 ms |
+| Bun with WebAssembly | 64 | 162 ms | **452 ms** |
+| Bun with WebAssembly | 100 | 266 ms | **498 ms** |
+
+Each row covers 30 extractions from a 1,337-page PDF loaded into memory on a four-CPU AMD EPYC cloud host. The Bun timings start after the module loads and one warm-up extraction. They include the call into WebAssembly and decoding the result. [Benchmark PDF](https://www.govinfo.gov/content/pkg/USCODE-2023-title5/pdf/USCODE-2023-title5.pdf)
+
+Run the native benchmark on your own PDF with `cargo bench --locked --bench extraction -- file.pdf 64`. Omit the ending page to benchmark the whole document.
+
+## How it works
+
+PDF Oxide reads the text and its position on each page. The library uses that layout to assemble readable lines and paragraphs. A scanned page can return empty Markdown, so applications can send it through a separate OCR step.
+
+## Workspace
+
+- [`crates/astra-pdf`](crates/astra-pdf) contains the Rust engine, fixtures, and benchmarks.
+- [`crates/astra-pdf-wasm`](crates/astra-pdf-wasm) connects the Rust engine to WebAssembly.
+- [`packages/wasm`](packages/wasm) packages the WebAssembly engine for direct TypeScript imports.
+
+## Development
+
+The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. Run `bun run oxlint --deny-warnings packages/wasm/src` to check the TypeScript package. The Rust and TypeScript lint settings follow Stophy's configuration.
