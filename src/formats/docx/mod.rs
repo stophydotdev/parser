@@ -1,6 +1,5 @@
 mod body;
 mod numbering;
-mod package;
 mod pages;
 mod styles;
 mod xml;
@@ -12,15 +11,15 @@ use quick_xml::events::Event;
 
 use self::body::{NoteSet, Notes, Part};
 use self::numbering::{NumberFormat, Numbering};
-use self::package::{Package, Relationships};
 use self::styles::Styles;
-use self::xml::{attr, next};
+use self::xml::next;
+use super::ooxml::{Kind, Package, Relationships, attr};
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
-    Package::open(bytes)
-        .and_then(|mut package| package.main_document())
+    Package::open(bytes, Kind::Docx)
+        .and_then(|mut package| package.main_part())
         .is_ok_and(|main| main.is_some())
 }
 
@@ -35,8 +34,8 @@ pub(super) fn extract(
     {
         return Err(ExtractError::InvalidPageRange);
     }
-    let mut package = Package::open(bytes)?;
-    let main = package.main_document()?.ok_or(ExtractError::InvalidDocx)?;
+    let mut package = Package::open(bytes, Kind::Docx)?;
+    let main = package.main_part()?.ok_or(ExtractError::InvalidDocx)?;
     let relationships = package.relationships(&main)?;
     let styles = match read(&mut package, &relationships, "styles")? {
         Some(xml) => Styles::parse(&xml)?,
@@ -72,7 +71,7 @@ pub(super) fn extract(
             endnote_format,
         ),
     };
-    let xml = package.part(&main)?.ok_or(ExtractError::InvalidDocx)?;
+    let xml = package.text(&main)?.ok_or(ExtractError::InvalidDocx)?;
     let part = Part {
         styles: &styles,
         numbering: &numbering,
@@ -107,7 +106,7 @@ fn read(
     kind: &str,
 ) -> Result<Option<String>, ExtractError> {
     match relationships.part(kind) {
-        Some(name) => package.part(name),
+        Some(name) => package.text(name),
         None => Ok(None),
     }
 }
@@ -122,7 +121,7 @@ fn notes(
     let Some(name) = relationships.part(kind) else {
         return Ok(HashMap::new());
     };
-    let Some(xml) = package.part(name)? else {
+    let Some(xml) = package.text(name)? else {
         return Ok(HashMap::new());
     };
     let relationships = package.relationships(name)?;

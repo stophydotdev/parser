@@ -1,10 +1,10 @@
-use std::borrow::Cow;
 use std::str::FromStr;
 
+use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
-use quick_xml::{Reader, XmlVersion};
 
 use crate::ExtractError;
+use crate::formats::ooxml::attr;
 
 pub(super) type XmlReader<'x> = Reader<&'x [u8]>;
 
@@ -17,16 +17,6 @@ pub(super) fn skip(reader: &mut XmlReader<'_>, start: &BytesStart<'_>) -> Result
         .read_to_end(start.name())
         .map(drop)
         .map_err(|_| ExtractError::InvalidDocx)
-}
-
-/// Reads an attribute by its local name, ignoring any namespace prefix.
-pub(super) fn attr<'a>(element: &'a BytesStart<'_>, name: &str) -> Option<Cow<'a, str>> {
-    element
-        .attributes()
-        .with_checks(false)
-        .flatten()
-        .find(|attribute| attribute.key.local_name().as_ref() == name)
-        .and_then(|attribute| attribute.normalized_value(XmlVersion::Implicit1_0).ok())
 }
 
 pub(super) fn number<T: FromStr>(element: &BytesStart<'_>) -> Option<T> {

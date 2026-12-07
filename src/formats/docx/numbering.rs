@@ -5,8 +5,9 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::styles::Styles;
-use super::xml::{attr, is_on, next, number, skip};
+use super::xml::{is_on, next, number, skip};
 use crate::ExtractError;
+use crate::formats::ooxml::attr;
 
 const LEVELS: usize = 9;
 /// The longest level text and label kept, so one definition cannot inflate every list item.

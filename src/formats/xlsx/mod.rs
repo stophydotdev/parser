@@ -1,18 +1,18 @@
 mod numfmt;
-mod package;
 mod sheet;
 mod strings;
 mod styles;
 mod table;
 mod workbook;
+mod xml;
 
 use std::collections::HashMap;
 
-use package::Package;
 use sheet::Context;
 use strings::SharedStrings;
 use styles::Styles;
 
+use super::ooxml::{Kind, Package};
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
@@ -22,7 +22,8 @@ const MAX_TEXT_BYTES: usize = 256 << 20;
 
 /// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
-    Package::open(bytes).is_some_and(|mut package| matches!(package.workbook(), Ok(Some(_))))
+    Package::open(bytes, Kind::Xlsx)
+        .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
 }
 
 /// Converts each visible worksheet, in workbook order, to one page.
@@ -37,30 +38,26 @@ pub(super) fn extract(
     {
         return Err(ExtractError::InvalidPageRange);
     }
-    let mut package = Package::open(bytes).ok_or(ExtractError::InvalidWorkbook)?;
-    let part = package.workbook()?.ok_or(ExtractError::InvalidWorkbook)?;
+    let mut package = Package::open(bytes, Kind::Xlsx)?;
+    let part = package.main_part()?.ok_or(ExtractError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
     let workbook = workbook::read(&mut package.xml(&part)?.ok_or(ExtractError::InvalidWorkbook)?)?;
-    let target = |suffix: &str| {
-        relationships
-            .iter()
-            .find(|relationship| relationship.kind.ends_with(suffix))
-            .map(|relationship| relationship.target.clone())
-    };
     let mut budget = Budget {
         cells: MAX_CELLS,
         text: MAX_TEXT_BYTES,
     };
-    let strings = match target("/sharedStrings")
-        .map(|path| package.xml(&path))
+    let strings = match relationships
+        .part("sharedStrings")
+        .map(|path| package.xml(path))
         .transpose()?
         .flatten()
     {
         Some(mut xml) => strings::read(&mut xml, &mut budget)?,
         None => SharedStrings::default(),
     };
-    let styles = match target("/styles")
-        .map(|path| package.xml(&path))
+    let styles = match relationships
+        .part("styles")
+        .map(|path| package.xml(path))
         .transpose()?
         .flatten()
     {
@@ -68,8 +65,7 @@ pub(super) fn extract(
         None => Styles::default(),
     };
     let worksheets: HashMap<&str, &str> = relationships
-        .iter()
-        .filter(|relationship| relationship.kind.ends_with("/worksheet"))
+        .parts("worksheet")
         .map(|relationship| (relationship.id.as_str(), relationship.target.as_str()))
         .collect();
     let sheets: Vec<(&str, &str)> = workbook
