@@ -147,11 +147,24 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
     );
     assert_eq!(document.pages[1].markdown, "# Empty");
 
-    let second = extract(&xlsx, ExtractOptions { pages: Some(2..=2) }).unwrap();
+    let second = extract(
+        &xlsx,
+        ExtractOptions {
+            pages: Some(2..=2),
+            ..ExtractOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(second.pages.len(), 1);
     assert_eq!(second.pages[0].number, 2);
     assert_eq!(
-        extract(&xlsx, ExtractOptions { pages: Some(3..=3) }),
+        extract(
+            &xlsx,
+            ExtractOptions {
+                pages: Some(3..=3),
+                ..ExtractOptions::default()
+            }
+        ),
         Err(ExtractError::PageOutOfRange {
             page: 3,
             total_pages: 2

@@ -7,6 +7,9 @@ pub use formats::{Format, extract};
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExtractOptions {
     pub pages: Option<std::ops::RangeInclusive<usize>>,
+    /// Reads the bytes as this format instead of detecting it. CSV and TSV have no
+    /// magic bytes, so callers that know the format should say so.
+    pub format: Option<Format>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -41,6 +44,8 @@ pub enum ExtractError {
     InvalidPresentation,
     #[error("workbook is unreadable")]
     InvalidWorkbook,
+    #[error("feed or sitemap is unreadable")]
+    InvalidFeed,
     #[error("document exceeds the size limits for safe extraction")]
     TooLarge,
     #[error("Word document is unreadable")]

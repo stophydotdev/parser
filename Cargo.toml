@@ -15,6 +15,7 @@ serialization = ["dep:serde"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
+memchr = "2"
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
 quick-xml = "=0.42.0"
 rayon = "1.12"

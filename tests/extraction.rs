@@ -17,8 +17,14 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
     assert_eq!(last.number, 101);
     assert_eq!(last.markdown, "Last page");
 
-    let selected = extract(pdf, ExtractOptions { pages: Some(2..=2) })
-        .expect("second page should be readable");
+    let selected = extract(
+        pdf,
+        ExtractOptions {
+            pages: Some(2..=2),
+            ..ExtractOptions::default()
+        },
+    )
+    .expect("second page should be readable");
     assert_eq!(selected.total_pages, 101);
     assert_eq!(selected.pages.len(), 1);
     assert_eq!(selected.pages[0].number, 2);
@@ -32,7 +38,8 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
         extract(
             pdf,
             ExtractOptions {
-                pages: Some(102..=102)
+                pages: Some(102..=102),
+                ..ExtractOptions::default()
             }
         ),
         Err(ExtractError::PageOutOfRange {

@@ -28,7 +28,7 @@ pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
-    let ExtractOptions { pages: range } = options;
+    let ExtractOptions { pages: range, .. } = options;
     if range
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())

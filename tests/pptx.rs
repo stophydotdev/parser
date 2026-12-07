@@ -232,11 +232,24 @@ fn numbers_visible_slides_in_presentation_order() {
         [(1, "# First".to_owned()), (3, "# Third".to_owned())]
     );
 
-    let range = extract(&presentation, ExtractOptions { pages: Some(2..=3) }).unwrap();
+    let range = extract(
+        &presentation,
+        ExtractOptions {
+            pages: Some(2..=3),
+            ..ExtractOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(range.pages.len(), 1);
     assert_eq!(range.pages[0].number, 3);
     assert_eq!(
-        extract(&presentation, ExtractOptions { pages: Some(4..=4) }),
+        extract(
+            &presentation,
+            ExtractOptions {
+                pages: Some(4..=4),
+                ..ExtractOptions::default()
+            }
+        ),
         Err(ExtractError::PageOutOfRange {
             page: 4,
             total_pages: 3

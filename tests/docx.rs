@@ -491,19 +491,38 @@ fn pages_split_at_page_and_section_breaks() {
         ["One", "Two\n\nThree\n\nFour", "Five\n\nSix", "Seven"]
     );
 
-    let selected = extract(&document, ExtractOptions { pages: Some(2..=3) }).unwrap();
+    let selected = extract(
+        &document,
+        ExtractOptions {
+            pages: Some(2..=3),
+            ..ExtractOptions::default()
+        },
+    )
+    .unwrap();
     assert_eq!(selected.total_pages, 4);
     let numbers: Vec<usize> = selected.pages.iter().map(|page| page.number).collect();
     assert_eq!(numbers, [2, 3]);
     assert_eq!(
-        extract(&document, ExtractOptions { pages: Some(5..=5) }),
+        extract(
+            &document,
+            ExtractOptions {
+                pages: Some(5..=5),
+                ..ExtractOptions::default()
+            }
+        ),
         Err(ExtractError::PageOutOfRange {
             page: 5,
             total_pages: 4
         })
     );
     assert_eq!(
-        extract(&document, ExtractOptions { pages: Some(0..=1) }),
+        extract(
+            &document,
+            ExtractOptions {
+                pages: Some(0..=1),
+                ..ExtractOptions::default()
+            }
+        ),
         Err(ExtractError::InvalidPageRange)
     );
 

@@ -12,6 +12,12 @@ pub fn extract_document(
         (Some(start), Some(end)) => Some(start as usize..=end as usize),
         _ => return Err(JsError::new("provide both start and end for a page range")),
     };
-    let document = extract(pdf, ExtractOptions { pages })?;
+    let document = extract(
+        pdf,
+        ExtractOptions {
+            pages,
+            ..ExtractOptions::default()
+        },
+    )?;
     Ok(serde_json::to_string(&document)?)
 }

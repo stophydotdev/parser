@@ -13,7 +13,7 @@ pub(super) fn extract(
     pdf: &[u8],
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
-    let ExtractOptions { pages } = options;
+    let ExtractOptions { pages, .. } = options;
     if pages
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())

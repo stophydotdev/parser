@@ -28,7 +28,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected only a PDF path and an optional ending page".into());
     }
     let pdf = fs::read(path)?;
-    let options = ExtractOptions { pages };
+    let options = ExtractOptions {
+        pages,
+        ..ExtractOptions::default()
+    };
     let pages = extract(&pdf, options.clone())?.pages.len();
     let mut times = [0.0; 30];
     for time in &mut times {
