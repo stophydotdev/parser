@@ -11,6 +11,7 @@ serialization = ["dep:serde"]
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
+rayon = "1.12"
 thiserror = "2"
 
 [[bench]]

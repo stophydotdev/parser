@@ -1,5 +1,6 @@
 use pdf_oxide::document::ReadingOrder;
 use pdf_oxide::{Error, PdfDocument};
+use rayon::prelude::*;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, layout};
 
@@ -30,20 +31,22 @@ pub fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDocument,
         });
     }
 
-    let range = pages.unwrap_or(1..=total_pages);
-    let mut pages = Vec::new();
-    for number in range {
-        let spans = document
-            .extract_spans_with_reading_order(number - 1, ReadingOrder::ColumnAware)
-            .map_err(|error| match error {
-                Error::EncryptedPdf => ExtractError::Protected,
-                _ => ExtractError::PageFailed { page: number },
-            })?;
-        pages.push(ExtractedPage {
-            number,
-            markdown: layout::markdown(&spans),
-        });
-    }
+    let pages = pages
+        .unwrap_or(1..=total_pages)
+        .into_par_iter()
+        .map(|number| {
+            let spans = document
+                .extract_spans_with_reading_order(number - 1, ReadingOrder::ColumnAware)
+                .map_err(|error| match error {
+                    Error::EncryptedPdf => ExtractError::Protected,
+                    _ => ExtractError::PageFailed { page: number },
+                })?;
+            Ok(ExtractedPage {
+                number,
+                markdown: layout::markdown(&spans),
+            })
+        })
+        .collect::<Result<_, _>>()?;
     Ok(ExtractedDocument { total_pages, pages })
 }
 
