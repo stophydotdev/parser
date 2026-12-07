@@ -1,5 +1,6 @@
 mod pdf;
 mod pptx;
+mod xlsx;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument};
 
@@ -10,6 +11,8 @@ pub enum Format {
     Pdf,
     /// A PowerPoint presentation, slide show, or template.
     Pptx,
+    /// An Excel workbook.
+    Xlsx,
 }
 
 impl Format {
@@ -17,6 +20,9 @@ impl Format {
     pub fn detect(bytes: &[u8]) -> Option<Self> {
         if pptx::is_presentation(bytes) {
             return Some(Self::Pptx);
+        }
+        if xlsx::detect(bytes) {
+            return Some(Self::Xlsx);
         }
         let head = &bytes[..bytes.len().min(1024)];
         head.windows(5)
@@ -29,6 +35,7 @@ impl Format {
 pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
     match Format::detect(bytes) {
         Some(Format::Pptx) => pptx::extract(bytes, options),
+        Some(Format::Xlsx) => xlsx::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }
 }
