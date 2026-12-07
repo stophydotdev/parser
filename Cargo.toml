@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/astra-pdf"]
+members = ["crates/astra-pdf", "crates/astra-pdf-wasm"]
 resolver = "3"
 
 [profile.dev]

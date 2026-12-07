@@ -9,15 +9,15 @@ pub struct ExtractOptions {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "cli", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 pub struct ExtractedPage {
     pub number: usize,
     pub markdown: String,
 }
 
 #[derive(Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "cli", derive(serde::Serialize))]
-#[cfg_attr(feature = "cli", serde(rename_all = "camelCase"))]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
 pub struct ExtractedDocument {
     pub total_pages: usize,
     pub pages: Vec<ExtractedPage>,

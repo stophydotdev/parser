@@ -6,7 +6,8 @@ rust-version = "1.100"
 publish = false
 
 [features]
-cli = ["dep:serde", "dep:serde_json"]
+cli = ["serialization", "dep:serde_json"]
+serialization = ["dep:serde"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }

@@ -96,7 +96,7 @@
   ],
   "ignorePatterns": [
     "target/**",
-    "packages/client/dist/**"
+    "packages/*/dist/**"
   ],
   "env": {
     "builtin": true

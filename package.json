@@ -9,6 +9,7 @@
   },
   "workspaces": [
     "apps/api",
-    "packages/client"
+    "packages/client",
+    "packages/wasm"
   ]
 }
