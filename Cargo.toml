@@ -1,6 +1,30 @@
 [workspace]
-members = ["crates/astra-pdf", "crates/astra-pdf-wasm"]
+members = ["bindings/wasm"]
 resolver = "3"
+
+[package]
+name = "parser"
+version = "0.1.0"
+description = "Documents into page-cited Markdown for AI tools."
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[features]
+serialization = ["dep:serde"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
+rayon = "1.12"
+thiserror = "2"
+
+[[bench]]
+name = "extraction"
+harness = false
+
+[lints]
+workspace = true
 
 [profile.dev]
 debug = 0

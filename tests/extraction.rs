@@ -1,4 +1,4 @@
-use astra_pdf::{ExtractError, ExtractOptions, extract};
+use parser::{ExtractError, ExtractOptions, extract};
 
 #[test]
 fn extracts_all_pages_by_default_and_supports_explicit_ranges() {

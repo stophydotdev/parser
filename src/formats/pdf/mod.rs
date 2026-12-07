@@ -1,10 +1,18 @@
-use pdf_oxide::document::ReadingOrder;
+mod blocks;
+mod headings;
+mod lines;
+mod page;
+mod tables;
+
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, layout};
+use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
-pub fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
+pub(super) fn extract(
+    pdf: &[u8],
+    options: ExtractOptions,
+) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages } = options;
     if pages
         .as_ref()
@@ -35,15 +43,16 @@ pub fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDocument,
         .unwrap_or(1..=total_pages)
         .into_par_iter()
         .map(|number| {
-            let spans = document
-                .extract_spans_with_reading_order(number - 1, ReadingOrder::ColumnAware)
-                .map_err(|error| match error {
-                    Error::EncryptedPdf => ExtractError::Protected,
-                    _ => ExtractError::PageFailed { page: number },
-                })?;
+            let failed = |error: Error| match error {
+                Error::EncryptedPdf => ExtractError::Protected,
+                _ => ExtractError::PageFailed { page: number },
+            };
+            let spans = page::spans(&document, number - 1).map_err(failed)?;
+            let lines = lines::lines(spans);
+            let tables = tables::detect(&lines);
             Ok(ExtractedPage {
                 number,
-                markdown: layout::markdown(&spans),
+                markdown: render::markdown(&blocks::blocks(&lines, &tables)),
             })
         })
         .collect::<Result<_, _>>()?;

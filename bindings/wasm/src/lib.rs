@@ -1,4 +1,4 @@
-use astra_pdf::{ExtractOptions, extract};
+use parser::{ExtractOptions, extract};
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(js_name = extractDocument)]

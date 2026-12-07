@@ -109,25 +109,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
-name = "astra-pdf"
-version = "0.1.0"
-dependencies = [
- "pdf_oxide",
- "rayon",
- "serde",
- "thiserror",
-]
-
-[[package]]
-name = "astra-pdf-wasm"
-version = "0.1.0"
-dependencies = [
- "astra-pdf",
- "serde_json",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "atoi_simd"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -881,6 +862,25 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "parser"
+version = "0.1.0"
+dependencies = [
+ "pdf_oxide",
+ "rayon",
+ "serde",
+ "thiserror",
+]
+
+[[package]]
+name = "parser-wasm"
+version = "0.1.0"
+dependencies = [
+ "parser",
+ "serde_json",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "pdf_oxide"

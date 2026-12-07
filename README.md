@@ -1,27 +1,27 @@
-# astra-pdf
+# parser
 
 **PDF text into Markdown, one page at a time.**
 
-`astra-pdf` turns embedded PDF text into Markdown with the original page numbers. Use it for document search or AI tools that cite their sources. It reads the whole PDF by default and accepts a page range when you only need an excerpt.
+`parser` turns embedded PDF text into Markdown with the original page numbers. Use it for document search or AI tools that cite their sources. It reads the whole PDF by default and accepts a page range when you only need an excerpt.
 
 ## TypeScript
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "@astra-pdf/wasm";
+import { extractPdf } from "parser-wasm";
 
 const { pages } = await extractPdf(await readFile("document.pdf"));
 ```
 
-[Build and install the package](packages/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
+[Build and install the package](bindings/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
 
 ## AI SDK tool
 
-In your app, install `ai` and `zod` alongside `@astra-pdf/wasm`. Attach the PDF to the tool so the model selects pages from that document.
+In your app, install `ai` and `zod` alongside `parser-wasm`. Attach the PDF to the tool so the model selects pages from that document.
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "@astra-pdf/wasm";
+import { extractPdf } from "parser-wasm";
 import { tool } from "ai";
 import { z } from "zod";
 
@@ -60,10 +60,11 @@ PDF Oxide reads the text and its position on each page. The library uses that la
 
 ## Workspace
 
-- [`crates/astra-pdf`](crates/astra-pdf) contains the Rust engine, fixtures, and benchmarks.
-- [`crates/astra-pdf-wasm`](crates/astra-pdf-wasm) connects the Rust engine to WebAssembly.
-- [`packages/wasm`](packages/wasm) packages the WebAssembly engine for direct TypeScript imports.
+- [`src`](src) contains the Rust engine. [`src/pdf`](src/pdf) reads each page in stages: text spans, lines, tables, headings, then blocks that [`src/render.rs`](src/render.rs) writes as Markdown.
+- [`bindings/wasm`](bindings/wasm) packages the engine as WebAssembly for direct TypeScript imports.
+- [`tests`](tests) and [`benches`](benches) hold the regression test and the speed benchmark.
+- [`bench/score.sh`](bench/score.sh) scores the engine on the [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) corpus for reading order, tables, and headings.
 
 ## Development
 
-The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. The TypeScript package build checks types and emits declarations. The Rust lint settings follow Stophy's configuration.
+The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Score quality changes with `bench/score.sh path/to/opendataloader-bench`. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. The TypeScript package build checks types and emits declarations. The Rust lint settings follow Stophy's configuration.
