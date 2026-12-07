@@ -37,4 +37,8 @@ pub enum ExtractError {
     Protected,
     #[error("could not extract page {page}")]
     PageFailed { page: usize },
+    #[error("workbook is unreadable")]
+    InvalidWorkbook,
+    #[error("document exceeds the size limits")]
+    TooLarge,
 }
