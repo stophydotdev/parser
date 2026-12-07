@@ -133,10 +133,12 @@ fn image(output: &mut String, alt: &str) {
 }
 
 fn is_ordered_marker(label: &str) -> bool {
-    let digits = label.len() - 1;
-    (1..=9).contains(&digits)
-        && label[..digits].bytes().all(|byte| byte.is_ascii_digit())
-        && matches!(label.as_bytes()[digits], b'.' | b')')
+    let Some((last, digits)) = label.as_bytes().split_last() else {
+        return false;
+    };
+    (1..=9).contains(&digits.len())
+        && digits.iter().all(u8::is_ascii_digit)
+        && matches!(last, b'.' | b')')
 }
 
 /// Character formatting that Markdown can express.
@@ -465,10 +467,11 @@ mod tests {
             item(3, None, "Deep"),
             item(0, Some("10."), "Tenth"),
             item(1, Some("i."), "Roman"),
+            item(0, Some("一、"), "Chinese"),
         ])];
         assert_eq!(
             markdown(&blocks),
-            "1. First\n   - (a) Sub\n     line\n     - Deep\n10. Tenth\n    - i. Roman"
+            "1. First\n   - (a) Sub\n     line\n     - Deep\n10. Tenth\n    - i. Roman\n- 一、 Chinese"
         );
     }
 }

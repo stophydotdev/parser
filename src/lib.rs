@@ -50,4 +50,6 @@ pub enum ExtractError {
     TooLarge,
     #[error("Word document is unreadable")]
     InvalidDocx,
+    #[error("RTF document is unreadable")]
+    InvalidRtf,
 }

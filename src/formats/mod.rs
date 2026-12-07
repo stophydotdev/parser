@@ -4,6 +4,7 @@ mod feed;
 mod ooxml;
 mod pdf;
 mod pptx;
+mod rtf;
 mod text;
 mod xlsx;
 
@@ -26,6 +27,8 @@ pub enum Format {
     Tsv,
     /// An RSS, Atom, or sitemap XML document.
     Feed,
+    /// A Rich Text Format document.
+    Rtf,
 }
 
 impl Format {
@@ -41,6 +44,9 @@ impl Format {
         }
         if bytes.starts_with(b"PK\x03\x04") && docx::detect(bytes) {
             return Some(Self::Docx);
+        }
+        if rtf::detect(bytes) {
+            return Some(Self::Rtf);
         }
         let head = &bytes[..bytes.len().min(1024)];
         if head.windows(5).any(|window| window == b"%PDF-") {
@@ -62,6 +68,7 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         Some(Format::Docx) => docx::extract(bytes, options),
         Some(format @ (Format::Csv | Format::Tsv)) => csv::extract(bytes, options, format),
         Some(Format::Feed) => feed::extract(bytes, options),
+        Some(Format::Rtf) => rtf::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }
 }

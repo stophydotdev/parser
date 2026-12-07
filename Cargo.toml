@@ -14,6 +14,7 @@ publish = false
 serialization = ["dep:serde"]
 
 [dependencies]
+encoding_rs = "=0.8.44"
 serde = { version = "1", features = ["derive"], optional = true }
 memchr = "2"
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
