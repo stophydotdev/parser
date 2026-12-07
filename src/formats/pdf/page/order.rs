@@ -35,6 +35,7 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
     if ids.len() > 1 {
         let em = median_font_size(spans, &ids);
         let mut cells = None;
+        let mut table = false;
         for split in gutters(spans, &ids, em) {
             let sides = Sides::new(spans, &ids, split);
             match sides.layout(spans, em) {
@@ -45,24 +46,21 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
                     return;
                 }
                 Some(Layout::Cells { anchor }) if cells.is_none() => cells = Some((sides, anchor)),
+                Some(Layout::Table) => table = true,
                 _ => {}
             }
         }
-        if let Some((above, below)) = split_at_gap(spans, &ids, em) {
-            region(spans, above, order);
-            region(spans, below, order);
-            return;
-        }
-        if let Some((sides, anchor)) = cells {
-            if let Some((above, below)) =
-                anchor.and_then(|anchor| split_at_row(spans, &ids, sides.side(anchor)))
-            {
-                region(spans, above, order);
-                region(spans, below, order);
-                return;
-            }
-            for section in sides.sections(spans) {
-                region(spans, section, order);
+        let parts = split_at_gaps(spans, &ids, em, table).or_else(|| {
+            let (sides, anchor) = cells?;
+            Some(
+                anchor
+                    .and_then(|anchor| split_at_rows(spans, &ids, sides.side(anchor)))
+                    .unwrap_or_else(|| sides.sections(spans)),
+            )
+        });
+        if let Some(parts) = parts {
+            for part in parts {
+                region(spans, part, order);
             }
             return;
         }
@@ -91,8 +89,8 @@ fn median_font_size(spans: &[Span], ids: &[usize]) -> f32 {
     median.max(1.0)
 }
 
-/// Candidate column boundaries, widest gutter first. A gutter is a vertical
-/// strip at least `GUTTER_EMS` wide that few spans cross.
+/// Up to four candidate column boundaries, widest gutter first. A gutter is a
+/// vertical strip at least `GUTTER_EMS` wide that few spans cross.
 fn gutters(spans: &[Span], ids: &[usize], em: f32) -> Vec<f32> {
     let mut edges: Vec<(f32, f32)> = ids
         .iter()
@@ -134,7 +132,7 @@ fn gutters(spans: &[Span], ids: &[usize], em: f32) -> Vec<f32> {
         }
     }
     found.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
-    found.into_iter().map(|(_, split)| split).collect()
+    found.into_iter().take(4).map(|(_, split)| split).collect()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -341,13 +339,17 @@ fn aligned(spans: &[Span], ids: &[usize], others: &[usize]) -> bool {
             .collect()
     };
     let rows = baselines(ids);
-    let others = baselines(others);
+    let mut others = baselines(others);
+    others.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let matched = rows
         .iter()
-        .filter(|(y, size)| {
-            others
+        .filter(|&&(y, size)| {
+            let reach = 0.15 * size;
+            let start = others.partition_point(|&(other, _)| other < y - reach);
+            others[start..]
                 .iter()
-                .any(|(other, other_size)| (y - other).abs() <= 0.15 * size.min(*other_size))
+                .take_while(|&&(other, _)| other <= y + reach)
+                .any(|&(other, other_size)| (y - other).abs() <= 0.15 * size.min(other_size))
         })
         .count();
     matched * 2 >= rows.len()
@@ -359,53 +361,88 @@ fn extent(spans: &[Span], ids: &[usize]) -> (f32, f32) {
     })
 }
 
-/// Splits a table just above its second row, where the second of the
-/// `anchor` rows starts, when lines on the other side fall between the first
-/// two anchor rows.
-fn split_at_row(
-    spans: &[Span],
-    ids: &[usize],
-    anchor: &[usize],
-) -> Option<(Vec<usize>, Vec<usize>)> {
-    let rows = rows(spans, anchor.to_vec());
-    let (first, second) = (rows.first()?, rows.get(1)?);
-    let bottom = first.iter().map(|&id| spans[id].y).fold(f32::MAX, f32::min);
-    let top = second
-        .iter()
-        .map(|&id| spans[id].top())
-        .fold(f32::MIN, f32::max);
-    if !ids
-        .iter()
-        .any(|&id| (top..bottom).contains(&spans[id].middle()))
-    {
-        return None;
+/// Splits a table into its rows, each starting with a row of `anchor`, where
+/// lines on the other side fall between two anchor rows.
+fn split_at_rows(spans: &[Span], ids: &[usize], anchor: &[usize]) -> Option<Vec<Vec<usize>>> {
+    let mut middles: Vec<f32> = ids.iter().map(|&id| spans[id].middle()).collect();
+    middles.sort_unstable_by(f32::total_cmp);
+    let cuts: Vec<f32> = rows(spans, anchor.to_vec())
+        .windows(2)
+        .filter_map(|pair| {
+            let bottom = pair[0]
+                .iter()
+                .map(|&id| spans[id].y)
+                .fold(f32::MAX, f32::min);
+            let top = pair[1]
+                .iter()
+                .map(|&id| spans[id].top())
+                .fold(f32::MIN, f32::max);
+            let between = middles.partition_point(|&middle| middle < top);
+            middles
+                .get(between)
+                .is_some_and(|&middle| middle < bottom)
+                .then(|| {
+                    pair[1]
+                        .iter()
+                        .map(|&id| spans[id].top() + 0.25 * spans[id].font_size)
+                        .fold(f32::MIN, f32::max)
+                })
+        })
+        .collect();
+    let mut parts = vec![Vec::new(); cuts.len() + 1];
+    for &id in ids {
+        let middle = spans[id].middle();
+        parts[cuts.partition_point(|&cut| cut >= middle)].push(id);
     }
-    let cut = second
-        .iter()
-        .map(|&id| spans[id].top() + 0.25 * spans[id].font_size)
-        .fold(f32::MIN, f32::max);
-    let (above, below): (Vec<usize>, Vec<usize>) =
-        ids.iter().partition(|&&id| spans[id].middle() > cut);
-    (!above.is_empty() && !below.is_empty()).then_some((above, below))
+    parts.retain(|part| !part.is_empty());
+    (parts.len() > 1).then_some(parts)
 }
 
-/// Splits a region at its widest horizontal gap taller than `least`.
-fn split_at_gap(spans: &[Span], ids: &[usize], least: f32) -> Option<(Vec<usize>, Vec<usize>)> {
+/// Splits a region at its widest horizontal gap taller than `least`. In a
+/// table, it also splits at every gap as wide, such as between evenly spaced
+/// rows, rather than one row at a time.
+fn split_at_gaps(
+    spans: &[Span],
+    ids: &[usize],
+    least: f32,
+    table: bool,
+) -> Option<Vec<Vec<usize>>> {
     let mut sorted = ids.to_vec();
     sorted.sort_unstable_by(|&a, &b| spans[b].top().total_cmp(&spans[a].top()));
     let mut bottom = f32::MAX;
-    let mut widest: Option<(f32, usize)> = None;
+    let mut gaps = Vec::new();
     for (index, &id) in sorted.iter().enumerate() {
         let span = &spans[id];
         let gap = bottom - span.top();
-        if index > 0 && gap > least && widest.is_none_or(|(widest, _)| gap > widest) {
-            widest = Some((gap, index));
+        if index > 0 && gap > least {
+            gaps.push((gap, index));
         }
         bottom = bottom.min(span.y);
     }
-    let (_, index) = widest?;
-    let below = sorted.split_off(index);
-    Some((sorted, below))
+    let widest = gaps.iter().map(|&(gap, _)| gap).fold(0.0, f32::max);
+    let cuts: Vec<usize> = if table {
+        gaps.iter()
+            .filter(|&&(gap, _)| gap >= widest - 0.1 * least)
+            .map(|&(_, index)| index)
+            .collect()
+    } else {
+        gaps.iter()
+            .find(|&&(gap, _)| gap >= widest)
+            .map(|&(_, index)| index)
+            .into_iter()
+            .collect()
+    };
+    let mut parts: Vec<Vec<usize>> = cuts
+        .iter()
+        .rev()
+        .map(|&index| sorted.split_off(index))
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    parts.push(sorted);
+    parts.reverse();
+    Some(parts)
 }
 
 /// Groups spans into rows top to bottom, each row left to right. Spans share a
