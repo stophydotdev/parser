@@ -15,7 +15,14 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
             }
             Block::Paragraph(text) => output.push_str(text),
             Block::List(items) => list(&mut output, items),
-            Block::Table(rows) => table(&mut output, rows),
+            Block::Table(rows) => {
+                let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+                table(
+                    &mut output,
+                    rows.iter().map(|row| row.iter().map(String::as_str)),
+                    columns,
+                );
+            }
             Block::Image { alt } => {
                 output.push_str("![");
                 output.push_str(&alt.replace(['[', ']'], "").replace('\n', " "));
@@ -26,17 +33,35 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
     output
 }
 
-fn table(output: &mut String, rows: &[Vec<String>]) {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    for (index, row) in rows.iter().enumerate() {
+/// Writes rows of cells as a Markdown table whose first row is the header. Rows
+/// shorter than `columns` are padded with empty cells.
+pub(crate) fn table<'a, Row>(
+    output: &mut String,
+    rows: impl IntoIterator<Item = Row>,
+    columns: usize,
+) where
+    Row: IntoIterator<Item = &'a str>,
+{
+    for (index, row) in rows.into_iter().enumerate() {
         if index > 0 {
             output.push('\n');
         }
         output.push('|');
-        for column in 0..columns {
-            let cell = row.get(column).map_or("", String::as_str);
+        let mut cells = row.into_iter();
+        for _ in 0..columns {
             output.push(' ');
-            output.push_str(&cell.replace('|', "\\|").replace('\n', " "));
+            let cell = cells.next().unwrap_or("");
+            if memchr::memchr2(b'|', b'\n', cell.as_bytes()).is_some() {
+                for character in cell.chars() {
+                    match character {
+                        '|' => output.push_str("\\|"),
+                        '\n' => output.push(' '),
+                        _ => output.push(character),
+                    }
+                }
+            } else {
+                output.push_str(cell);
+            }
             output.push_str(" |");
         }
         if index == 0 {

@@ -1,5 +1,8 @@
+mod csv;
+mod feed;
 mod pdf;
 mod pptx;
+mod text;
 mod xlsx;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument};
@@ -13,10 +16,18 @@ pub enum Format {
     Pptx,
     /// An Excel workbook.
     Xlsx,
+    /// Delimited text. The delimiter is found from the content.
+    Csv,
+    /// Tab-separated text.
+    Tsv,
+    /// An RSS, Atom, or sitemap XML document.
+    Feed,
 }
 
 impl Format {
-    /// Identifies a format from the document's own bytes.
+    /// Identifies a format from the document's own bytes. Delimited text is
+    /// recognized only when it is clearly a table; pass a format hint for anything
+    /// less obvious.
     pub fn detect(bytes: &[u8]) -> Option<Self> {
         if pptx::is_presentation(bytes) {
             return Some(Self::Pptx);
@@ -25,17 +36,24 @@ impl Format {
             return Some(Self::Xlsx);
         }
         let head = &bytes[..bytes.len().min(1024)];
-        head.windows(5)
-            .any(|window| window == b"%PDF-")
-            .then_some(Self::Pdf)
+        if head.windows(5).any(|window| window == b"%PDF-") {
+            return Some(Self::Pdf);
+        }
+        if feed::detect(bytes) {
+            return Some(Self::Feed);
+        }
+        csv::sniff(bytes)
     }
 }
 
-/// Converts a document to Markdown, one page at a time.
+/// Converts a document to Markdown, one page at a time. Reads the format named in
+/// `options`, or detects it, and treats unrecognized bytes as a PDF.
 pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
-    match Format::detect(bytes) {
+    match options.format.or_else(|| Format::detect(bytes)) {
         Some(Format::Pptx) => pptx::extract(bytes, options),
         Some(Format::Xlsx) => xlsx::extract(bytes, options),
+        Some(format @ (Format::Csv | Format::Tsv)) => csv::extract(bytes, options, format),
+        Some(Format::Feed) => feed::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }
 }
