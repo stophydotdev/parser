@@ -1,7 +1,6 @@
 mod chart;
 mod diagram;
 mod order;
-mod package;
 mod slide;
 mod xml;
 
@@ -9,15 +8,16 @@ use std::collections::HashMap;
 
 use rayon::prelude::*;
 
-use self::package::{Package, Relationship};
 use self::slide::{Bullet, Content, Part, Placeholder, Rect, Shape};
 use self::xml::{Node, Xml, local, number, prefixed_attr};
+use super::ooxml::{Kind, Package};
 use crate::model::{Block, ListItem};
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
-    Package::open(bytes).is_some_and(|mut package| matches!(package.presentation(), Ok(Some(_))))
+    Package::open(bytes, Kind::Pptx)
+        .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
 }
 
 pub(super) fn extract(
@@ -31,16 +31,16 @@ pub(super) fn extract(
     {
         return Err(ExtractError::InvalidPageRange);
     }
-    let mut package = Package::open(bytes).ok_or(ExtractError::InvalidPresentation)?;
+    let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
-        .presentation()?
+        .main_part()?
         .ok_or(ExtractError::InvalidPresentation)?;
     let text = package
-        .read(&main)?
+        .text(&main)?
         .ok_or(ExtractError::InvalidPresentation)?;
     let (ids, size) = presentation(&text).ok_or(ExtractError::InvalidPresentation)?;
     let relationships = package.relationships(&main)?;
-    let slides: Vec<Option<&str>> = ids.iter().map(|id| target(&relationships, id)).collect();
+    let slides: Vec<Option<&str>> = ids.iter().map(|id| relationships.target(id)).collect();
     let total_pages = slides.len();
     if let Some(range) = &pages
         && *range.end() > total_pages
@@ -103,11 +103,12 @@ fn presentation(text: &str) -> Option<(Vec<String>, Rect)> {
     }
 }
 
-fn target<'r>(relationships: &'r [Relationship], id: &str) -> Option<&'r str> {
-    relationships
-        .iter()
-        .find(|relationship| relationship.id == id && !relationship.external)
-        .map(|relationship| relationship.target.as_str())
+/// Reads a part, treating one that cannot be read as missing so a damaged part does not fail the deck.
+fn read(package: &mut Package, name: &str) -> Result<Option<String>, ExtractError> {
+    match package.text(name) {
+        Err(ExtractError::InvalidPresentation) => Ok(None),
+        result => result,
+    }
 }
 
 /// A visible slide with everything it references, ready to compose.
@@ -122,7 +123,7 @@ struct Loaded {
 
 fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, ExtractError> {
     let failed = || ExtractError::PageFailed { page: number };
-    let text = package.read(name)?.ok_or_else(failed)?;
+    let text = read(package, name)?.ok_or_else(failed)?;
     let part = slide::parse(&text).map_err(|error| match error {
         slide::Error::TooManyShapes => ExtractError::TooLarge,
         slide::Error::Malformed => failed(),
@@ -131,15 +132,9 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
         return Ok(None);
     }
     let relationships = package.relationships(name)?;
-    let find = |kind: &str| {
-        relationships
-            .iter()
-            .find(|relationship| relationship.kind == kind && !relationship.external)
-            .map(|relationship| relationship.target.clone())
-    };
-    let layout = find("slideLayout");
-    let notes = match find("notesSlide") {
-        Some(notes) => notes_blocks(package, &notes)?,
+    let layout = relationships.part("slideLayout").map(str::to_owned);
+    let notes = match relationships.part("notesSlide") {
+        Some(notes) => notes_blocks(package, notes)?,
         None => Vec::new(),
     };
     let mut graphics = HashMap::new();
@@ -147,8 +142,9 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
         let (Content::Chart(id) | Content::Diagram(id)) = &shape.content else {
             continue;
         };
-        let Some(text) = target(&relationships, id)
-            .map(|target| package.read(target))
+        let Some(text) = relationships
+            .target(id)
+            .map(|target| read(package, target))
             .transpose()?
             .flatten()
         else {
@@ -172,7 +168,7 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
 }
 
 fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, ExtractError> {
-    let Some(text) = package.read(name)? else {
+    let Some(text) = read(package, name)? else {
         return Ok(Vec::new());
     };
     let part = match slide::parse(&text) {
@@ -215,7 +211,7 @@ fn template(
     if templates.contains_key(name) {
         return Ok(());
     }
-    let part = match package.read(name)?.map(|text| slide::parse(&text)) {
+    let part = match read(package, name)?.map(|text| slide::parse(&text)) {
         Some(Ok(part)) => part,
         Some(Err(slide::Error::TooManyShapes)) => return Err(ExtractError::TooLarge),
         Some(Err(slide::Error::Malformed)) | None => Part::default(),
@@ -223,9 +219,8 @@ fn template(
     let master = if layout {
         package
             .relationships(name)?
-            .into_iter()
-            .find(|relationship| relationship.kind == "slideMaster" && !relationship.external)
-            .map(|relationship| relationship.target)
+            .part("slideMaster")
+            .map(str::to_owned)
     } else {
         None
     };

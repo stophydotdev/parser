@@ -1,6 +1,7 @@
 mod csv;
 mod docx;
 mod feed;
+mod ooxml;
 mod pdf;
 mod pptx;
 mod text;

@@ -1,5 +1,6 @@
 use super::ExtractError;
-use super::package::{Tag, Xml, attribute, truthy, walk};
+use super::xml::{Tag, truthy, walk};
+use crate::formats::ooxml::{Xml, attr};
 
 pub(super) struct Workbook {
     pub sheets: Vec<Sheet>,
@@ -23,17 +24,16 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Workbook, ExtractError> {
         };
         match element.local_name().as_ref() {
             "workbookPr" => {
-                workbook.date1904 =
-                    attribute(element, "date1904").is_some_and(|value| truthy(&value));
+                workbook.date1904 = attr(element, "date1904").is_some_and(|value| truthy(&value));
             }
             "sheet" => {
                 if let (Some(name), Some(relationship)) =
-                    (attribute(element, "name"), attribute(element, "id"))
+                    (attr(element, "name"), attr(element, "id"))
                 {
                     workbook.sheets.push(Sheet {
                         name: name.into_owned(),
                         relationship: relationship.into_owned(),
-                        visible: attribute(element, "state").is_none_or(|state| state == "visible"),
+                        visible: attr(element, "state").is_none_or(|state| state == "visible"),
                     });
                 }
             }

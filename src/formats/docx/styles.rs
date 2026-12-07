@@ -4,8 +4,9 @@ use std::collections::HashMap;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::xml::{XmlReader, attr, is_on, next, number, skip};
+use super::xml::{XmlReader, is_on, next, number, skip};
 use crate::ExtractError;
+use crate::formats::ooxml::attr;
 use crate::render::Emphasis;
 
 /// The longest `basedOn` chain followed, which also stops style cycles.

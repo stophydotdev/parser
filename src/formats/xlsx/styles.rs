@@ -2,7 +2,8 @@ use std::collections::HashMap;
 
 use super::ExtractError;
 use super::numfmt::{NumberFormat, builtin};
-use super::package::{Tag, Xml, attribute, walk};
+use super::xml::{Tag, walk};
+use crate::formats::ooxml::{Xml, attr};
 
 static GENERAL: NumberFormat = NumberFormat::GENERAL;
 
@@ -30,15 +31,15 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
         Tag::Open(element) => match element.local_name().as_ref() {
             "numFmt" => {
                 if let (Some(id), Some(code)) = (
-                    attribute(element, "numFmtId").and_then(|id| id.parse::<u32>().ok()),
-                    attribute(element, "formatCode"),
+                    attr(element, "numFmtId").and_then(|id| id.parse::<u32>().ok()),
+                    attr(element, "formatCode"),
                 ) {
                     codes.insert(id, code.into_owned());
                 }
             }
             "cellXfs" => in_cell_styles = true,
             "xf" if in_cell_styles => style_ids.push(
-                attribute(element, "numFmtId")
+                attr(element, "numFmtId")
                     .and_then(|id| id.parse::<u32>().ok())
                     .unwrap_or(0),
             ),

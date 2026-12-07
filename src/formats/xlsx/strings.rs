@@ -1,8 +1,9 @@
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesRef, Event};
 
-use super::package::{Xml, xml_error};
+use super::xml::xml_error;
 use super::{Budget, ExtractError};
+use crate::formats::ooxml::Xml;
 
 /// The workbook's shared string table, stored in one buffer.
 #[derive(Default)]

@@ -4,14 +4,14 @@ use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
 use super::numbering::{Counters, Marker, NumberFormat, Numbering};
-use super::package::Relationships;
 use super::pages::{Mark, paginate, promote};
 use super::styles::{
     ParagraphProperties, RunProperties, Style, Styles, read_paragraph_properties,
     read_run_properties, read_section,
 };
-use super::xml::{XmlReader, attr, is_on, next, number, read_text, skip};
+use super::xml::{XmlReader, is_on, next, number, read_text, skip};
 use crate::ExtractError;
+use crate::formats::ooxml::{Relationships, attr};
 use crate::model::{Block, ListItem};
 use crate::render::{Emphasis, Inline};
 

@@ -1,10 +1,11 @@
 use quick_xml::events::{BytesStart, Event};
 
 use super::numfmt;
-use super::package::{Xml, attribute, truthy, xml_error};
 use super::strings::{SharedStrings, push_clean, push_reference};
 use super::styles::Styles;
+use super::xml::{truthy, xml_error};
 use super::{Budget, ExtractError};
+use crate::formats::ooxml::{Xml, attr};
 
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1_048_576;
@@ -110,21 +111,21 @@ impl State {
     fn open(&mut self, element: &BytesStart<'_>, empty: bool) {
         match element.local_name().as_ref() {
             "row" => {
-                self.row = attribute(element, "r")
+                self.row = attr(element, "r")
                     .and_then(|row| row.parse::<u32>().ok())
                     .filter(|row| (1..=MAX_ROWS).contains(row))
                     .map_or(self.next_row, |row| row - 1);
                 self.next_row = self.row + 1;
                 self.next_column = 0;
-                self.row_hidden = attribute(element, "hidden").is_some_and(|value| truthy(&value));
+                self.row_hidden = attr(element, "hidden").is_some_and(|value| truthy(&value));
             }
             "c" => self.open_cell(element, empty),
             "v" => self.capture = self.pending.is_some(),
             "t" => self.capture = self.pending.is_some() && !self.phonetic,
             "rPh" => self.phonetic = true,
-            "col" if truthy(attribute(element, "hidden").as_deref().unwrap_or_default()) => {
+            "col" if truthy(attr(element, "hidden").as_deref().unwrap_or_default()) => {
                 let bound = |name| {
-                    attribute(element, name)
+                    attr(element, name)
                         .and_then(|value| value.parse::<u32>().ok())
                         .map(|value| value.clamp(1, MAX_COLUMNS) as usize)
                 };
@@ -137,7 +138,7 @@ impl State {
                 }
             }
             "mergeCell" => {
-                if let Some(range) = attribute(element, "ref").and_then(|text| range(&text)) {
+                if let Some(range) = attr(element, "ref").and_then(|text| range(&text)) {
                     self.sheet.merges.push(range);
                 }
             }
