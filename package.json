@@ -8,8 +8,6 @@
     "oxlint": "1.95.0"
   },
   "workspaces": [
-    "apps/api",
-    "packages/client",
     "packages/wasm"
   ]
 }

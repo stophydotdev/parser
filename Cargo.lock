@@ -114,7 +114,6 @@ version = "0.1.0"
 dependencies = [
  "pdf_oxide",
  "serde",
- "serde_json",
  "thiserror",
 ]
 

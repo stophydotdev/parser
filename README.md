@@ -14,6 +14,30 @@ const { pages } = await extractPdf(Bun.file("document.pdf"));
 
 [Build and install the package](packages/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
 
+## AI SDK tool
+
+In your app, install `ai` and `zod` alongside `@astra-pdf/wasm`. Attach the PDF to the tool so the model selects pages from that document.
+
+```ts
+import { extractPdf } from "@astra-pdf/wasm";
+import { tool } from "ai";
+import { z } from "zod";
+
+const pdf = Bun.file("document.pdf");
+const tools = {
+  readPdf: tool({
+    description: "Read a page range from the attached PDF.",
+    inputSchema: z.object({
+      start: z.number().int().positive(),
+      end: z.number().int().positive(),
+    }),
+    execute: (pages) => extractPdf(pdf, { pages }),
+  }),
+};
+```
+
+Pass `tools` to `generateText` or `streamText`. The tool returns the original page numbers and Markdown.
+
 ## Benchmark
 
 | Runtime | Pages extracted | Median | p95 |
@@ -32,26 +56,12 @@ Run the native benchmark on your own PDF with `cargo bench --locked --bench extr
 
 PDF Oxide reads the text and its position on each page. The library uses that layout to assemble readable lines and paragraphs. A scanned page can return empty Markdown, so applications can send it through a separate OCR step.
 
-## HTTP API
-
-Hono runs the local API on Bun. Build the Rust worker, install Hono, then start the server.
-
-```sh
-cargo build --release --locked --features cli --bin astra-pdf-cli
-bun install --frozen-lockfile
-bun run apps/api/src/server.ts
-```
-
-The [`@astra-pdf/client` package](packages/client) wraps `POST /extract` for apps that call the service over HTTP.
-
 ## Workspace
 
-- [`apps/api`](apps/api) runs the Hono service on Bun. Set `ASTRA_PDF_BIN` if you deploy the Rust worker outside the default release build directory.
-- [`crates/astra-pdf`](crates/astra-pdf) contains the Rust engine, worker, fixtures, and benchmarks.
-- [`packages/client`](packages/client) builds the TypeScript HTTP client.
+- [`crates/astra-pdf`](crates/astra-pdf) contains the Rust engine, fixtures, and benchmarks.
 - [`crates/astra-pdf-wasm`](crates/astra-pdf-wasm) connects the Rust engine to WebAssembly.
 - [`packages/wasm`](packages/wasm) packages the WebAssembly engine for direct TypeScript imports.
 
 ## Development
 
-The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. Run `bun run oxlint --deny-warnings apps/api/src packages/client/src packages/wasm/src` to check the Hono server and client. The Rust and TypeScript lint settings follow Stophy's configuration.
+The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. Run `bun run oxlint --deny-warnings packages/wasm/src` to check the TypeScript package. The Rust and TypeScript lint settings follow Stophy's configuration.

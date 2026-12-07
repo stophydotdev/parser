@@ -6,18 +6,12 @@ rust-version = "1.100"
 publish = false
 
 [features]
-cli = ["serialization", "dep:serde_json"]
 serialization = ["dep:serde"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"], optional = true }
-serde_json = { version = "1", optional = true }
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
 thiserror = "2"
-
-[[bin]]
-name = "astra-pdf-cli"
-required-features = ["cli"]
 
 [[bench]]
 name = "extraction"
