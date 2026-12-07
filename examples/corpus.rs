@@ -1,6 +1,6 @@
-//! Converts every PDF in a directory to `<out>/<name>.md` and reports timing.
+//! Converts every supported document in a directory to `<out>/<name>.md` and reports timing.
 //!
-//! `cargo run --release --example corpus -- <pdf_dir> <out_dir> [timed_passes]`
+//! `cargo run --release --example corpus -- <document_dir> <out_dir> [timed_passes]`
 
 use std::error::Error;
 use std::hint::black_box;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, extract};
+use parser::{ExtractOptions, Format, extract};
 
 fn markdown(pdf: &[u8]) -> Option<String> {
     let document = extract(pdf, ExtractOptions::default()).ok()?;
@@ -23,7 +23,7 @@ fn markdown(pdf: &[u8]) -> Option<String> {
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
     let (Some(input), Some(output)) = (args.next(), args.next()) else {
-        return Err("usage: corpus <pdf_dir> <out_dir> [timed_passes]".into());
+        return Err("usage: corpus <document_dir> <out_dir> [timed_passes]".into());
     };
     let passes = match args.next() {
         Some(value) => value.to_str().ok_or("invalid pass count")?.parse()?,
@@ -32,9 +32,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut documents = Vec::new();
     for entry in fs::read_dir(input)? {
         let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "pdf") {
-            let name = path.file_stem().ok_or("unnamed PDF")?.to_owned();
-            documents.push((name, fs::read(&path)?));
+        let bytes = fs::read(&path)?;
+        if Format::detect(&bytes).is_some() {
+            let name = path.file_stem().ok_or("unnamed document")?.to_owned();
+            documents.push((name, bytes));
         }
     }
     documents.sort();

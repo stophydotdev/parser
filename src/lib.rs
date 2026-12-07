@@ -43,4 +43,6 @@ pub enum ExtractError {
     InvalidWorkbook,
     #[error("document exceeds the size limits for safe extraction")]
     TooLarge,
+    #[error("Word document is unreadable")]
+    InvalidDocx,
 }

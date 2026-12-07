@@ -1,3 +1,4 @@
+mod docx;
 mod pdf;
 mod pptx;
 mod xlsx;
@@ -13,6 +14,8 @@ pub enum Format {
     Pptx,
     /// An Excel workbook.
     Xlsx,
+    /// A Word document, macro-enabled document, or template.
+    Docx,
 }
 
 impl Format {
@@ -23,6 +26,9 @@ impl Format {
         }
         if xlsx::detect(bytes) {
             return Some(Self::Xlsx);
+        }
+        if bytes.starts_with(b"PK\x03\x04") && docx::detect(bytes) {
+            return Some(Self::Docx);
         }
         let head = &bytes[..bytes.len().min(1024)];
         head.windows(5)
@@ -36,6 +42,7 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
     match Format::detect(bytes) {
         Some(Format::Pptx) => pptx::extract(bytes, options),
         Some(Format::Xlsx) => xlsx::extract(bytes, options),
+        Some(Format::Docx) => docx::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }
 }

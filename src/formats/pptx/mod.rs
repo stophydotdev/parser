@@ -406,6 +406,7 @@ fn text_blocks(
             Bullet::None if glyph.is_some() => items.push(ListItem {
                 depth: paragraph.level,
                 ordered: false,
+                label: None,
                 text,
             }),
             Bullet::None => {
@@ -417,6 +418,7 @@ fn text_blocks(
             kind => items.push(ListItem {
                 depth: paragraph.level,
                 ordered: kind == Bullet::Ordered,
+                label: None,
                 text,
             }),
         }

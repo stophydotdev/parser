@@ -212,7 +212,7 @@ fn detects_presentations_from_content_types() {
         "[Content_Types].xml".to_owned(),
         r#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#.to_owned(),
     )]);
-    assert_eq!(Format::detect(&other), None);
+    assert_eq!(Format::detect(&other), Some(Format::Docx));
 }
 
 #[test]

@@ -129,6 +129,7 @@ fn item(depth: u8, text: &str) -> ListItem {
     ListItem {
         depth,
         ordered: false,
+        label: None,
         text: text.to_owned(),
     }
 }
@@ -155,6 +156,7 @@ mod tests {
         let item = |depth, text: &str| ListItem {
             depth,
             ordered: false,
+            label: None,
             text: text.into(),
         };
         assert_eq!(

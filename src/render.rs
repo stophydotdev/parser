@@ -11,16 +11,12 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
             Block::Heading { level, text } => {
                 output.extend(std::iter::repeat_n('#', usize::from(*level)));
                 output.push(' ');
-                output.push_str(text);
+                output.push_str(&text.replace('\n', " "));
             }
             Block::Paragraph(text) => output.push_str(text),
             Block::List(items) => list(&mut output, items),
             Block::Table(rows) => table(&mut output, rows),
-            Block::Image { alt } => {
-                output.push_str("![");
-                output.push_str(&alt.replace(['[', ']'], "").replace('\n', " "));
-                output.push_str("]()");
-            }
+            Block::Image { alt } => image(&mut output, alt),
         }
     }
     output
@@ -80,15 +76,21 @@ fn list(output: &mut String, items: &[ListItem]) {
         let Some(level) = levels.last_mut() else {
             continue;
         };
-        let marker = if level.ordered {
-            format!("{}.", level.number)
-        } else {
-            "-".to_owned()
+        let marker = match item.label.as_deref() {
+            Some(label) if is_ordered_marker(label) => label.to_owned(),
+            None if level.ordered => format!("{}.", level.number),
+            _ => "-".to_owned(),
         };
         level.content = level.indent + marker.len() + 1;
         output.extend(std::iter::repeat_n(' ', level.indent));
         output.push_str(&marker);
         output.push(' ');
+        if let Some(label) = item.label.as_deref().filter(|_| marker == "-") {
+            output.push_str(label);
+            if !item.text.is_empty() {
+                output.push(' ');
+            }
+        }
         for (line_index, line) in item.text.lines().enumerate() {
             if line_index > 0 {
                 output.push('\n');
@@ -99,9 +101,225 @@ fn list(output: &mut String, items: &[ListItem]) {
     }
 }
 
+fn image(output: &mut String, alt: &str) {
+    output.push_str("![");
+    output.push_str(&alt.replace(['[', ']'], "").replace('\n', " "));
+    output.push_str("]()");
+}
+
+fn is_ordered_marker(label: &str) -> bool {
+    let digits = label.len() - 1;
+    (1..=9).contains(&digits)
+        && label[..digits].bytes().all(|byte| byte.is_ascii_digit())
+        && matches!(label.as_bytes()[digits], b'.' | b')')
+}
+
+/// Character formatting that Markdown can express.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct Emphasis {
+    pub bold: bool,
+    pub italic: bool,
+    pub strike: bool,
+}
+
+/// Builds one block's inline Markdown from runs of styled text.
+///
+/// Adjacent runs that share a style merge, whitespace collapses to one space, and emphasis
+/// never opens or closes next to whitespace.
+#[derive(Debug, Default)]
+pub(crate) struct Inline {
+    markdown: String,
+    open: Vec<(Style, &'static str)>,
+    space: Whitespace,
+    link: Option<Link>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum Whitespace {
+    #[default]
+    None,
+    Space,
+    Line,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Style {
+    Bold,
+    Italic,
+    Strike,
+}
+
+#[derive(Debug)]
+struct Link {
+    destination: String,
+    opened: bool,
+}
+
+impl Inline {
+    /// Appends text, escaping characters Markdown would read as syntax.
+    pub(crate) fn text(&mut self, text: &str, emphasis: Emphasis) {
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
+            if ch.is_whitespace() {
+                self.space = self.space.max(Whitespace::Space);
+                continue;
+            }
+            self.visible(emphasis);
+            match ch {
+                '*' | '_' => {
+                    let mut run = 1;
+                    while chars.next_if_eq(&ch).is_some() {
+                        run += 1;
+                    }
+                    let before = self
+                        .markdown
+                        .chars()
+                        .next_back()
+                        .is_some_and(char::is_alphanumeric);
+                    let after = chars.peek().is_some_and(|next| next.is_alphanumeric());
+                    let escape = before != after && (ch == '*' || run < 3);
+                    for _ in 0..run {
+                        if escape {
+                            self.markdown.push('\\');
+                        }
+                        self.markdown.push(ch);
+                    }
+                    continue;
+                }
+                '`' => self.markdown.push('\\'),
+                '\\' if chars.peek().is_some_and(char::is_ascii_punctuation) => {
+                    self.markdown.push('\\');
+                }
+                '<' if chars.peek().is_none_or(|next| {
+                    next.is_ascii_alphabetic() || matches!(next, '/' | '!' | '?')
+                }) =>
+                {
+                    self.markdown.push('\\');
+                }
+                '[' | ']' if self.link.is_some() => self.markdown.push('\\'),
+                '#' | '>' if self.at_line_start() => self.markdown.push('\\'),
+                _ => {}
+            }
+            self.markdown.push(ch);
+        }
+    }
+
+    pub(crate) fn line_break(&mut self) {
+        self.space = Whitespace::Line;
+    }
+
+    pub(crate) fn image(&mut self, alt: &str) {
+        let mut markdown = String::new();
+        image(&mut markdown, alt);
+        self.raw(&markdown);
+    }
+
+    /// Appends Markdown that needs no escaping, such as a footnote reference.
+    pub(crate) fn raw(&mut self, markdown: &str) {
+        if markdown.is_empty() {
+            return;
+        }
+        self.visible(Emphasis::default());
+        self.markdown.push_str(markdown);
+    }
+
+    /// Links the text that follows until [`Self::end_link`]. Nested links are ignored.
+    pub(crate) fn start_link(&mut self, destination: &str) {
+        if self.link.is_some() {
+            return;
+        }
+        self.close(Emphasis::default());
+        let mut escaped = String::with_capacity(destination.len());
+        for ch in destination.chars() {
+            match ch {
+                ' ' => escaped.push_str("%20"),
+                '(' => escaped.push_str("%28"),
+                ')' => escaped.push_str("%29"),
+                '<' => escaped.push_str("%3C"),
+                '>' => escaped.push_str("%3E"),
+                _ => escaped.push(ch),
+            }
+        }
+        self.link = Some(Link {
+            destination: escaped,
+            opened: false,
+        });
+    }
+
+    pub(crate) fn end_link(&mut self) {
+        self.close(Emphasis::default());
+        if let Some(link) = self.link.take()
+            && link.opened
+        {
+            self.markdown.push_str("](");
+            self.markdown.push_str(&link.destination);
+            self.markdown.push(')');
+        }
+    }
+
+    /// Returns the Markdown, closing any open emphasis or link.
+    pub(crate) fn finish(mut self) -> String {
+        self.end_link();
+        self.markdown
+    }
+
+    fn at_line_start(&self) -> bool {
+        self.markdown.is_empty() || self.markdown.ends_with('\n')
+    }
+
+    fn visible(&mut self, emphasis: Emphasis) {
+        self.close(emphasis);
+        if !self.markdown.is_empty() {
+            match self.space {
+                Whitespace::None => {}
+                Whitespace::Space => self.markdown.push(' '),
+                Whitespace::Line => self.markdown.push('\n'),
+            }
+        }
+        self.space = Whitespace::None;
+        if let Some(link) = &mut self.link
+            && !link.opened
+        {
+            self.markdown.push('[');
+            link.opened = true;
+        }
+        for (style, wanted) in [
+            (Style::Bold, emphasis.bold),
+            (Style::Italic, emphasis.italic),
+            (Style::Strike, emphasis.strike),
+        ] {
+            if wanted && !self.open.iter().any(|(open, _)| *open == style) {
+                let after_star = self.markdown.ends_with('*');
+                let delimiter = match style {
+                    Style::Bold if after_star => "__",
+                    Style::Bold => "**",
+                    Style::Italic if after_star => "_",
+                    Style::Italic => "*",
+                    Style::Strike => "~~",
+                };
+                self.markdown.push_str(delimiter);
+                self.open.push((style, delimiter));
+            }
+        }
+    }
+
+    fn close(&mut self, emphasis: Emphasis) {
+        let wanted = |style: Style| match style {
+            Style::Bold => emphasis.bold,
+            Style::Italic => emphasis.italic,
+            Style::Strike => emphasis.strike,
+        };
+        if let Some(first) = self.open.iter().position(|(style, _)| !wanted(*style)) {
+            for (_, delimiter) in self.open.drain(first..).rev() {
+                self.markdown.push_str(delimiter);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::markdown;
+    use super::{Emphasis, Inline, markdown};
     use crate::model::{Block, ListItem};
 
     #[test]
@@ -109,6 +327,7 @@ mod tests {
         let item = |depth, ordered, text: &str| ListItem {
             depth,
             ordered,
+            label: None,
             text: text.into(),
         };
         let mut items = vec![item(0, true, "Prepare\nthe site")];
@@ -129,6 +348,102 @@ mod tests {
                 "    1. Numbered child",
                 "- Bullet"
             ]
+        );
+    }
+
+    const PLAIN: Emphasis = Emphasis {
+        bold: false,
+        italic: false,
+        strike: false,
+    };
+    const BOLD: Emphasis = Emphasis {
+        bold: true,
+        italic: false,
+        strike: false,
+    };
+    const ITALIC: Emphasis = Emphasis {
+        bold: false,
+        italic: true,
+        strike: false,
+    };
+    const BOLD_ITALIC: Emphasis = Emphasis {
+        bold: true,
+        italic: true,
+        strike: false,
+    };
+
+    fn inline(runs: &[(&str, Emphasis)]) -> String {
+        let mut inline = Inline::default();
+        for (text, emphasis) in runs {
+            inline.text(text, *emphasis);
+        }
+        inline.finish()
+    }
+
+    #[test]
+    fn emphasis_merges_runs_and_keeps_whitespace_outside_delimiters() {
+        assert_eq!(
+            inline(&[
+                ("A ", PLAIN),
+                ("bold", BOLD),
+                (" ", PLAIN),
+                ("move ", BOLD),
+                ("now", PLAIN)
+            ]),
+            "A **bold move** now"
+        );
+        assert_eq!(
+            inline(&[("x", BOLD_ITALIC), ("y", ITALIC), (" z", PLAIN)]),
+            "**_x_**_y_ z"
+        );
+        assert_eq!(inline(&[("x", BOLD), ("y", BOLD_ITALIC)]), "**x*y***");
+        assert_eq!(
+            inline(&[("  ", BOLD), ("\tlead", PLAIN), ("  ", BOLD)]),
+            "lead"
+        );
+    }
+
+    #[test]
+    fn text_escapes_only_ambiguous_syntax() {
+        assert_eq!(
+            inline(&[("snake_case *note* Name: ____ 5 * 3 <Insert> #1", PLAIN)]),
+            "snake_case \\*note\\* Name: ____ 5 * 3 \\<Insert> #1"
+        );
+        assert_eq!(inline(&[("# not a heading", PLAIN)]), "\\# not a heading");
+    }
+
+    #[test]
+    fn links_wrap_trimmed_text_and_escape_destinations() {
+        let mut text = Inline::default();
+        text.text("See", PLAIN);
+        text.start_link("https://example.gov/a b(1)");
+        text.text(" the [rule] ", BOLD);
+        text.end_link();
+        text.text("now.", PLAIN);
+        assert_eq!(
+            text.finish(),
+            "See [**the \\[rule\\]**](https://example.gov/a%20b%281%29) now."
+        );
+    }
+
+    #[test]
+    fn lists_nest_under_their_parents_and_keep_source_labels() {
+        let item = |depth, label: Option<&str>, text: &str| ListItem {
+            depth,
+            ordered: label.is_some(),
+            label: label.map(str::to_owned),
+            text: text.to_owned(),
+        };
+        let blocks = [Block::List(vec![
+            item(0, Some("1."), "First"),
+            item(1, Some("(a)"), "Sub\nline"),
+            item(3, None, "Deep"),
+            item(0, Some("10."), "Tenth"),
+            item(1, Some("i."), "Roman"),
+        ])];
+        assert_eq!(
+            markdown(&blocks),
+            "1. First\n   - (a) Sub\n     line\n     - Deep\n10. Tenth\n    - i. Roman"
         );
     }
 }

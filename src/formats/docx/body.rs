@@ -1,0 +1,1111 @@
+use std::collections::{BTreeMap, HashMap};
+
+use quick_xml::Reader;
+use quick_xml::events::{BytesStart, Event};
+
+use super::numbering::{Counters, Marker, NumberFormat, Numbering};
+use super::package::Relationships;
+use super::pages::{Mark, paginate, promote};
+use super::styles::{
+    ParagraphProperties, RunProperties, Style, Styles, read_paragraph_properties,
+    read_run_properties, read_section,
+};
+use super::xml::{XmlReader, attr, is_on, next, number, read_text, skip};
+use crate::ExtractError;
+use crate::model::{Block, ListItem};
+use crate::render::{Emphasis, Inline};
+
+/// The deepest nesting of tables and text boxes the parser follows.
+const MAX_DEPTH: usize = 32;
+/// The most table cells, after expanding merged cells, across one document.
+const MAX_TABLE_CELLS: usize = 1 << 22;
+/// Word tables have at most 63 columns, so wider spans are corrupt.
+const MAX_SPAN: usize = 63;
+const MAX_URL: usize = 2048;
+/// The most relationship target text, such as link URLs, copied into one document's output.
+const MAX_TARGET_BYTES: usize = 32 << 20;
+const MAX_INSTRUCTION: usize = 4096;
+
+#[derive(Clone, Copy)]
+pub(super) struct Part<'a> {
+    pub styles: &'a Styles,
+    pub numbering: &'a Numbering,
+    pub relationships: &'a Relationships,
+}
+
+/// Footnotes or endnotes, labelled in the order the document first cites them.
+#[derive(Debug, Default)]
+pub(super) struct NoteSet {
+    texts: HashMap<String, String>,
+    format: NumberFormat,
+    labels: HashMap<String, String>,
+    count: u32,
+}
+
+impl NoteSet {
+    pub(super) fn new(texts: HashMap<String, String>, format: NumberFormat) -> Self {
+        Self {
+            texts,
+            format,
+            ..Self::default()
+        }
+    }
+
+    /// Returns the note's label, and its definition the first time the note is cited.
+    fn cite(&mut self, id: &str) -> Option<(String, Option<Block>)> {
+        if let Some(label) = self.labels.get(id) {
+            return Some((label.clone(), None));
+        }
+        let text = self.texts.get(id)?;
+        self.count += 1;
+        let mut label = self.format.format(self.count);
+        if label.is_empty() {
+            label = self.count.to_string();
+        }
+        self.labels.insert(id.to_owned(), label.clone());
+        let definition = Block::Paragraph(format!("[^{label}]: {text}"));
+        Some((label, Some(definition)))
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Notes {
+    pub footnotes: NoteSet,
+    pub endnotes: NoteSet,
+}
+
+pub(super) fn document(
+    xml: &str,
+    part: Part<'_>,
+    notes: Notes,
+) -> Result<Vec<Vec<Block>>, ExtractError> {
+    let mut parser = Parser::new(xml, part, Some(notes));
+    loop {
+        match parser.next()? {
+            Event::Start(element) if element.local_name().as_ref() == "body" => break,
+            Event::Eof => return Err(ExtractError::InvalidDocx),
+            _ => {}
+        }
+    }
+    let mut out = Stream::top();
+    parser.content(&mut out, "body")?;
+    out.marks.extend(parser.deferred.drain(..).map(Mark::Note));
+    promote(&mut out.marks, &parser.sizes, &parser.heading_sizes);
+    Ok(paginate(
+        out.marks,
+        &parser.sections,
+        parser.endnotes,
+        parser.title,
+    ))
+}
+
+/// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
+pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, ExtractError> {
+    let mut parser = Parser::new(xml, part, None);
+    let mut notes = HashMap::new();
+    loop {
+        match parser.next()? {
+            Event::Start(element)
+                if matches!(element.local_name().as_ref(), "footnote" | "endnote") =>
+            {
+                let mut out = Stream::nested();
+                parser.content(&mut out, element.local_name().as_ref())?;
+                let separator = attr(&element, "type").is_some_and(|kind| kind != "normal");
+                if let Some(id) = attr(&element, "id").filter(|_| !separator) {
+                    notes.insert(id.into_owned(), flatten(out.marks));
+                }
+            }
+            Event::Eof => return Ok(notes),
+            _ => {}
+        }
+    }
+}
+
+/// Content in reading order. Only the document body's top-level stream breaks pages.
+#[derive(Debug)]
+struct Stream {
+    marks: Vec<Mark>,
+    top: bool,
+}
+
+impl Stream {
+    fn top() -> Self {
+        Self {
+            marks: Vec::new(),
+            top: true,
+        }
+    }
+
+    fn nested() -> Self {
+        Self {
+            marks: Vec::new(),
+            top: false,
+        }
+    }
+
+    fn page_has_content(&self) -> bool {
+        self.marks
+            .last()
+            .is_some_and(|mark| !matches!(mark, Mark::PageBreak | Mark::SectionEnd(_)))
+    }
+}
+
+#[derive(Debug)]
+enum Kind {
+    Heading { level: u8, label: Option<String> },
+    Item { depth: u8, label: Option<String> },
+    Body,
+}
+
+#[derive(Debug, Default)]
+struct Field {
+    instruction: String,
+    result: bool,
+    link: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum Merge {
+    #[default]
+    None,
+    Continue,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CellProperties {
+    span: usize,
+    merge: Merge,
+}
+
+impl Default for CellProperties {
+    fn default() -> Self {
+        Self {
+            span: 1,
+            merge: Merge::None,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Row {
+    cells: Vec<(CellProperties, Vec<Mark>)>,
+    before: usize,
+    after: usize,
+}
+
+struct Paragraph {
+    kind: Kind,
+    text: Inline,
+    plain: String,
+    size: u16,
+    raw: bool,
+    in_field: bool,
+    base: RunProperties,
+    run: RunProperties,
+    links: Vec<bool>,
+    alternates: Vec<bool>,
+    floating: Stream,
+}
+
+impl Paragraph {
+    fn emphasis(&self) -> Emphasis {
+        match self.kind {
+            Kind::Heading { .. } => Emphasis::default(),
+            _ => self.run.emphasis(),
+        }
+    }
+
+    fn push(&mut self, text: &str) {
+        let emphasis = self.emphasis();
+        let upper;
+        let text = if self.run.caps() {
+            upper = text.to_uppercase();
+            &upper
+        } else {
+            text
+        };
+        self.text.text(text, emphasis);
+        self.plain.push_str(text);
+        self.size = self.size.max(self.run.size());
+    }
+}
+
+struct Parser<'x, 'a> {
+    reader: XmlReader<'x>,
+    part: Part<'a>,
+    counters: Counters<'a>,
+    notes: Option<Notes>,
+    fields: Vec<Field>,
+    instructions: usize,
+    depth: usize,
+    cells: usize,
+    target_bytes: usize,
+    /// Characters of visible text per font size, to find the body text size.
+    sizes: HashMap<u16, usize>,
+    /// The font size of the first heading at each level.
+    heading_sizes: BTreeMap<u8, u16>,
+    deferred: Vec<Block>,
+    endnotes: Vec<Block>,
+    sections: Vec<bool>,
+    title: bool,
+}
+
+impl<'x, 'a> Parser<'x, 'a> {
+    fn new(xml: &'x str, part: Part<'a>, notes: Option<Notes>) -> Self {
+        Self {
+            reader: Reader::from_str(xml),
+            part,
+            counters: Counters::new(part.numbering),
+            notes,
+            fields: Vec::new(),
+            instructions: 0,
+            depth: 0,
+            cells: 0,
+            target_bytes: 0,
+            sizes: HashMap::new(),
+            heading_sizes: BTreeMap::new(),
+            deferred: Vec::new(),
+            endnotes: Vec::new(),
+            sections: Vec::new(),
+            title: false,
+        }
+    }
+
+    fn next(&mut self) -> Result<Event<'x>, ExtractError> {
+        next(&mut self.reader)
+    }
+
+    fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), ExtractError> {
+        skip(&mut self.reader, start)
+    }
+
+    fn enter(&mut self) -> Result<(), ExtractError> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            return Err(ExtractError::TooLarge);
+        }
+        Ok(())
+    }
+
+    fn emit(&mut self, out: &mut Stream, mark: Mark) {
+        out.marks.push(mark);
+        if out.top {
+            out.marks.extend(self.deferred.drain(..).map(Mark::Note));
+        }
+    }
+
+    fn page_break(&mut self, out: &mut Stream) {
+        if out.top {
+            out.marks.extend(self.deferred.drain(..).map(Mark::Note));
+            out.marks.push(Mark::PageBreak);
+        }
+    }
+
+    /// Reads block content until the end tag named `end`, returning any cell properties.
+    fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, ExtractError> {
+        let mut cell = CellProperties::default();
+        let mut alternates = Vec::new();
+        loop {
+            match self.next()? {
+                Event::Start(element) => match element.local_name().as_ref() {
+                    "p" => self.paragraph(out)?,
+                    "tbl" => self.table(out)?,
+                    "tcPr" => cell = self.cell_properties()?,
+                    "sectPr" => {
+                        let new_page = read_section(&mut self.reader)?;
+                        self.sections.push(new_page);
+                    }
+                    "AlternateContent" => alternates.push(false),
+                    "Choice" | "Fallback" => {
+                        if !take_alternate(&mut alternates) {
+                            self.skip(&element)?;
+                        }
+                    }
+                    "sdtPr" | "sdtEndPr" | "del" | "moveFrom" | "customXmlPr" => {
+                        self.skip(&element)?
+                    }
+                    _ => {}
+                },
+                Event::Empty(element) if element.local_name().as_ref() == "sectPr" => {
+                    self.sections.push(true)
+                }
+                Event::End(element) => match element.local_name().as_ref() {
+                    name if name == end => return Ok(cell),
+                    "AlternateContent" => drop(alternates.pop()),
+                    _ => {}
+                },
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+    }
+
+    fn paragraph(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+        let mut properties = ParagraphProperties::default();
+        let mut event = self.next()?;
+        while matches!(event, Event::Text(_) | Event::Comment(_)) {
+            event = self.next()?;
+        }
+        if let Event::Start(element) | Event::Empty(element) = &event
+            && element.local_name().as_ref() == "pPr"
+        {
+            if matches!(event, Event::Start(_)) {
+                read_paragraph_properties(&mut self.reader, &mut properties)?;
+            }
+            event = self.next()?;
+        }
+        let styles = self.part.styles;
+        let style = styles.paragraph(properties.style.as_deref());
+        let base = style
+            .map_or_else(RunProperties::default, |style| style.run)
+            .or(styles.defaults());
+        let mut paragraph = Paragraph {
+            kind: self.classify(&properties, style, out),
+            text: Inline::default(),
+            plain: String::new(),
+            size: 0,
+            raw: false,
+            in_field: !self.fields.is_empty(),
+            base,
+            run: base,
+            links: Vec::new(),
+            alternates: Vec::new(),
+            floating: Stream::nested(),
+        };
+        loop {
+            match event {
+                Event::Start(element) => self.paragraph_start(out, &mut paragraph, &element)?,
+                Event::Empty(element) => self.paragraph_empty(out, &mut paragraph, &element),
+                Event::End(element) => match element.local_name().as_ref() {
+                    "p" => break,
+                    "hyperlink" | "fldSimple" => {
+                        if paragraph.links.pop() == Some(true) {
+                            paragraph.text.end_link();
+                        }
+                    }
+                    "AlternateContent" => drop(paragraph.alternates.pop()),
+                    _ => {}
+                },
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+            event = self.next()?;
+        }
+        self.emit_part(out, &mut paragraph);
+        for mark in paragraph.floating.marks {
+            self.emit(out, mark);
+        }
+        if let Some(new_page) = properties.section {
+            self.sections.push(new_page);
+            if out.top {
+                out.marks.push(Mark::SectionEnd(self.sections.len() - 1));
+            }
+        }
+        Ok(())
+    }
+
+    fn classify(
+        &mut self,
+        properties: &ParagraphProperties,
+        style: Option<&Style>,
+        out: &mut Stream,
+    ) -> Kind {
+        let inherited = style.map(|style| &style.paragraph);
+        let page_break_before = properties
+            .page_break_before
+            .or(inherited.and_then(|inherited| inherited.page_break_before));
+        if page_break_before == Some(true) && out.page_has_content() {
+            self.page_break(out);
+        }
+        let numbering = properties
+            .numbering
+            .or(inherited.and_then(|inherited| inherited.numbering))
+            .filter(|id| *id != 0);
+        let level = properties
+            .level
+            .or(inherited.and_then(|inherited| inherited.level))
+            .unwrap_or(0);
+        let marker = numbering.and_then(|id| self.counters.next(id, level));
+        if style.is_some_and(|style| style.title) {
+            self.title = true;
+            return Kind::Heading {
+                level: 0,
+                label: None,
+            };
+        }
+        let outline = properties
+            .outline
+            .or(inherited.and_then(|inherited| inherited.outline));
+        if let Some(outline) = outline.filter(|outline| *outline < 9) {
+            let label = match marker {
+                Some(Marker::Number(label)) => Some(label),
+                _ => None,
+            };
+            return Kind::Heading {
+                level: (outline + 1).min(6),
+                label,
+            };
+        }
+        match marker {
+            Some(Marker::Bullet) => Kind::Item {
+                depth: level,
+                label: None,
+            },
+            Some(Marker::Number(label)) => Kind::Item {
+                depth: level,
+                label: Some(label),
+            },
+            None => Kind::Body,
+        }
+    }
+
+    /// Emits the paragraph text read so far; a page break can split one paragraph into parts.
+    fn emit_part(&mut self, out: &mut Stream, paragraph: &mut Paragraph) {
+        let text = std::mem::take(&mut paragraph.text).finish();
+        let plain = std::mem::take(&mut paragraph.plain);
+        let size = std::mem::take(&mut paragraph.size);
+        let raw = std::mem::take(&mut paragraph.raw);
+        if text.is_empty() {
+            return;
+        }
+        let mark = match std::mem::replace(&mut paragraph.kind, Kind::Body) {
+            Kind::Heading { level, label } => {
+                self.heading_sizes.entry(level).or_insert(size);
+                Mark::Block(Block::Heading {
+                    level,
+                    text: match label {
+                        Some(label) => format!("{label} {text}"),
+                        None => text,
+                    },
+                })
+            }
+            Kind::Item { depth, label } => Mark::Item(ListItem {
+                depth,
+                ordered: label.is_some(),
+                label,
+                text,
+            }),
+            Kind::Body
+                if out.top
+                    && !raw
+                    && !paragraph.in_field
+                    && self.fields.is_empty()
+                    && is_heading_like(&plain) =>
+            {
+                let mut heading = Inline::default();
+                heading.text(&plain, Emphasis::default());
+                Mark::Candidate {
+                    size,
+                    heading: heading.finish(),
+                    paragraph: text,
+                }
+            }
+            Kind::Body => Mark::Block(Block::Paragraph(text)),
+        };
+        self.emit(out, mark);
+    }
+
+    fn paragraph_start(
+        &mut self,
+        out: &mut Stream,
+        paragraph: &mut Paragraph,
+        element: &BytesStart<'_>,
+    ) -> Result<(), ExtractError> {
+        match element.local_name().as_ref() {
+            "r" => paragraph.run = paragraph.base,
+            "rPr" => {
+                let mut direct = RunProperties::default();
+                let style = read_run_properties(&mut self.reader, &mut direct)?;
+                let character = style
+                    .and_then(|style| self.part.styles.get(&style))
+                    .map_or_else(RunProperties::default, |style| style.run);
+                paragraph.run = direct.or(character).or(paragraph.base);
+            }
+            "t" => {
+                let text = read_text(&mut self.reader)?;
+                if self.visible(paragraph) {
+                    if out.top && matches!(paragraph.kind, Kind::Body) {
+                        *self.sizes.entry(paragraph.run.size()).or_default() += text.len();
+                    }
+                    paragraph.push(&text);
+                }
+            }
+            "instrText" => {
+                let text = read_text(&mut self.reader)?;
+                if let Some(field) = self.fields.last_mut()
+                    && !field.result
+                    && field.instruction.len() < MAX_INSTRUCTION
+                {
+                    field.instruction.push_str(&text);
+                }
+            }
+            "hyperlink" => {
+                let target = attr(element, "id")
+                    .and_then(|id| self.part.relationships.external(&id).map(str::to_owned));
+                self.copy_target(target.as_deref())?;
+                let started = self.start_link(paragraph, target.as_deref());
+                paragraph.links.push(started);
+            }
+            "fldSimple" => {
+                let target =
+                    attr(element, "instr").and_then(|instruction| hyperlink_target(&instruction));
+                let started = self.start_link(paragraph, target.as_deref());
+                paragraph.links.push(started);
+            }
+            "fldChar" => {
+                let checkbox = self.form_checkbox()?;
+                self.field_char(paragraph, element, checkbox);
+            }
+            "drawing" => self.drawing(paragraph)?,
+            "pict" | "object" => self.vml(paragraph, element.local_name().as_ref())?,
+            "AlternateContent" => paragraph.alternates.push(false),
+            "Choice" | "Fallback" => {
+                if !take_alternate(&mut paragraph.alternates) {
+                    self.skip(element)?;
+                }
+            }
+            "pPr" | "del" | "moveFrom" | "delText" | "delInstrText" | "sdtPr" | "sdtEndPr"
+            | "customXmlPr" | "rPrChange" => self.skip(element)?,
+            _ => self.paragraph_empty(out, paragraph, element),
+        }
+        Ok(())
+    }
+
+    fn paragraph_empty(
+        &mut self,
+        out: &mut Stream,
+        paragraph: &mut Paragraph,
+        element: &BytesStart<'_>,
+    ) {
+        let name = element.local_name();
+        if name.as_ref() == "fldChar" {
+            self.field_char(paragraph, element, None);
+            return;
+        }
+        if !self.visible(paragraph) {
+            return;
+        }
+        match name.as_ref() {
+            "r" => paragraph.run = paragraph.base,
+            "tab" | "ptab" => paragraph.push(" "),
+            "br" => match attr(element, "type").as_deref() {
+                Some("page") if out.top => {
+                    self.emit_part(out, paragraph);
+                    self.page_break(out);
+                }
+                Some("page" | "column") => paragraph.push(" "),
+                _ => paragraph.text.line_break(),
+            },
+            "cr" => paragraph.text.line_break(),
+            "noBreakHyphen" => paragraph.push("-"),
+            "sym" => {
+                let code =
+                    attr(element, "char").and_then(|code| u32::from_str_radix(&code, 16).ok());
+                let font = attr(element, "font").unwrap_or_default();
+                if let Some(ch) = code.and_then(|code| symbol(&font, code)) {
+                    paragraph.push(ch.encode_utf8(&mut [0; 4]));
+                }
+            }
+            "footnoteReference" => self.cite(paragraph, element, false),
+            "endnoteReference" => self.cite(paragraph, element, true),
+            _ => {}
+        }
+    }
+
+    fn visible(&self, paragraph: &Paragraph) -> bool {
+        self.instructions == 0 && !paragraph.run.hidden()
+    }
+
+    fn start_link(&self, paragraph: &mut Paragraph, target: Option<&str>) -> bool {
+        let Some(target) = target.map(str::trim).filter(|target| is_safe_url(target)) else {
+            return false;
+        };
+        if self.instructions > 0 {
+            return false;
+        }
+        paragraph.text.start_link(target);
+        paragraph.raw = true;
+        true
+    }
+
+    fn cite(&mut self, paragraph: &mut Paragraph, element: &BytesStart<'_>, endnote: bool) {
+        let (Some(notes), Some(id)) = (&mut self.notes, attr(element, "id")) else {
+            return;
+        };
+        let set = if endnote {
+            &mut notes.endnotes
+        } else {
+            &mut notes.footnotes
+        };
+        let Some((label, definition)) = set.cite(&id) else {
+            return;
+        };
+        paragraph.text.raw(&format!("[^{label}]"));
+        paragraph.raw = true;
+        if let Some(definition) = definition {
+            if endnote {
+                self.endnotes.push(definition);
+            } else {
+                self.deferred.push(definition);
+            }
+        }
+    }
+
+    fn field_char(
+        &mut self,
+        paragraph: &mut Paragraph,
+        element: &BytesStart<'_>,
+        checkbox: Option<bool>,
+    ) {
+        match attr(element, "fldCharType").as_deref() {
+            Some("begin") => {
+                if let Some(checked) = checkbox
+                    && self.visible(paragraph)
+                {
+                    paragraph.push(if checked { "☒" } else { "☐" });
+                }
+                self.fields.push(Field::default());
+                self.instructions += 1;
+            }
+            Some("separate") => {
+                let Some(field) = self.fields.last_mut().filter(|field| !field.result) else {
+                    return;
+                };
+                field.result = true;
+                self.instructions -= 1;
+                let target = hyperlink_target(&field.instruction);
+                if self.start_link(paragraph, target.as_deref())
+                    && let Some(field) = self.fields.last_mut()
+                {
+                    field.link = true;
+                }
+            }
+            Some("end") => {
+                if let Some(field) = self.fields.pop() {
+                    if !field.result {
+                        self.instructions -= 1;
+                    }
+                    if field.link {
+                        paragraph.text.end_link();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Reads the form field data inside a `fldChar` just opened, returning a checkbox's state.
+    fn form_checkbox(&mut self) -> Result<Option<bool>, ExtractError> {
+        let mut checkbox = false;
+        let mut default = false;
+        let mut checked = None;
+        loop {
+            match self.next()? {
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.local_name().as_ref() {
+                        "checkBox" => checkbox = true,
+                        "default" if checkbox => default = is_on(&element),
+                        "checked" => checked = Some(is_on(&element)),
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.local_name().as_ref() == "fldChar" => {
+                    return Ok(checkbox.then(|| checked.unwrap_or(default)));
+                }
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+    }
+
+    fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), ExtractError> {
+        let mut description = String::new();
+        let mut decorative = false;
+        let mut picture = false;
+        loop {
+            match self.next()? {
+                Event::Start(element) if element.local_name().as_ref() == "txbxContent" => {
+                    self.nested(&mut paragraph.floating, "txbxContent")?;
+                }
+                Event::Start(element) if element.local_name().as_ref() == "Fallback" => {
+                    self.skip(&element)?
+                }
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.local_name().as_ref() {
+                        "docPr" => {
+                            description = attr(&element, "descr")
+                                .filter(|text| !text.trim().is_empty())
+                                .or_else(|| attr(&element, "title"))
+                                .unwrap_or_default()
+                                .into_owned();
+                        }
+                        "decorative" => decorative = is_on(&element),
+                        "blip" | "chart" | "relIds" => picture = true,
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.local_name().as_ref() == "drawing" => break,
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+        if picture && !decorative {
+            self.image(paragraph, &description);
+        }
+        Ok(())
+    }
+
+    /// Reads legacy VML content, such as `w:pict`, through the end tag named `end`.
+    fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ExtractError> {
+        let mut description = String::new();
+        let mut picture = false;
+        loop {
+            match self.next()? {
+                Event::Start(element) if element.local_name().as_ref() == "txbxContent" => {
+                    self.nested(&mut paragraph.floating, "txbxContent")?;
+                }
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.local_name().as_ref() {
+                        "shape" | "rect" => {
+                            if let Some(alt) =
+                                attr(&element, "alt").filter(|alt| !alt.trim().is_empty())
+                            {
+                                description = alt.into_owned();
+                            }
+                        }
+                        "imagedata" => {
+                            if description.is_empty()
+                                && let Some(title) = attr(&element, "title")
+                            {
+                                description = title.into_owned();
+                            }
+                            picture = true;
+                        }
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.local_name().as_ref() == end => break,
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+        if picture {
+            self.image(paragraph, &description);
+        }
+        Ok(())
+    }
+
+    /// Writes an image as its alternative text; images without any are left out.
+    fn image(&self, paragraph: &mut Paragraph, description: &str) {
+        if self.visible(paragraph) && !description.trim().is_empty() {
+            paragraph.text.image(description.trim());
+            paragraph.raw = true;
+        }
+    }
+
+    /// Charges a relationship target against the budget that stops a file from citing one
+    /// long target many times to inflate its output.
+    fn copy_target(&mut self, target: Option<&str>) -> Result<(), ExtractError> {
+        self.target_bytes += target.map_or(0, str::len);
+        if self.target_bytes > MAX_TARGET_BYTES {
+            return Err(ExtractError::TooLarge);
+        }
+        Ok(())
+    }
+
+    fn nested(&mut self, out: &mut Stream, end: &str) -> Result<(), ExtractError> {
+        self.enter()?;
+        self.content(out, end)?;
+        self.depth -= 1;
+        Ok(())
+    }
+
+    fn cell_properties(&mut self) -> Result<CellProperties, ExtractError> {
+        let mut properties = CellProperties::default();
+        loop {
+            match self.next()? {
+                Event::Start(element) if element.local_name().as_ref() == "tcPrChange" => {
+                    self.skip(&element)?
+                }
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.local_name().as_ref() {
+                        "gridSpan" => {
+                            properties.span = number(&element).unwrap_or(1).clamp(1, MAX_SPAN)
+                        }
+                        "vMerge" | "hMerge"
+                            if attr(&element, "val").as_deref() != Some("restart") =>
+                        {
+                            properties.merge = Merge::Continue;
+                        }
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.local_name().as_ref() == "tcPr" => {
+                    return Ok(properties);
+                }
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+    }
+
+    fn row_properties(&mut self, row: &mut Row) -> Result<(), ExtractError> {
+        loop {
+            match self.next()? {
+                Event::Start(element) if element.local_name().as_ref() == "trPrChange" => {
+                    self.skip(&element)?
+                }
+                Event::Start(element) | Event::Empty(element) => {
+                    match element.local_name().as_ref() {
+                        "gridBefore" => row.before = number(&element).unwrap_or(0).min(MAX_SPAN),
+                        "gridAfter" => row.after = number(&element).unwrap_or(0).min(MAX_SPAN),
+                        _ => {}
+                    }
+                }
+                Event::End(element) if element.local_name().as_ref() == "trPr" => return Ok(()),
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+    }
+
+    fn table(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+        self.enter()?;
+        let mut rows: Vec<Row> = Vec::new();
+        let mut alternates = Vec::new();
+        loop {
+            match self.next()? {
+                Event::Start(element) => match element.local_name().as_ref() {
+                    "tr" => rows.push(Row::default()),
+                    "trPr" => {
+                        let mut row = rows.pop().unwrap_or_default();
+                        self.row_properties(&mut row)?;
+                        rows.push(row);
+                    }
+                    "tc" => {
+                        let mut cell = Stream::nested();
+                        let properties = self.content(&mut cell, "tc")?;
+                        if rows.is_empty() {
+                            rows.push(Row::default());
+                        }
+                        if let Some(row) = rows.last_mut() {
+                            row.cells.push((properties, cell.marks));
+                        }
+                    }
+                    "AlternateContent" => alternates.push(false),
+                    "Choice" | "Fallback" => {
+                        if !take_alternate(&mut alternates) {
+                            self.skip(&element)?;
+                        }
+                    }
+                    "tblPr" | "tblGrid" | "tblPrEx" | "sdtPr" | "sdtEndPr" | "del" | "moveFrom"
+                    | "customXmlPr" => self.skip(&element)?,
+                    _ => {}
+                },
+                Event::End(element) => match element.local_name().as_ref() {
+                    "tbl" => break,
+                    "AlternateContent" => drop(alternates.pop()),
+                    _ => {}
+                },
+                Event::Eof => return Err(ExtractError::InvalidDocx),
+                _ => {}
+            }
+        }
+        self.depth -= 1;
+        self.emit_table(out, rows)
+    }
+
+    fn emit_table(&mut self, out: &mut Stream, mut rows: Vec<Row>) -> Result<(), ExtractError> {
+        if let [row] = rows.as_mut_slice()
+            && let [(_, marks)] = row.cells.as_mut_slice()
+        {
+            for mark in std::mem::take(marks) {
+                self.emit(out, mark);
+            }
+            return Ok(());
+        }
+        let width = rows
+            .iter()
+            .map(|row| {
+                row.before + row.after + row.cells.iter().map(|(cell, _)| cell.span).sum::<usize>()
+            })
+            .max()
+            .unwrap_or(0);
+        self.cells = self.cells.saturating_add(width.saturating_mul(rows.len()));
+        if self.cells > MAX_TABLE_CELLS {
+            return Err(ExtractError::TooLarge);
+        }
+        let mut grid: Vec<Vec<String>> = rows
+            .into_iter()
+            .map(|row| {
+                let mut cells = vec![String::new(); row.before];
+                for (properties, marks) in row.cells {
+                    cells.push(match properties.merge {
+                        Merge::Continue => String::new(),
+                        Merge::None => flatten(marks),
+                    });
+                    cells.resize(cells.len() + properties.span - 1, String::new());
+                }
+                cells.resize(width, String::new());
+                cells
+            })
+            .collect();
+        let filled: Vec<bool> = (0..width)
+            .map(|column| grid.iter().any(|row| !row[column].is_empty()))
+            .collect();
+        for row in &mut grid {
+            let mut column = 0;
+            row.retain(|_| {
+                column += 1;
+                filled[column - 1]
+            });
+        }
+        grid.retain(|row| row.iter().any(|cell| !cell.is_empty()));
+        let block = match grid.as_mut_slice() {
+            [] => return Ok(()),
+            [row] if row.len() == 1 => Block::Paragraph(std::mem::take(&mut row[0])),
+            _ => Block::Table(grid),
+        };
+        self.emit(out, Mark::Block(block));
+        Ok(())
+    }
+}
+
+fn take_alternate(alternates: &mut [bool]) -> bool {
+    match alternates.last_mut() {
+        Some(taken) if *taken => false,
+        Some(taken) => {
+            *taken = true;
+            true
+        }
+        None => true,
+    }
+}
+
+/// Joins nested content into one line of inline Markdown.
+fn flatten(marks: Vec<Mark>) -> String {
+    let mut parts = Vec::new();
+    for mark in marks {
+        match mark {
+            Mark::Block(Block::Paragraph(text) | Block::Heading { text, .. }) => parts.push(text),
+            Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
+                row.into_iter()
+                    .filter(|cell| !cell.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })),
+            Mark::Block(Block::List(items)) => {
+                parts.extend(
+                    items
+                        .into_iter()
+                        .map(|item| item_line(item.label.as_deref(), &item.text)),
+                );
+            }
+            Mark::Item(item) => parts.push(item_line(item.label.as_deref(), &item.text)),
+            Mark::Candidate { paragraph, .. } => parts.push(paragraph),
+            Mark::Block(Block::Image { .. })
+            | Mark::Note(_)
+            | Mark::PageBreak
+            | Mark::SectionEnd(_) => {}
+        }
+    }
+    parts.join(" ").replace('\n', " ")
+}
+
+fn item_line(label: Option<&str>, text: &str) -> String {
+    format!("{} {text}", label.unwrap_or("•"))
+}
+
+fn is_heading_like(text: &str) -> bool {
+    let text = text.trim();
+    text.chars().count() <= 100
+        && text.chars().any(char::is_alphabetic)
+        && !text.ends_with(['.', ',', ';', ':', '!', '。', '，', '；', '：', '！'])
+}
+
+/// Reads the target of a `HYPERLINK` field instruction; internal bookmarks have none.
+fn hyperlink_target(instruction: &str) -> Option<String> {
+    let mut rest = instruction.trim_start();
+    let keyword = rest.split_whitespace().next()?;
+    if !keyword.eq_ignore_ascii_case("HYPERLINK") {
+        return None;
+    }
+    rest = &rest[keyword.len()..];
+    let mut skip_argument = false;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            return None;
+        }
+        if let Some(switch) = rest.strip_prefix('\\') {
+            let name = switch.chars().next()?;
+            skip_argument = matches!(name, 'l' | 'o' | 't');
+            rest = &switch[name.len_utf8()..];
+            continue;
+        }
+        let (argument, remainder) = match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
+            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
+        };
+        rest = remainder;
+        if !std::mem::take(&mut skip_argument) {
+            return Some(argument.replace("\\\\", "\\"));
+        }
+    }
+}
+
+fn is_safe_url(url: &str) -> bool {
+    let scheme = url
+        .split_once(':')
+        .map(|(scheme, _)| scheme.to_ascii_lowercase());
+    !url.is_empty()
+        && url.len() <= MAX_URL
+        && !matches!(scheme.as_deref(), Some("javascript" | "vbscript" | "data"))
+}
+
+fn symbol(font: &str, code: u32) -> Option<char> {
+    let code = if (0xF000..=0xF0FF).contains(&code) {
+        code - 0xF000
+    } else {
+        code
+    };
+    let font = font.to_ascii_lowercase();
+    let mapped = match (font.as_str(), code) {
+        ("symbol", 0xB7) | ("wingdings", 0x9F) => '•',
+        ("symbol", 0xB4) => '×',
+        ("symbol", 0xB0) => '°',
+        ("symbol", 0xB1) => '±',
+        ("symbol", 0xA3) => '≤',
+        ("symbol", 0xB3) => '≥',
+        ("symbol", 0xB9) => '≠',
+        ("symbol", 0xAE) => '→',
+        ("symbol", 0xAC) => '←',
+        ("symbol", 0xD3 | 0xE3) => '©',
+        ("symbol", 0xD2 | 0xE2) => '®',
+        ("symbol", 0xD4 | 0xE4) => '™',
+        ("symbol", 0x61..=0x7A) => {
+            return "αβχδεφγηιϕκλμνοπθρστυϖωξψζ"
+                .chars()
+                .nth((code - 0x61) as usize);
+        }
+        ("symbol", 0x41..=0x5A) => {
+            return "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖ"
+                .chars()
+                .nth((code - 0x41) as usize);
+        }
+        ("wingdings", 0xFC) | ("wingdings 2", 0x50) => '✓',
+        ("wingdings", 0xFB) | ("wingdings 2", 0x4F) => '✗',
+        ("wingdings", 0xFE) | ("wingdings 2", 0x52) => '☑',
+        ("wingdings", 0xFD) | ("wingdings 2", 0x54) => '☒',
+        ("wingdings", 0x6F | 0xA8) | ("wingdings 2", 0xA3) => '☐',
+        ("wingdings", 0x71) => '❑',
+        ("wingdings", 0x6E) => '■',
+        ("wingdings", 0xA7) => '▪',
+        ("wingdings", 0x76) => '❖',
+        ("wingdings", 0xD8) => '➢',
+        ("wingdings", 0xE0 | 0xE8) => '➔',
+        ("symbol" | "wingdings" | "wingdings 2" | "wingdings 3" | "webdings", _) => return None,
+        _ => return char::from_u32(code).filter(|ch| !ch.is_control()),
+    };
+    Some(mapped)
+}
