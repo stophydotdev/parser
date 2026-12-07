@@ -44,13 +44,13 @@ Pass `tools` to `generateText` or `streamText`. The tool returns the original pa
 
 | Runtime | Pages extracted | Median | p95 |
 | --- | ---: | ---: | ---: |
-| Native Rust | 64 | 131 ms | 417 ms |
-| Native Rust | 100 · first run | 211 ms | 559 ms |
-| Native Rust | 100 · repeat | 219 ms | 481 ms |
-| Bun with WebAssembly | 64 | 162 ms | **452 ms** |
-| Bun with WebAssembly | 100 | 266 ms | **498 ms** |
+| Native Rust | 64 | 72 ms | 83 ms |
+| Native Rust | 100 | 130 ms | 142 ms |
+| Native Rust | 1,337 · whole document | 1,145 ms | 1,263 ms |
+| Bun with WebAssembly | 64 | 283 ms | 304 ms |
+| Bun with WebAssembly | 100 | 454 ms | 495 ms |
 
-Each row covers 30 extractions from a 1,337-page PDF loaded into memory on a four-CPU AMD EPYC cloud host. The Bun timings start after the module loads and one warm-up extraction. They include the call into WebAssembly and decoding the result. [Benchmark PDF](https://www.govinfo.gov/content/pkg/USCODE-2023-title5/pdf/USCODE-2023-title5.pdf)
+Each row covers 30 extractions from a 1,337-page PDF loaded into memory on a four-CPU AMD EPYC 7713 cloud host. Native Rust extracts pages in parallel across the four cores. WebAssembly has no threads, so it extracts one page at a time. The Bun timings start after the module loads and one warm-up extraction. They include the call into WebAssembly and decoding the result. [Benchmark PDF](https://www.govinfo.gov/content/pkg/USCODE-2023-title5/pdf/USCODE-2023-title5.pdf)
 
 Run the native benchmark on your own PDF with `cargo bench --locked --bench extraction -- file.pdf 64`. Omit the ending page to benchmark the whole document.
 
