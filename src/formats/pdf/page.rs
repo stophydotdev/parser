@@ -125,8 +125,7 @@ fn blank(char: char) -> bool {
     char.is_whitespace() || char == '\u{ad}'
 }
 
-/// Drops soft hyphens, spells out ligatures, writes typographic quotes, dashes
-/// and ellipses in ASCII, and closes up dot leaders.
+/// Drops soft hyphens, spells out ligatures, and closes up dot leaders.
 fn clean(mut text: String) -> String {
     if !text.is_ascii() {
         let mut clean = String::with_capacity(text.len());
@@ -139,10 +138,6 @@ fn clean(mut text: String) -> String {
                 '\u{fb03}' => clean.push_str("ffi"),
                 '\u{fb04}' => clean.push_str("ffl"),
                 '\u{fb05}' | '\u{fb06}' => clean.push_str("st"),
-                '\u{2018}' | '\u{2019}' => clean.push('\''),
-                '\u{201c}' | '\u{201d}' => clean.push('"'),
-                '\u{2013}' | '\u{2014}' | '\u{2212}' => clean.push('-'),
-                '\u{2026}' => clean.push_str("..."),
                 _ => clean.push(char),
             }
         }
@@ -193,10 +188,6 @@ mod tests {
     fn cleans_span_text() {
         assert_eq!(clean("ar\u{ad}e".to_owned()), "are");
         assert_eq!(clean("\u{fb01}eld".to_owned()), "field");
-        assert_eq!(
-            clean("\u{201c}it\u{2019}s 1\u{2013}2\u{2026}\u{201d}".to_owned()),
-            "\"it's 1-2...\""
-        );
         assert_eq!(clean(". . . . .".to_owned()), ".....");
         assert_eq!(clean("e. g. this".to_owned()), "e. g. this");
     }
