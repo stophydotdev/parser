@@ -37,4 +37,8 @@ pub enum ExtractError {
     Protected,
     #[error("could not extract page {page}")]
     PageFailed { page: usize },
+    #[error("presentation is unreadable")]
+    InvalidPresentation,
+    #[error("document exceeds the size limits for safe extraction")]
+    TooLarge,
 }
