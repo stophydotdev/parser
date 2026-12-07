@@ -12,6 +12,9 @@ pub(crate) enum Block {
     List(Vec<ListItem>),
     /// Rows of cells. The first row is the header.
     Table(Vec<Vec<String>>),
+    /// Rows of cells that may span rows and columns. A cell that spans rows appears
+    /// only in its first row.
+    Grid(Vec<Vec<Cell>>),
     /// An image, described by its alternative text.
     Image {
         alt: String,
@@ -26,4 +29,12 @@ pub(crate) struct ListItem {
     /// The marker the source shows, such as `4.` or `(b)`, in place of automatic numbering.
     pub label: Option<String>,
     pub text: String,
+}
+
+/// A table cell that may span several columns or rows.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Cell {
+    pub text: String,
+    pub colspan: usize,
+    pub rowspan: usize,
 }

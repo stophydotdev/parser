@@ -48,18 +48,19 @@ pub(super) fn extract(
                 _ => ExtractError::PageFailed { page: number },
             };
             let spans = page::spans(&document, number - 1).map_err(failed)?;
+            let drawing = tables::drawing(&document, number - 1).map_err(failed)?;
             let bounds = document
                 .get_page_media_box(number - 1)
                 .ok()
                 .map(|(_, bottom, _, top)| (bottom, top));
-            Ok((number, lines::lines(spans), bounds))
+            Ok((number, lines::lines(spans), drawing, bounds))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _)| lines));
+    let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _, _)| lines));
     let pages = pages
         .into_par_iter()
-        .map(|(number, lines, bounds)| {
-            let tables = tables::detect(&lines);
+        .map(|(number, lines, drawing, bounds)| {
+            let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
             ExtractedPage {
                 number,

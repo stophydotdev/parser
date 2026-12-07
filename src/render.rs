@@ -1,6 +1,9 @@
-use crate::model::{Block, ListItem};
+use std::fmt::Write;
 
-/// Renders blocks as GitHub-flavored Markdown.
+use crate::model::{Block, Cell, ListItem};
+
+/// Renders blocks as GitHub-flavored Markdown, with grids as HTML tables so merged
+/// cells survive.
 pub(crate) fn markdown(blocks: &[Block]) -> String {
     let mut output = String::new();
     for block in blocks {
@@ -23,6 +26,7 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
                     columns,
                 );
             }
+            Block::Grid(rows) => grid(&mut output, rows),
             Block::Image { alt } => image(&mut output, alt),
         }
     }
@@ -65,6 +69,36 @@ pub(crate) fn table<'a, Row>(
             output.push_str(&" --- |".repeat(columns));
         }
     }
+}
+
+/// Writes an HTML table with one row per line and spaces around each cell's text.
+fn grid(output: &mut String, rows: &[Vec<Cell>]) {
+    output.push_str("<table>");
+    for row in rows {
+        output.push_str("\n<tr>");
+        for cell in row {
+            output.push_str(" <td");
+            if cell.colspan > 1 {
+                let _ = write!(output, " colspan=\"{}\"", cell.colspan);
+            }
+            if cell.rowspan > 1 {
+                let _ = write!(output, " rowspan=\"{}\"", cell.rowspan);
+            }
+            output.push_str("> ");
+            for character in cell.text.chars() {
+                match character {
+                    '&' => output.push_str("&amp;"),
+                    '<' => output.push_str("&lt;"),
+                    '>' => output.push_str("&gt;"),
+                    '\n' => output.push(' '),
+                    _ => output.push(character),
+                }
+            }
+            output.push_str(" </td>");
+        }
+        output.push_str(" </tr>");
+    }
+    output.push_str("\n</table>");
 }
 
 /// Writes list items, indenting each nested item under its parent's text so
@@ -345,7 +379,30 @@ impl Inline {
 #[cfg(test)]
 mod tests {
     use super::{Emphasis, Inline, markdown};
-    use crate::model::{Block, ListItem};
+    use crate::model::{Block, Cell, ListItem};
+
+    #[test]
+    fn writes_grids_as_html_with_merged_cells() {
+        let cell = |text: &str, colspan, rowspan| Cell {
+            text: text.to_owned(),
+            colspan,
+            rowspan,
+        };
+        let blocks = [
+            Block::Paragraph("Before".to_owned()),
+            Block::Grid(vec![
+                vec![cell("Year", 1, 2), cell("Sales & <costs>", 2, 1)],
+                vec![cell("Q1", 1, 1), cell("", 1, 1)],
+            ]),
+        ];
+        assert_eq!(
+            markdown(&blocks),
+            "Before\n\n<table>\n\
+             <tr> <td rowspan=\"2\"> Year </td> <td colspan=\"2\"> Sales &amp; &lt;costs&gt; </td> </tr>\n\
+             <tr> <td> Q1 </td> <td>  </td> </tr>\n\
+             </table>"
+        );
+    }
 
     #[test]
     fn nests_list_items_under_their_parents_text() {
