@@ -7,9 +7,10 @@
 ## TypeScript
 
 ```ts
+import { readFile } from "node:fs/promises";
 import { extractPdf } from "@astra-pdf/wasm";
 
-const { pages } = await extractPdf(Bun.file("document.pdf"));
+const { pages } = await extractPdf(await readFile("document.pdf"));
 ```
 
 [Build and install the package](packages/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
@@ -19,11 +20,12 @@ const { pages } = await extractPdf(Bun.file("document.pdf"));
 In your app, install `ai` and `zod` alongside `@astra-pdf/wasm`. Attach the PDF to the tool so the model selects pages from that document.
 
 ```ts
+import { readFile } from "node:fs/promises";
 import { extractPdf } from "@astra-pdf/wasm";
 import { tool } from "ai";
 import { z } from "zod";
 
-const pdf = Bun.file("document.pdf");
+const pdf = await readFile("document.pdf");
 const tools = {
   readPdf: tool({
     description: "Read a page range from the attached PDF.",
@@ -64,4 +66,4 @@ PDF Oxide reads the text and its position on each page. The library uses that la
 
 ## Development
 
-The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. Run `bun run oxlint --deny-warnings packages/wasm/src` to check the TypeScript package. The Rust and TypeScript lint settings follow Stophy's configuration.
+The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. The TypeScript package build checks types and emits declarations. The Rust lint settings follow Stophy's configuration.
