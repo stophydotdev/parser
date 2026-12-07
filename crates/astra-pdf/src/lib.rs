@@ -1,0 +1,39 @@
+mod extract;
+mod layout;
+
+pub use extract::extract;
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExtractOptions {
+    pub pages: Option<std::ops::RangeInclusive<usize>>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "cli", derive(serde::Serialize))]
+pub struct ExtractedPage {
+    pub number: usize,
+    pub markdown: String,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "cli", derive(serde::Serialize))]
+#[cfg_attr(feature = "cli", serde(rename_all = "camelCase"))]
+pub struct ExtractedDocument {
+    pub total_pages: usize,
+    pub pages: Vec<ExtractedPage>,
+}
+
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum ExtractError {
+    #[error("page range must be nonempty and start at one or later")]
+    InvalidPageRange,
+    #[error("page {page} is outside a document with {total_pages} pages")]
+    PageOutOfRange { page: usize, total_pages: usize },
+    #[error("PDF is unreadable")]
+    InvalidPdf,
+    #[error("PDF requires a password or restricts text extraction")]
+    Protected,
+    #[error("could not extract page {page}")]
+    PageFailed { page: usize },
+}

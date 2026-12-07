@@ -1,0 +1,8 @@
+{
+  "name": "@astra-pdf/api",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hono": "^4"
+  }
+}

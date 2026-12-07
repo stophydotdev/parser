@@ -1,0 +1,12 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+await-holding-invalid-types = [
+  "tokio::sync::MutexGuard",
+  "tokio::sync::RwLockReadGuard",
+  "tokio::sync::RwLockWriteGuard",
+]
+disallowed-methods = [
+  { path = "std::process::exit", reason = "Return ExitCode or Result from main so graceful drain and drop handlers run." },
+]
+too-many-lines-threshold = 120

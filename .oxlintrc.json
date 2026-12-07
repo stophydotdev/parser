@@ -1,0 +1,104 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "import"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error"
+  },
+  "rules": {
+    "typescript/consistent-type-assertions": [
+      "error",
+      {
+        "assertionStyle": "never"
+      }
+    ],
+    "import/no-unassigned-import": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "typescript/ban-ts-comment": "error",
+    "typescript/no-inferrable-types": "error",
+    "eslint/complexity": [
+      "error",
+      {
+        "max": 15
+      }
+    ],
+    "eslint/max-depth": [
+      "error",
+      {
+        "max": 3
+      }
+    ],
+    "eslint/max-params": [
+      "error",
+      {
+        "max": 4
+      }
+    ],
+    "eslint/max-lines": [
+      "error",
+      {
+        "max": 400,
+        "skipBlankLines": true
+      }
+    ],
+    "eslint/max-lines-per-function": [
+      "error",
+      {
+        "max": 120,
+        "skipBlankLines": true
+      }
+    ],
+    "eslint/no-nested-ternary": "error",
+    "eslint/no-else-return": "error",
+    "eslint/no-lonely-if": "error",
+    "eslint/no-useless-return": "error",
+    "eslint/no-unneeded-ternary": "error",
+    "eslint/no-param-reassign": "error",
+    "unicorn/no-useless-undefined": "error",
+    "unicorn/no-negated-condition": "error",
+    "eslint/no-await-in-loop": "off",
+    "eslint/no-shadow": "off",
+    "oxc/no-map-spread": "off",
+    "unicorn/consistent-function-scoping": "off",
+    "eslint/no-underscore-dangle": "off",
+    "unicorn/no-array-sort": "off",
+    "unicorn/require-post-message-target-origin": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/require-module-specifiers": "off",
+    "landmines/test-file-names": "error",
+    "landmines/no-fixed-sleep": "error",
+    "landmines/no-flake-masking": "error",
+    "uinaf/no-comments": [
+      "error",
+      {
+        "allow": [
+          "^https?://"
+        ]
+      }
+    ]
+  },
+  "jsPlugins": [
+    {
+      "name": "landmines",
+      "specifier": "@interfere/landmines"
+    },
+    {
+      "name": "uinaf",
+      "specifier": "@uinaf/oxlint-plugin-no-comments"
+    }
+  ],
+  "ignorePatterns": [
+    "target/**",
+    "packages/client/dist/**"
+  ],
+  "env": {
+    "builtin": true
+  }
+}
