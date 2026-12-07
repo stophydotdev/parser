@@ -221,7 +221,7 @@ impl Sides {
     }
 
     /// The left and right columns in turn, interrupted by bands of crossing
-    /// spans, with notes at the foot of both columns read last.
+    /// spans, with notes at the foot of the columns read last.
     fn sections(mut self, spans: &[Span]) -> Vec<Vec<usize>> {
         let mut bands: Vec<(f32, f32)> = Vec::new();
         self.crossing
@@ -249,14 +249,14 @@ impl Sides {
                 }
             }
         }
-        let last = bands.len() * 3;
-        if let (Some((left, left_notes)), Some((right, right_notes))) = (
-            footnotes(spans, &sections[last]),
-            footnotes(spans, &sections[last + 1]),
-        ) {
-            sections.truncate(last);
-            sections.extend([left, right, left_notes, right_notes]);
+        let mut notes = Vec::new();
+        for column in &mut sections[bands.len() * 3..] {
+            if let Some((body, foot)) = footnotes(spans, column) {
+                *column = body;
+                notes.push(foot);
+            }
         }
+        sections.extend(notes);
         sections.retain(|section| !section.is_empty());
         sections
     }
@@ -514,26 +514,40 @@ mod tests {
         );
     }
 
-    #[test]
-    fn reads_notes_after_both_columns() {
+    fn page_with_notes(sides_with_notes: &[&str]) -> Vec<Span> {
         let mut spans = Vec::new();
-        for side in ["left", "right"] {
-            let x = if side == "left" { 50.0 } else { 270.0 };
+        for (side, x) in [("left", 50.0), ("right", 270.0)] {
             for line in 0..6 {
                 let y = 650.0 - 12.0 * line as f32;
                 spans.push(span(&format!("{side} {line}"), x, y, 200.0, 10.0));
             }
-            for note in 0..2 {
-                let y = 560.0 - 10.0 * note as f32;
-                spans.push(span(&format!("{side} note {note}"), x, y, 200.0, 8.0));
+            if sides_with_notes.contains(&side) {
+                for note in 0..2 {
+                    let y = 560.0 - 10.0 * note as f32;
+                    spans.push(span(&format!("{side} note {note}"), x, y, 200.0, 8.0));
+                }
             }
         }
+        spans
+    }
+
+    #[test]
+    fn reads_notes_after_both_columns() {
         let expected: Vec<String> = (0..6)
             .map(|line| format!("left {line}"))
             .chain((0..6).map(|line| format!("right {line}")))
             .chain((0..2).map(|note| format!("left note {note}")))
             .chain((0..2).map(|note| format!("right note {note}")))
             .collect();
-        assert_eq!(texts(reading_order(spans)), expected);
+        assert_eq!(
+            texts(reading_order(page_with_notes(&["left", "right"]))),
+            expected
+        );
+        let expected: Vec<String> = (0..6)
+            .map(|line| format!("left {line}"))
+            .chain((0..6).map(|line| format!("right {line}")))
+            .chain((0..2).map(|note| format!("left note {note}")))
+            .collect();
+        assert_eq!(texts(reading_order(page_with_notes(&["left"]))), expected);
     }
 }
