@@ -4,9 +4,10 @@ mod model;
 mod output;
 mod references;
 mod render;
+mod sections;
 
 pub use formats::{Format, extract};
-pub use output::{Image, Link, MetaTag, Metadata};
+pub use output::{Chunk, Heading, Image, Link, MetaTag, Metadata};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExtractOptions {
@@ -30,6 +31,9 @@ pub struct ExtractOptions {
     /// Also writes each web page's converted content as cleaned HTML in
     /// [`ExtractedPage::html`]: semantic elements only, with links and images resolved.
     pub cleaned_html: bool,
+    /// Also splits the Markdown into [`ExtractedDocument::chunks`] of at most about this many
+    /// characters, starting a new chunk at every heading.
+    pub chunk_chars: Option<usize>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -66,6 +70,14 @@ pub struct ExtractedDocument {
     pub links: Vec<Link>,
     /// Images with an address in the converted content, each address once.
     pub images: Vec<Image>,
+    /// Every heading of the Markdown with its page.
+    pub outline: Vec<Heading>,
+    /// The Markdown in pieces, when [`ExtractOptions::chunk_chars`] asks for them.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Vec::is_empty")
+    )]
+    pub chunks: Vec<Chunk>,
 }
 
 impl ExtractedDocument {
@@ -76,6 +88,8 @@ impl ExtractedDocument {
             metadata: Metadata::default(),
             links: Vec::new(),
             images: Vec::new(),
+            outline: Vec::new(),
+            chunks: Vec::new(),
         }
     }
 }

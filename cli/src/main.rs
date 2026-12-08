@@ -19,7 +19,8 @@ options:
   --include <css>     convert only web page parts matching the selector (repeatable)
   --exclude <css>     leave out web page parts matching the selector (repeatable)
   --html              also produce cleaned HTML (shown with --json)
-  --json              print the whole result as JSON: pages, metadata, links, images
+  --chunks <chars>    also split into cited chunks of about that many characters (shown with --json)
+  --json              print the whole result as JSON: pages, metadata, links, images, outline
   -h, --help          show this help";
 
 enum Output {
@@ -56,6 +57,13 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
             "--exclude" => options.exclude.push(value()?),
             "--whole-page" => options.whole_page = true,
             "--html" => options.cleaned_html = true,
+            "--chunks" => {
+                let size = value()?;
+                let size = size
+                    .parse()
+                    .map_err(|_| format!("--chunks takes a number, not `{size}`"))?;
+                options.chunk_chars = Some(size);
+            }
             "--json" => output = Output::Json,
             _ if path.is_none() && (argument == "-" || !argument.starts_with('-')) => {
                 path = Some(argument);
