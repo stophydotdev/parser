@@ -82,7 +82,7 @@ impl Gathered {
                 .ok_or(ExtractError::TooLarge)?;
         }
         let format = match Format::sniff(&body.bytes, body.content_type) {
-            None | Some(Format::Zip | Format::Warc) => return Ok(()),
+            None | Some(Format::Zip | Format::Tar | Format::Warc) => return Ok(()),
             Some(format) => format,
         };
         let options = ExtractOptions {

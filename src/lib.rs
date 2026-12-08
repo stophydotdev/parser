@@ -133,6 +133,8 @@ pub enum ExtractError {
     InvalidWarc,
     #[error("saved web page is unreadable")]
     InvalidMhtml,
+    #[error("tar archive is unreadable")]
+    InvalidTar,
     #[error("selector `{selector}` is not supported")]
     InvalidSelector { selector: String },
 }
