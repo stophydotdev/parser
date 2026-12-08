@@ -11,6 +11,7 @@ const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/20
 struct Slide {
     shapes: String,
     hidden: bool,
+    hide_master_shapes: bool,
     notes: Option<String>,
     /// Extra relationships as (ID, type, target relative to the slide) and their parts.
     rels: Vec<(&'static str, &'static str, &'static str)>,
@@ -65,6 +66,10 @@ fn tree(shapes: &str) -> String {
 /// A deck whose slides use one layout with a title, a subtitle, and a body
 /// placeholder, on a master whose body text is bulleted.
 fn deck(slides: &[Slide]) -> Vec<u8> {
+    deck_with_template_text(slides, "", "")
+}
+
+fn deck_with_template_text(slides: &[Slide], layout: &str, master: &str) -> Vec<u8> {
     let mut files = vec![
         (
             "[Content_Types].xml".to_owned(),
@@ -79,6 +84,7 @@ fn deck(slides: &[Slide]) -> Vec<u8> {
                     shape(r#"<p:ph type="subTitle" idx="1"/>"#, &at(0, 4_000_000, 9_000_000, 1_000_000), &format!(r#"<a:lstStyle><a:lvl1pPr><a:buNone/></a:lvl1pPr></a:lstStyle>{}"#, para("Click to add subtitle"))),
                     shape(r#"<p:ph idx="2"/>"#, &at(0, 1_200_000, 9_000_000, 2_000_000), &para("Click to add text")),
                     shape(r#"<p:ph type="sldNum" idx="12"/>"#, &at(8_000_000, 6_000_000, 500_000, 300_000), ""),
+                    layout.to_owned(),
                 ]
                 .concat())
             ),
@@ -91,7 +97,10 @@ fn deck(slides: &[Slide]) -> Vec<u8> {
             "ppt/slideMasters/slideMaster1.xml".to_owned(),
             format!(
                 r#"<p:sldMaster {NAMESPACES}>{}<p:txStyles><p:titleStyle><a:lvl1pPr><a:defRPr/></a:lvl1pPr></p:titleStyle><p:bodyStyle><a:lvl1pPr><a:buChar char="•"/></a:lvl1pPr><a:lvl2pPr><a:buChar char="–"/></a:lvl2pPr><a:lvl3pPr><a:buChar char="•"/></a:lvl3pPr></p:bodyStyle><p:otherStyle/></p:txStyles></p:sldMaster>"#,
-                tree(&shape(r#"<p:ph type="body" idx="1"/>"#, &at(0, 1_000_000, 9_000_000, 5_000_000), ""))
+                tree(&[
+                    shape(r#"<p:ph type="body" idx="1"/>"#, &at(0, 1_000_000, 9_000_000, 5_000_000), ""),
+                    master.to_owned(),
+                ].concat())
             ),
         ),
     ];
@@ -109,10 +118,15 @@ fn deck(slides: &[Slide]) -> Vec<u8> {
         ids.push_str(&format!(r#"<p:sldId id="{}" r:id="{id}"/>"#, 255 + number));
         let file = slides.len() - index;
         let show = if slide.hidden { r#" show="0""# } else { "" };
+        let master = if slide.hide_master_shapes {
+            r#" showMasterSp="0""#
+        } else {
+            ""
+        };
         files.push((
             format!("ppt/slides/slide{file}.xml"),
             format!(
-                r#"<p:sld {NAMESPACES}{show}>{}</p:sld>"#,
+                r#"<p:sld {NAMESPACES}{show}{master}>{}</p:sld>"#,
                 tree(&slide.shapes)
             ),
         ));
@@ -646,4 +660,48 @@ fn the_first_broken_slide_names_the_error_every_time() {
     for _ in 0..20 {
         assert_eq!(extract(&bytes, ExtractOptions::default()), first);
     }
+}
+
+#[test]
+fn reads_visible_layout_and_master_text_in_each_slide() {
+    let body = || slide(shape(r#"<p:ph idx="2"/>"#, "", &para("Main text")));
+    let hidden_master = Slide {
+        hide_master_shapes: true,
+        ..body()
+    };
+    let number = shape(
+        "",
+        &at(0, 3_900_000, 2_000_000, 100_000),
+        r#"<a:p><a:r><a:t>Page </a:t></a:r><a:fld type="slidenum"><a:t>‹#›</a:t></a:fld></a:p>"#,
+    );
+    let footer = text_box(0, 6_000_000, "Review copy");
+    let layout = [footer.clone(), number].concat();
+    let master = [
+        footer,
+        text_box(0, 200_000, "Research Division"),
+        text_box(0, 9_000_000, "Outside slide"),
+    ]
+    .concat();
+    let bytes = deck_with_template_text(&[body(), hidden_master], &layout, &master);
+    assert_eq!(
+        markdown(&bytes),
+        [
+            (
+                1,
+                "Research Division
+
+- Main text
+
+Review copy"
+                    .to_owned()
+            ),
+            (
+                2,
+                "- Main text
+
+Review copy"
+                    .to_owned()
+            ),
+        ]
+    );
 }

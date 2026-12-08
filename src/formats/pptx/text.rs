@@ -1,5 +1,5 @@
 use super::numbering::Scheme;
-use super::slide::{Bullet, Level, Paragraph, Run, Style};
+use super::paragraph::{Bullet, Level, Paragraph, Run, Style};
 use crate::formats::ooxml::{Relationships, item, item_line};
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};

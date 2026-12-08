@@ -1,5 +1,6 @@
-use super::category;
-use super::slide::{self, Bullet, Content, Level, Paragraph, Rect, Shape};
+use super::compose::category;
+use super::paragraph::{Bullet, Level, Paragraph, join};
+use super::slide::{Content, Rect, Shape};
 
 /// For a slide without a title placeholder, the text shape that holds its
 /// title and how many of its leading paragraphs the title spans: a shape
@@ -16,7 +17,7 @@ pub(super) fn fallback_title(
     level: impl Fn(usize, &Paragraph) -> Level,
 ) -> Option<(usize, usize)> {
     let short = |paragraphs: &[Paragraph]| {
-        let text = slide::join(paragraphs);
+        let text = join(paragraphs);
         let lines = paragraphs
             .iter()
             .filter(|paragraph| !blank(paragraph))
@@ -102,19 +103,19 @@ pub(super) fn title_span(paragraphs: &[Paragraph]) -> usize {
     }
 }
 
-fn free_text(shape: &Shape) -> Option<&[slide::Paragraph]> {
+fn free_text(shape: &Shape) -> Option<&[Paragraph]> {
     match &shape.content {
         Content::Text(paragraphs) if shape.placeholder.is_none() => Some(paragraphs),
         _ => None,
     }
 }
 
-fn blank(paragraph: &slide::Paragraph) -> bool {
+fn blank(paragraph: &Paragraph) -> bool {
     paragraph.chars().all(char::is_whitespace)
 }
 
 /// Whether all of a paragraph's text is set bold on its runs.
-fn bold(paragraph: &slide::Paragraph) -> bool {
+fn bold(paragraph: &Paragraph) -> bool {
     paragraph
         .runs
         .iter()
