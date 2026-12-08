@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{Error, ExtractOptions, Format, extract};
+use parser::{Error, Format, Options, parse};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -50,16 +50,16 @@ fn odt_with(styles: &str, body: &str, common: &str) -> Vec<u8> {
 }
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
-    extract(bytes, ExtractOptions::default())
+    parse(bytes, &Options::default())
         .unwrap()
         .pages
         .into_iter()
-        .map(|page| page.markdown)
+        .map(|page| page.content)
         .collect()
 }
 
 fn page_numbers(bytes: &[u8]) -> (usize, Vec<usize>) {
-    let document = extract(bytes, ExtractOptions::default()).unwrap();
+    let document = parse(bytes, &Options::default()).unwrap();
     let numbers = document.pages.iter().map(|page| page.number).collect();
     (document.total_pages, numbers)
 }
@@ -194,14 +194,7 @@ fn splits_pages_at_explicit_breaks_only() {
             "Five"
         ]
     );
-    let range = extract(
-        &document,
-        ExtractOptions {
-            pages: Some(2..=3),
-            ..ExtractOptions::default()
-        },
-    )
-    .unwrap();
+    let range = parse(&document, &Options::new().pages(2..=3)).unwrap();
     assert_eq!(range.total_pages, 5);
     assert_eq!(
         range
@@ -212,13 +205,7 @@ fn splits_pages_at_explicit_breaks_only() {
         [2, 3]
     );
     assert_eq!(
-        extract(
-            &document,
-            ExtractOptions {
-                pages: Some(4..=6),
-                ..ExtractOptions::default()
-            }
-        ),
+        parse(&document, &Options::new().pages(4..=6)),
         Err(Error::PageOutOfRange {
             page: 6,
             total_pages: 5
@@ -294,14 +281,7 @@ fn converts_visible_sheets_with_titles_tables_and_notes() {
             "# Merged\n\n| Wide |  | TRUE |\n| --- | --- | --- |\n| a | b | c |"
         ]
     );
-    let range = extract(
-        &document,
-        ExtractOptions {
-            pages: Some(2..=2),
-            ..ExtractOptions::default()
-        },
-    )
-    .unwrap();
+    let range = parse(&document, &Options::new().pages(2..=2)).unwrap();
     assert_eq!(range.total_pages, 2);
     assert_eq!(range.pages[0].number, 2);
 }
@@ -328,10 +308,7 @@ fn rejects_sheets_past_the_cell_limit() {
         "",
         &format!(r#"<table:table table:name="Big">{row}</table:table>"#),
     );
-    assert_eq!(
-        extract(&document, ExtractOptions::default()),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(parse(&document, &Options::default()), Err(Error::TooLarge));
 }
 
 fn odp(styles: &str, common: &str, pages: &str) -> Vec<u8> {
@@ -450,12 +427,12 @@ fn rejects_malformed_and_overly_nested_documents() {
         )],
     );
     assert_eq!(
-        extract(&broken, ExtractOptions::default()),
+        parse(&broken, &Options::default()),
         Err(Error::InvalidOpenDocument)
     );
     let missing = package(TEXT, &[("styles.xml", common_styles(""))]);
     assert_eq!(
-        extract(&missing, ExtractOptions::default()),
+        parse(&missing, &Options::default()),
         Err(Error::InvalidOpenDocument)
     );
     let nested = format!(
@@ -464,7 +441,7 @@ fn rejects_malformed_and_overly_nested_documents() {
         "</text:section>".repeat(300)
     );
     assert_eq!(
-        extract(&odt("", &nested), ExtractOptions::default()),
+        parse(&odt("", &nested), &Options::default()),
         Err(Error::TooLarge)
     );
 }

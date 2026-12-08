@@ -4,7 +4,7 @@ use std::fs;
 use std::hint::black_box;
 use std::time::Instant;
 
-use parser::{ExtractOptions, extract};
+use parser::{Options, parse};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1).filter(|arg| arg != "--bench");
@@ -28,15 +28,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Err("expected only a PDF path and an optional ending page".into());
     }
     let pdf = fs::read(path)?;
-    let options = ExtractOptions {
-        pages,
-        ..ExtractOptions::default()
+    let options = match pages {
+        Some(range) => Options::new().pages(range),
+        None => Options::new(),
     };
-    let pages = extract(&pdf, options.clone())?.pages.len();
+    let pages = parse(&pdf, &options)?.pages.len();
     let mut times = [0.0; 30];
     for time in &mut times {
         let start = Instant::now();
-        black_box(extract(black_box(&pdf), options.clone())?);
+        black_box(parse(black_box(&pdf), &options)?);
         *time = start.elapsed().as_secs_f64() * 1_000.0;
     }
     times.sort_unstable_by(f64::total_cmp);

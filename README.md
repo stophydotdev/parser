@@ -16,7 +16,7 @@
 - **Most accurate on PDF and web pages.** Overall 0.924 on [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), the highest of 14 engines, ahead of tools that run machine-learning layout models; F1 0.980 on the article extraction benchmark, ahead of Trafilatura and Readability.
 - **Fast without a GPU.** 3.2 ms per PDF on a 4-vCPU cloud box, 2.5x faster than pdf-inspector head to head, and 4x to 6x faster than anydoc on office files.
 - **Cites its pages.** Every page comes back with the number the reader sees: PDF pages, page breaks, slides, sheets. An AI tool can quote page 14 and be right.
-- **Safe on untrusted files.** Every format bounds memory, nesting and decompressed size, and returns an error instead of panicking. No network, no files, no environment variables.
+- **Safe on untrusted files.** Every format bounds memory, nesting and decompressed size, and returns an error instead of panicking. No network and no environment variables; the only file it opens is the one you pass to `parse_file`.
 
 > Pre-release. Nothing is published yet, and the API will change before 0.1.
 
@@ -39,21 +39,23 @@ The format comes from the bytes, not the file name. EPUB is next.
 ## Use it
 
 ```rust
-let document = parser::extract(&bytes, parser::ExtractOptions::default())?;
+use parser::{Options, parse_file};
+
+let document = parse_file("report.pdf", &Options::new())?;
 for page in &document.pages {
-    println!("page {}\n{}", page.number, page.markdown);
+    println!("page {}\n{}", page.number, page.content);
 }
 ```
 
-Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned page comes back empty, so you can send just that page to OCR.
+`parser::parse` takes bytes instead of a path. Chain options to change the defaults: `Options::new().pages(2..=4)` reads a range, `.format(Format::Csv)` names a format the bytes cannot show, and for web pages `.base_url(url)` resolves relative links and `.main_content(false)` keeps the whole page. `document.format` says which format the bytes were read as. A scanned page comes back empty, so you can send just that page to OCR.
 
 From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-process in Bun, Node.js and browsers:
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "parser-wasm";
+import { parse } from "parser-wasm";
 
-const { pages } = await extractPdf(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+const { format, pages } = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
 ## Benchmarks

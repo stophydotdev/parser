@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, extract};
+use parser::{Options, parse};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -51,11 +51,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut failed = 0;
     let mut times = Vec::new();
     for (name, html) in &pages {
-        let options = ExtractOptions {
-            base_url: urls.get(name).cloned(),
-            ..ExtractOptions::default()
+        let options = match urls.get(name) {
+            Some(url) => Options::new().base_url(url),
+            None => Options::new(),
         };
-        let markdown = extract(html, options.clone()).map_or_else(
+        let markdown = parse(html, &options).map_or_else(
             |_| {
                 failed += 1;
                 String::new()
@@ -64,7 +64,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 document
                     .pages
                     .into_iter()
-                    .map(|page| page.markdown)
+                    .map(|page| page.content)
                     .collect::<Vec<_>>()
                     .join("\n\n")
             },
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut samples: Vec<f64> = (0..passes.max(1))
             .map(|_| {
                 let start = Instant::now();
-                let _ = black_box(extract(black_box(html), options.clone()));
+                let _ = black_box(parse(black_box(html), &options));
                 start.elapsed().as_secs_f64() * 1_000.0
             })
             .collect();

@@ -13,7 +13,7 @@ use styles::Styles;
 
 use super::Format;
 use crate::model::Block;
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, Options, Page, render};
 
 pub(in crate::formats) use package::detect;
 
@@ -25,18 +25,12 @@ const MAX_TEXT_BYTES: usize = 256 << 20;
 /// Converts an OpenDocument text, spreadsheet or presentation: a text document splits into
 /// pages at its explicit page breaks, a spreadsheet gives one page per visible sheet, and a
 /// presentation one page per visible slide.
-pub(super) fn extract(
+pub(super) fn parse(
     bytes: &[u8],
     format: Format,
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages: range, .. } = options;
-    if range
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+    options: &Options,
+) -> Result<crate::Document, Error> {
+    let range = &options.pages;
     let mut document = Document::open(bytes).ok_or(Error::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
@@ -56,15 +50,9 @@ pub(super) fn extract(
     let pages = pages
         .into_iter()
         .filter(|(number, _)| range.as_ref().is_none_or(|range| range.contains(number)))
-        .map(|(number, blocks)| ExtractedPage {
-            number,
-            markdown: render::markdown(&blocks),
-        })
+        .map(|(number, blocks)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument {
-        total_pages: total,
-        pages,
-    })
+    Ok(crate::Document::new(format, total, pages))
 }
 
 /// The pages a document has, and the blocks of those it converted, by page number.

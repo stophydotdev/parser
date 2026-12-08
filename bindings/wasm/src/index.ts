@@ -1,18 +1,45 @@
-import { extractDocument } from "#engine";
+import { parseDocument } from "#engine";
 
-export type ExtractedDocument = {
+export type Format =
+  | "pdf"
+  | "pptx"
+  | "xlsx"
+  | "docx"
+  | "csv"
+  | "tsv"
+  | "feed"
+  | "rtf"
+  | "odt"
+  | "ods"
+  | "odp"
+  | "html";
+
+export type Output = "markdown" | "html" | "text";
+
+export type ParsedPage = {
+  number: number;
+  content: string;
+};
+
+export type ParsedDocument = {
+  format: Format;
+  output: Output;
   totalPages: number;
-  pages: { number: number; markdown: string }[];
+  pages: ParsedPage[];
 };
 
-export type ExtractOptions = {
+export type ParseOptions = {
   pages?: { start: number; end: number };
+  /** The web page's address, for resolving relative links and images. */
+  baseUrl?: string;
+  /** Converts only a web page's main content. Defaults to true. */
+  mainContent?: boolean;
 };
 
-export async function extractPdf(
-  pdf: Uint8Array | ArrayBuffer | Blob,
-  options: ExtractOptions = {},
-): Promise<ExtractedDocument> {
+export async function parse(
+  input: Uint8Array | ArrayBuffer | Blob,
+  options: ParseOptions = {},
+): Promise<ParsedDocument> {
   const pages = options.pages;
   if (
     pages &&
@@ -25,7 +52,15 @@ export async function extractPdf(
     throw new RangeError("provide a valid one-based page range");
   }
 
-  const input = pdf instanceof Blob ? await pdf.arrayBuffer() : pdf;
-  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
-  return JSON.parse(extractDocument(bytes, pages?.start, pages?.end));
+  const buffer = input instanceof Blob ? await input.arrayBuffer() : input;
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  return JSON.parse(
+    parseDocument(
+      bytes,
+      pages?.start,
+      pages?.end,
+      options.baseUrl,
+      options.mainContent ?? true,
+    ),
+  );
 }

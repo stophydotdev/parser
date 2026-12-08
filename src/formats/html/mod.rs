@@ -5,7 +5,8 @@ mod parse;
 mod tag;
 mod url;
 
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
+use super::Format;
+use crate::{Error, Options, Page, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -39,52 +40,38 @@ pub(super) fn detect(bytes: &[u8], content_type: Option<&str>) -> bool {
         .any(|marker| memchr::memmem::find(&head, marker).is_some())
 }
 
-pub(super) fn extract(
+pub(super) fn parse(
     bytes: &[u8],
     content_type: Option<&str>,
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions {
-        pages,
-        base_url,
-        whole_page,
-        ..
-    } = options;
-    if let Some(range) = pages {
-        if *range.start() == 0 || range.is_empty() {
-            return Err(Error::InvalidPageRange);
-        }
-        if *range.end() > 1 {
-            return Err(Error::PageOutOfRange {
-                page: *range.end(),
-                total_pages: 1,
-            });
-        }
+    options: &Options,
+) -> Result<crate::Document, Error> {
+    if let Some(range) = &options.pages
+        && *range.end() > 1
+    {
+        return Err(Error::PageOutOfRange {
+            page: *range.end(),
+            total_pages: 1,
+        });
     }
     let html = decode::html_text(bytes, content_type);
-    Ok(ExtractedDocument {
-        total_pages: 1,
-        pages: vec![ExtractedPage {
-            number: 1,
-            markdown: markdown(&html, base_url.as_deref(), whole_page),
-        }],
-    })
-}
-
-fn markdown(html: &str, base_url: Option<&str>, whole_page: bool) -> String {
-    let document = parse::parse(html);
+    let document = parse::parse(&html);
     let declared = document.str(document.base).trim();
-    let base = (!declared.is_empty()).then(|| url::resolve(base_url, declared));
-    let base = base.as_deref().or(base_url);
-    let selection = if whole_page {
-        content::Selection::whole(&document)
-    } else {
+    let base = (!declared.is_empty()).then(|| url::resolve(options.base_url.as_deref(), declared));
+    let base = base.as_deref().or(options.base_url.as_deref());
+    let selection = if options.main_content {
         content::select(&document, &content::stats(&document))
+    } else {
+        content::Selection::whole(&document)
     };
-    render::markdown(&markdown::blocks(
+    let markdown = render::markdown(&markdown::blocks(
         &document,
         &selection.roots,
         &selection.removed,
         base,
+    ));
+    Ok(crate::Document::new(
+        Format::Html,
+        1,
+        vec![Page::new(1, markdown)],
     ))
 }

@@ -7,16 +7,10 @@ mod tables;
 use pdf_oxide::PdfDocument;
 use rayon::prelude::*;
 
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use super::Format;
+use crate::{Document, Error, Options, Page, render};
 
-pub(super) fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+pub(super) fn parse(pdf: &[u8], options: &Options) -> Result<Document, Error> {
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
         && (!matches!(document.authenticate(b""), Ok(true))
@@ -27,7 +21,7 @@ pub(super) fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDo
         return Err(Error::Protected);
     }
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
-    if let Some(range) = &pages
+    if let Some(range) = &options.pages
         && *range.end() > total_pages
     {
         return Err(Error::PageOutOfRange {
@@ -36,7 +30,9 @@ pub(super) fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDo
         });
     }
 
-    let pages = pages
+    let pages = options
+        .pages
+        .clone()
         .unwrap_or(1..=total_pages)
         .into_par_iter()
         .map(|number| {
@@ -53,19 +49,19 @@ pub(super) fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDo
             Ok((number, lines::lines(spans), drawing, bounds))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _, _)| lines));
+    let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, ..)| lines));
     let pages = pages
         .into_par_iter()
         .map(|(number, lines, drawing, bounds)| {
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
-            ExtractedPage {
+            Page::new(
                 number,
-                markdown: render::markdown(&blocks::blocks(&lines, &tables, &headings)),
-            }
+                render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+            )
         })
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(Document::new(Format::Pdf, total_pages, pages))
 }
 
 fn open_error(error: &pdf_oxide::Error) -> Error {

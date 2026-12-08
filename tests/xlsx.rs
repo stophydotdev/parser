@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{Error, ExtractOptions, Format, extract};
+use parser::{Error, Format, Options, parse};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -124,11 +124,11 @@ fn package(parts: &[(String, String)]) -> Vec<u8> {
 }
 
 fn markdown(xlsx: &[u8]) -> Vec<String> {
-    extract(xlsx, ExtractOptions::default())
+    parse(xlsx, &Options::default())
         .unwrap()
         .pages
         .into_iter()
-        .map(|page| page.markdown)
+        .map(|page| page.content)
         .collect()
 }
 
@@ -152,33 +152,20 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
         &[],
     );
     assert_eq!(Format::detect(&xlsx), Some(Format::Xlsx));
-    let document = extract(&xlsx, ExtractOptions::default()).unwrap();
+    let document = parse(&xlsx, &Options::default()).unwrap();
     assert_eq!(document.total_pages, 2);
     assert_eq!(document.pages[0].number, 1);
     assert_eq!(
-        document.pages[0].markdown,
+        document.pages[0].content,
         "# Sales & Costs\n\n| Region | Units |\n| --- | --- |\n| North | 3 |"
     );
-    assert_eq!(document.pages[1].markdown, "");
+    assert_eq!(document.pages[1].content, "");
 
-    let second = extract(
-        &xlsx,
-        ExtractOptions {
-            pages: Some(2..=2),
-            ..ExtractOptions::default()
-        },
-    )
-    .unwrap();
+    let second = parse(&xlsx, &Options::new().pages(2..=2)).unwrap();
     assert_eq!(second.pages.len(), 1);
     assert_eq!(second.pages[0].number, 2);
     assert_eq!(
-        extract(
-            &xlsx,
-            ExtractOptions {
-                pages: Some(3..=3),
-                ..ExtractOptions::default()
-            }
-        ),
+        parse(&xlsx, &Options::new().pages(3..=3)),
         Err(Error::PageOutOfRange {
             page: 3,
             total_pages: 2
@@ -424,7 +411,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[],
     );
     assert_eq!(
-        extract(&broken, ExtractOptions::default()),
+        parse(&broken, &Options::default()),
         Err(Error::InvalidWorkbook)
     );
 
@@ -444,10 +431,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[],
         &[],
     );
-    assert_eq!(
-        extract(&sparse, ExtractOptions::default()),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(parse(&sparse, &Options::default()), Err(Error::TooLarge));
 
     let long = format!("<t>{}</t>", "x".repeat(1 << 20));
     let repeated: String = (1..=300)
@@ -461,10 +445,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[&long],
         &[],
     );
-    assert_eq!(
-        extract(&amplified, ExtractOptions::default()),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(parse(&amplified, &Options::default()), Err(Error::TooLarge));
 }
 
 fn column(mut number: usize) -> String {

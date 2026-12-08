@@ -6,17 +6,17 @@ use std::error::Error;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, extract};
+use parser::{Options, parse};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = env::args_os().nth(1).ok_or("usage: convert <file>")?;
     let bytes = fs::read(&path)?;
     let start = Instant::now();
-    let document = extract(&bytes, ExtractOptions::default())?;
+    let document = parse(&bytes, &Options::default())?;
     let pages: Vec<&str> = document
         .pages
         .iter()
-        .map(|page| page.markdown.as_str())
+        .map(|page| page.content.as_str())
         .collect();
     let markdown = pages.join("\n\n");
     let milliseconds = start.elapsed().as_secs_f64() * 1_000.0;

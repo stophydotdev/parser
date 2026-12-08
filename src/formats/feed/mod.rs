@@ -4,9 +4,9 @@ mod parse;
 use parse::{Document, Entry, Feed, Sitemap};
 use quick_xml::reader::Reader;
 
-use super::text;
+use super::{Format, text};
 use crate::model::Block;
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, Options, Page, render};
 
 /// Bytes at the start of a document that may hold the root element.
 const SNIFF_BYTES: usize = 16 << 10;
@@ -19,18 +19,14 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Converts an RSS, Atom or sitemap document to one page of Markdown.
-pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages, .. } = options;
-    if let Some(range) = &pages {
-        if *range.start() == 0 || range.is_empty() {
-            return Err(Error::InvalidPageRange);
-        }
-        if *range.end() > 1 {
-            return Err(Error::PageOutOfRange {
-                page: *range.end(),
-                total_pages: 1,
-            });
-        }
+pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<crate::Document, Error> {
+    if let Some(range) = &options.pages
+        && *range.end() > 1
+    {
+        return Err(Error::PageOutOfRange {
+            page: *range.end(),
+            total_pages: 1,
+        });
     }
     let bytes = text::without_bom(bytes);
     let document = parse::parse(&text::decode(&bytes)).ok_or(Error::InvalidFeed)?;
@@ -38,13 +34,8 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
         Document::Feed(feed) => feed_blocks(&feed),
         Document::Sitemap(sitemap) => sitemap_blocks(&sitemap),
     };
-    Ok(ExtractedDocument {
-        total_pages: 1,
-        pages: vec![ExtractedPage {
-            number: 1,
-            markdown: render::markdown(&blocks),
-        }],
-    })
+    let page = Page::new(1, render::markdown(&blocks));
+    Ok(crate::Document::new(Format::Feed, 1, vec![page]))
 }
 
 fn feed_blocks(feed: &Feed) -> Vec<Block> {

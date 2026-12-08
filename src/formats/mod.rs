@@ -11,10 +11,15 @@ mod rtf;
 mod text;
 mod xlsx;
 
-use crate::{Error, ExtractOptions, ExtractedDocument};
+use crate::{Document, Error, Options, Output};
 
 /// A document format the parser reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    feature = "serialization",
+    derive(serde::Serialize),
+    serde(rename_all = "camelCase")
+)]
 #[non_exhaustive]
 pub enum Format {
     Pdf,
@@ -96,29 +101,49 @@ impl Format {
 }
 
 /// Converts a document to Markdown, one page at a time. Reads the format named in
-/// `options`, or detects it, and treats unrecognized bytes as a PDF.
-pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
+/// `options`, or detects it from the bytes. Bytes that no format recognizes are tried as
+/// a PDF, since some PDFs carry junk before their header, and fail with
+/// [`Error::Unsupported`] when they are not one. Options the parser does not support yet
+/// fail with [`Error::Unsupported`] before any reading.
+pub fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> {
     #[cfg(feature = "html")]
     let body = crate::decode::body(bytes)?;
     #[cfg(feature = "html")]
     let (bytes, content_type) = (body.bytes.as_ref(), body.content_type);
     #[cfg(not(feature = "html"))]
     let content_type = None;
+    if options
+        .pages
+        .as_ref()
+        .is_some_and(|range| *range.start() == 0 || range.is_empty())
+    {
+        return Err(Error::InvalidPageRange);
+    }
+    if options.output != Output::Markdown
+        || !options.include.is_empty()
+        || !options.exclude.is_empty()
+    {
+        return Err(Error::Unsupported);
+    }
     match options
         .format
         .or_else(|| Format::sniff(bytes, content_type))
     {
         #[cfg(feature = "html")]
-        Some(Format::Html) => html::extract(bytes, content_type, options),
-        Some(Format::Pptx) => pptx::extract(bytes, options),
-        Some(Format::Xlsx) => xlsx::extract(bytes, options),
-        Some(Format::Docx) => docx::extract(bytes, options),
-        Some(format @ (Format::Csv | Format::Tsv)) => csv::extract(bytes, options, format),
-        Some(Format::Feed) => feed::extract(bytes, options),
-        Some(Format::Rtf) => rtf::extract(bytes, options),
+        Some(Format::Html) => html::parse(bytes, content_type, options),
+        Some(Format::Pptx) => pptx::parse(bytes, options),
+        Some(Format::Xlsx) => xlsx::parse(bytes, options),
+        Some(Format::Docx) => docx::parse(bytes, options),
+        Some(format @ (Format::Csv | Format::Tsv)) => csv::parse(bytes, options, format),
+        Some(Format::Feed) => feed::parse(bytes, options),
+        Some(Format::Rtf) => rtf::parse(bytes, options),
         Some(format @ (Format::Odt | Format::Ods | Format::Odp)) => {
-            odf::extract(bytes, format, options)
+            odf::parse(bytes, format, options)
         }
-        Some(Format::Pdf) | None => pdf::extract(bytes, options),
+        Some(Format::Pdf) => pdf::parse(bytes, options),
+        None => pdf::parse(bytes, options).map_err(|error| match error {
+            Error::InvalidPdf => Error::Unsupported,
+            error => error,
+        }),
     }
 }

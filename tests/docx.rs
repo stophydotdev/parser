@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{Error, ExtractOptions, Format, extract};
+use parser::{Error, Format, Options, parse};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -89,11 +89,11 @@ fn formatted(properties: &str, text: &str) -> String {
 }
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
-    extract(bytes, ExtractOptions::default())
+    parse(bytes, &Options::default())
         .unwrap()
         .pages
         .into_iter()
-        .map(|page| page.markdown)
+        .map(|page| page.content)
         .collect()
 }
 
@@ -122,10 +122,7 @@ fn detects_word_packages_from_their_content_types() {
         ),
         ("word/document.xml", "<w:document><w:body><w:p>".to_owned()),
     ]);
-    assert_eq!(
-        extract(&broken, ExtractOptions::default()),
-        Err(Error::InvalidDocx)
-    );
+    assert_eq!(parse(&broken, &Options::default()), Err(Error::InvalidDocx));
 }
 
 fn docx_types() -> Vec<u8> {
@@ -516,44 +513,25 @@ fn pages_split_at_page_and_section_breaks() {
         ["One", "Two\n\nThree\n\nFour", "Five\n\nSix", "Seven"]
     );
 
-    let selected = extract(
-        &document,
-        ExtractOptions {
-            pages: Some(2..=3),
-            ..ExtractOptions::default()
-        },
-    )
-    .unwrap();
+    let selected = parse(&document, &Options::new().pages(2..=3)).unwrap();
     assert_eq!(selected.total_pages, 4);
     let numbers: Vec<usize> = selected.pages.iter().map(|page| page.number).collect();
     assert_eq!(numbers, [2, 3]);
     assert_eq!(
-        extract(
-            &document,
-            ExtractOptions {
-                pages: Some(5..=5),
-                ..ExtractOptions::default()
-            }
-        ),
+        parse(&document, &Options::new().pages(5..=5)),
         Err(Error::PageOutOfRange {
             page: 5,
             total_pages: 4
         })
     );
     assert_eq!(
-        extract(
-            &document,
-            ExtractOptions {
-                pages: Some(0..=1),
-                ..ExtractOptions::default()
-            }
-        ),
+        parse(&document, &Options::new().pages(0..=1)),
         Err(Error::InvalidPageRange)
     );
 
-    let empty = extract(&docx("", &[]), ExtractOptions::default()).unwrap();
+    let empty = parse(&docx("", &[]), &Options::default()).unwrap();
     assert_eq!(empty.total_pages, 1);
-    assert_eq!(empty.pages[0].markdown, "");
+    assert_eq!(empty.pages[0].content, "");
 }
 
 #[test]
@@ -593,7 +571,7 @@ fn hostile_documents_hit_limits() {
         "</w:tc></w:tr></w:tbl>".repeat(depth)
     );
     assert_eq!(
-        extract(&docx(&nested, &[]), ExtractOptions::default()),
+        parse(&docx(&nested, &[]), &Options::default()),
         Err(Error::TooLarge)
     );
 
@@ -607,10 +585,7 @@ fn hostile_documents_hit_limits() {
         </Relationships>"#
     );
     document = replace_part(&document, "word/_rels/document.xml.rels", &relationships);
-    assert_eq!(
-        extract(&document, ExtractOptions::default()),
-        Err(Error::TooLarge)
-    );
+    assert_eq!(parse(&document, &Options::default()), Err(Error::TooLarge));
 }
 
 fn replace_part(package: &[u8], name: &str, content: &str) -> Vec<u8> {

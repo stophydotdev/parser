@@ -15,10 +15,11 @@ use self::slide::{Content, Level, Paragraph, Part, Placeholder, Rect, Shape};
 use self::text::{cell_text, escape, heading, own, text_blocks};
 use self::title::{fallback_title, title_span};
 use self::xml::{Node, Xml, local, number, prefixed_attr};
+use super::Format;
 use super::ooxml::{Kind, Package, Relationships};
 use crate::model::Block;
 use crate::render;
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage};
+use crate::{Document, Error, Options, Page};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
@@ -26,14 +27,8 @@ pub(super) fn is_presentation(bytes: &[u8]) -> bool {
         .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
 }
 
-pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> {
+    let pages = &options.pages;
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package.main_part()?.ok_or(Error::InvalidPresentation)?;
     let text = package.text(&main)?.ok_or(Error::InvalidPresentation)?;
@@ -61,6 +56,7 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
     let (loaded, masters) = rayon::join(
         || {
             pages
+                .clone()
                 .unwrap_or(1..=total_pages)
                 .into_par_iter()
                 .map_init(
@@ -95,12 +91,14 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
     let pages = loaded
         .into_par_iter()
         .flatten()
-        .map(|slide| ExtractedPage {
-            number: slide.number,
-            markdown: render::markdown(&compose(&slide, &templates, size)),
+        .map(|slide| {
+            Page::new(
+                slide.number,
+                render::markdown(&compose(&slide, &templates, size)),
+            )
         })
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(Document::new(Format::Pptx, total_pages, pages))
 }
 
 /// The slide relationship IDs in presentation order, the master relationship

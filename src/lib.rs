@@ -1,36 +1,49 @@
+//! Documents into page-cited Markdown for AI tools.
+//!
+//! ```no_run
+//! let document = parser::parse_file("report.pdf", &parser::Options::new())?;
+//! for page in &document.pages {
+//!     println!("page {}\n{}", page.number, page.content);
+//! }
+//! # Ok::<(), parser::Error>(())
+//! ```
+
 #[cfg(feature = "html")]
 mod decode;
+mod document;
 mod error;
 mod formats;
 mod model;
+mod options;
 mod render;
 
+use std::fs::File;
+use std::io::Read;
+use std::path::Path;
+
+pub use document::{Document, Page};
 pub use error::Error;
-pub use formats::{Format, extract};
+pub use formats::{Format, parse};
+pub use options::{Options, Output};
 
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ExtractOptions {
-    pub pages: Option<std::ops::RangeInclusive<usize>>,
-    /// Reads the bytes as this format instead of detecting it. CSV and TSV have no
-    /// magic bytes, so callers that know the format should say so.
-    pub format: Option<Format>,
-    /// The web page's address, used to resolve relative links and images.
-    pub base_url: Option<String>,
-    /// Converts the whole web page instead of only its main content.
-    pub whole_page: bool,
-}
+/// The largest file [`parse_file`] reads: 1 GiB.
+const MAX_FILE_BYTES: u64 = 1 << 30;
 
-#[derive(Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
-pub struct ExtractedPage {
-    pub number: usize,
-    pub markdown: String,
-}
-
-#[derive(Debug, Eq, PartialEq)]
-#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
-#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
-pub struct ExtractedDocument {
-    pub total_pages: usize,
-    pub pages: Vec<ExtractedPage>,
+/// Reads a file and converts it as [`parse`] does. A file larger than 1 GiB is refused
+/// with [`Error::TooLarge`] before it is read.
+pub fn parse_file(path: impl AsRef<Path>, options: &Options) -> Result<Document, Error> {
+    let io = |error: std::io::Error| Error::Io(error.kind());
+    let file = File::open(path).map_err(io)?;
+    let size = file.metadata().map_err(io)?.len();
+    if size > MAX_FILE_BYTES {
+        return Err(Error::TooLarge);
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(io)?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(Error::TooLarge);
+    }
+    parse(&bytes, options)
 }

@@ -1,7 +1,7 @@
 {
   "name": "parser-wasm",
   "version": "0.1.0",
-  "description": "In-process PDF-to-Markdown extraction from Rust WebAssembly.",
+  "description": "Documents into page-cited Markdown, in-process from Rust WebAssembly.",
   "type": "module",
   "imports": {
     "#engine": "./dist/engine.cjs"

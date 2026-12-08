@@ -1,11 +1,11 @@
-use parser::{Error, ExtractOptions, Format, extract};
+use parser::{Error, Format, Options, parse};
 
 fn markdown(xml: &str) -> String {
-    let document = extract(xml.as_bytes(), ExtractOptions::default()).unwrap();
+    let document = parse(xml.as_bytes(), &Options::default()).unwrap();
     assert_eq!(document.total_pages, 1);
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 1);
-    document.pages[0].markdown.clone()
+    document.pages[0].content.clone()
 }
 
 #[test]
@@ -235,16 +235,13 @@ fn reads_latin_1_and_utf_16_feeds() {
                 .flat_map(u16::to_le_bytes),
         )
         .collect();
-    let hinted = ExtractOptions {
-        format: Some(Format::Feed),
-        ..ExtractOptions::default()
-    };
-    assert_eq!(extract(&utf16, hinted).unwrap().pages[0].markdown, "# Café");
+    let hinted = Options::new().format(Format::Feed);
+    assert_eq!(parse(&utf16, &hinted).unwrap().pages[0].content, "# Café");
 }
 
 fn markdown_bytes(bytes: &[u8]) -> String {
-    extract(bytes, ExtractOptions::default()).unwrap().pages[0]
-        .markdown
+    parse(bytes, &Options::default()).unwrap().pages[0]
+        .content
         .clone()
 }
 
@@ -256,28 +253,19 @@ fn keeps_the_items_finished_before_the_document_broke() {
 
 #[test]
 fn rejects_documents_that_are_not_feeds() {
-    let hinted = ExtractOptions {
-        format: Some(Format::Feed),
-        ..ExtractOptions::default()
-    };
-    assert_eq!(
-        extract(b"<html></html>", hinted.clone()),
-        Err(Error::InvalidFeed)
-    );
-    assert_eq!(extract(b"", hinted), Err(Error::InvalidFeed));
+    let hinted = Options::new().format(Format::Feed);
+    assert_eq!(parse(b"<html></html>", &hinted), Err(Error::InvalidFeed));
+    assert_eq!(parse(b"", &hinted), Err(Error::InvalidFeed));
 }
 
 #[test]
 fn validates_page_ranges() {
     let rss = b"<rss><channel><title>T</title></channel></rss>";
-    let pages = |range| ExtractOptions {
-        pages: Some(range),
-        ..ExtractOptions::default()
-    };
-    assert_eq!(extract(rss, pages(1..=1)).unwrap().pages.len(), 1);
-    assert_eq!(extract(rss, pages(0..=1)), Err(Error::InvalidPageRange));
+    let pages = |range| Options::new().pages(range);
+    assert_eq!(parse(rss, &pages(1..=1)).unwrap().pages.len(), 1);
+    assert_eq!(parse(rss, &pages(0..=1)), Err(Error::InvalidPageRange));
     assert_eq!(
-        extract(rss, pages(2..=2)),
+        parse(rss, &pages(2..=2)),
         Err(Error::PageOutOfRange {
             page: 2,
             total_pages: 1

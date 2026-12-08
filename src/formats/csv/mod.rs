@@ -7,7 +7,7 @@ use std::ops::Deref;
 use reader::Records;
 
 use super::{Format, text};
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Document, Error, Options, Page, render};
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
@@ -25,18 +25,8 @@ pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
 
 /// Converts delimited text to Markdown tables of up to [`ROWS_PER_PAGE`] data rows,
 /// one per page. The first nonblank row is the header.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-    format: Format,
-) -> Result<ExtractedDocument, Error> {
-    let pages = options.pages;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+pub(super) fn parse(bytes: &[u8], options: &Options, format: Format) -> Result<Document, Error> {
+    let pages = &options.pages;
     let bytes = text::without_bom(bytes);
     let text = text::decode(&bytes);
     let delimiter = if format == Format::Tsv {
@@ -87,10 +77,7 @@ pub(super) fn extract(
             total_pages,
         });
     }
-    Ok(ExtractedDocument {
-        total_pages,
-        pages: taken,
-    })
+    Ok(Document::new(format, total_pages, taken))
 }
 
 /// The data rows of one page, stored back to back so that a page costs no
@@ -108,7 +95,7 @@ impl<'a> Rows<'a> {
     }
 
     /// Renders the header and the stored rows as a table, and empties the rows.
-    fn page(&mut self, number: usize, header: &[Cow<'_, str>]) -> ExtractedPage {
+    fn page(&mut self, number: usize, header: &[Cow<'_, str>]) -> Page {
         let columns = self.lengths.iter().copied().fold(header.len(), usize::max);
         let text: usize = self.cells.iter().chain(header).map(|cell| cell.len()).sum();
         let cells = self.cells.len() + header.len();
@@ -127,19 +114,19 @@ impl<'a> Rows<'a> {
         );
         self.cells.clear();
         self.lengths.clear();
-        ExtractedPage { number, markdown }
+        Page::new(number, markdown)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ROWS_PER_PAGE, extract};
-    use crate::{Error, ExtractOptions, Format};
+    use super::{ROWS_PER_PAGE, parse};
+    use crate::{Error, Format, Options};
 
     fn markdown(bytes: &[u8]) -> String {
-        let document = extract(bytes, ExtractOptions::default(), Format::Csv).unwrap();
+        let document = parse(bytes, &Options::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 1);
-        document.pages[0].markdown.clone()
+        document.pages[0].content.clone()
     }
 
     #[test]
@@ -164,9 +151,9 @@ mod tests {
         assert_eq!(markdown(b"a;b\n1,5;2\n"), expected);
         assert_eq!(markdown(b"a|b\n1,5|2\n"), expected);
         assert_eq!(markdown(b"a\tb\n1,5\t2\n"), expected);
-        let tsv = extract(b"a,b\tc\n1\t2\n", ExtractOptions::default(), Format::Tsv).unwrap();
+        let tsv = parse(b"a,b\tc\n1\t2\n", &Options::default(), Format::Tsv).unwrap();
         assert_eq!(
-            tsv.pages[0].markdown,
+            tsv.pages[0].content,
             "| a,b | c |\n| --- | --- |\n| 1 | 2 |"
         );
     }
@@ -213,19 +200,19 @@ mod tests {
         for row in 0..ROWS_PER_PAGE * 2 + 1 {
             csv.push_str(&format!("{row},x\n"));
         }
-        let document = extract(csv.as_bytes(), ExtractOptions::default(), Format::Csv).unwrap();
+        let document = parse(csv.as_bytes(), &Options::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 3);
         let rows: Vec<usize> = document
             .pages
             .iter()
-            .map(|page| page.markdown.lines().count() - 2)
+            .map(|page| page.content.lines().count() - 2)
             .collect();
         assert_eq!(rows, [ROWS_PER_PAGE, ROWS_PER_PAGE, 1]);
         for page in &document.pages {
-            assert!(page.markdown.starts_with("| id | v |\n| --- | --- |\n"));
+            assert!(page.content.starts_with("| id | v |\n| --- | --- |\n"));
         }
-        assert!(document.pages[1].markdown.contains("| 1000 | x |"));
-        assert!(document.pages[2].markdown.ends_with("| 2000 | x |"));
+        assert!(document.pages[1].content.contains("| 1000 | x |"));
+        assert!(document.pages[2].content.ends_with("| 2000 | x |"));
     }
 
     #[test]
@@ -234,7 +221,7 @@ mod tests {
         for row in 0..ROWS_PER_PAGE {
             csv.push_str(&format!("{row},x\n"));
         }
-        let document = extract(csv.as_bytes(), ExtractOptions::default(), Format::Csv).unwrap();
+        let document = parse(csv.as_bytes(), &Options::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 1);
     }
 
@@ -244,30 +231,23 @@ mod tests {
         for row in 0..ROWS_PER_PAGE * 2 + 1 {
             csv.push_str(&format!("{row},x\n"));
         }
-        let options = |pages| ExtractOptions {
-            pages: Some(pages),
-            ..ExtractOptions::default()
-        };
-        let document = extract(csv.as_bytes(), options(2..=2), Format::Csv).unwrap();
+        let options = |pages| Options::new().pages(pages);
+        let document = parse(csv.as_bytes(), &options(2..=2), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 3);
         assert_eq!(document.pages.len(), 1);
         assert_eq!(document.pages[0].number, 2);
         assert_eq!(
-            extract(csv.as_bytes(), options(4..=4), Format::Csv),
+            parse(csv.as_bytes(), &options(4..=4), Format::Csv),
             Err(Error::PageOutOfRange {
                 page: 4,
                 total_pages: 3
             })
         );
-        assert_eq!(
-            extract(csv.as_bytes(), options(0..=1), Format::Csv),
-            Err(Error::InvalidPageRange)
-        );
     }
 
     #[test]
     fn empty_input_has_no_pages() {
-        let document = extract(b"\n \n", ExtractOptions::default(), Format::Csv).unwrap();
+        let document = parse(b"\n \n", &Options::default(), Format::Csv).unwrap();
         assert_eq!((document.total_pages, document.pages.len()), (0, 0));
     }
 

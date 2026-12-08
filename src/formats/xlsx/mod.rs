@@ -14,9 +14,10 @@ use strings::SharedStrings;
 use styles::Styles;
 use xml::{Tag, walk};
 
+use super::Format;
 use super::ooxml::{Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Document, Error, Options, Page, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
 const MAX_CELLS: usize = 4_000_000;
@@ -31,14 +32,8 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Converts each visible worksheet, in workbook order, to one page.
-pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> {
+    let pages = &options.pages;
     let mut package = Package::open(bytes, Kind::Xlsx)?;
     let part = package.main_part()?.ok_or(Error::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
@@ -94,6 +89,7 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
         date1904: workbook.date1904,
     };
     let pages = pages
+        .clone()
         .unwrap_or(1..=total_pages)
         .map(|number| {
             let (name, path) = sheets[number - 1];
@@ -125,13 +121,10 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
                     },
                 );
             }
-            Ok(ExtractedPage {
-                number,
-                markdown: render::markdown(&blocks),
-            })
+            Ok(Page::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<_, Error>>()?;
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(Document::new(Format::Xlsx, total_pages, pages))
 }
 
 /// Resolves a sheet's hyperlinks to the URLs of their external relationships.

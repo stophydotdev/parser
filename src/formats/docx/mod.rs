@@ -17,9 +17,10 @@ use self::body::{NoteSet, Notes, Part};
 use self::numbering::{NumberFormat, Numbering};
 use self::styles::Styles;
 use self::xml::next;
+use super::Format;
 use super::ooxml::{Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Document, Error, Options, Page, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -28,14 +29,8 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
         .is_ok_and(|main| main.is_some())
 }
 
-pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
-    let ExtractOptions { pages: range, .. } = options;
-    if range
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(Error::InvalidPageRange);
-    }
+pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> {
+    let range = &options.pages;
     let mut package = Package::open(bytes, Kind::Docx)?;
     let main = package.main_part()?.ok_or(Error::InvalidDocx)?;
     let relationships = package.relationships(&main)?;
@@ -95,17 +90,14 @@ pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<Extracted
             total_pages,
         });
     }
-    let range = range.unwrap_or(1..=total_pages);
+    let range = range.clone().unwrap_or(1..=total_pages);
     let pages = pages
         .into_iter()
         .zip(1..)
         .filter(|(_, number)| range.contains(number))
-        .map(|(blocks, number)| ExtractedPage {
-            number,
-            markdown: render::markdown(&blocks),
-        })
+        .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(Document::new(Format::Docx, total_pages, pages))
 }
 
 fn read(

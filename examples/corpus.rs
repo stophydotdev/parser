@@ -8,14 +8,14 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, Format, extract};
+use parser::{Format, Options, parse};
 
 fn markdown(pdf: &[u8]) -> Option<String> {
-    let document = extract(pdf, ExtractOptions::default()).ok()?;
+    let document = parse(pdf, &Options::default()).ok()?;
     let pages: Vec<&str> = document
         .pages
         .iter()
-        .map(|page| page.markdown.as_str())
+        .map(|page| page.content.as_str())
         .collect();
     Some(pages.join("\n\n"))
 }

@@ -1,4 +1,4 @@
-use parser::{Error, ExtractOptions, Format, extract};
+use parser::{Error, Format, Options, parse};
 
 const FONTS: &str = r"{\fonttbl{\f0\froman\fcharset0 Times New Roman;}{\f1\fswiss\fcharset204 Arial;}{\f2\fnil\fcharset128 MS Mincho;}{\f3\fnil\fcharset2 Symbol;}{\f4\fmodern\fcharset0 Courier New;}}";
 
@@ -10,11 +10,11 @@ fn rtf(body: &str) -> String {
 }
 
 fn pages(document: &str) -> Vec<String> {
-    extract(document.as_bytes(), ExtractOptions::default())
+    parse(document.as_bytes(), &Options::default())
         .unwrap()
         .pages
         .into_iter()
-        .map(|page| page.markdown)
+        .map(|page| page.content)
         .collect()
 }
 
@@ -312,14 +312,7 @@ fn splits_pages_at_explicit_breaks_and_selects_ranges() {
         r"\pard One\par\page\pard Two\par\sect\sectd\sbknone\pard Still two\par\sect\sectd\pard Three\par",
     );
     assert_eq!(pages(&document), ["One", "Two\n\nStill two", "Three"]);
-    let selected = extract(
-        document.as_bytes(),
-        ExtractOptions {
-            pages: Some(2..=3),
-            ..ExtractOptions::default()
-        },
-    )
-    .unwrap();
+    let selected = parse(document.as_bytes(), &Options::new().pages(2..=3)).unwrap();
     assert_eq!(selected.total_pages, 3);
     assert_eq!(
         selected
@@ -330,13 +323,7 @@ fn splits_pages_at_explicit_breaks_and_selects_ranges() {
         [2, 3]
     );
     assert_eq!(
-        extract(
-            document.as_bytes(),
-            ExtractOptions {
-                pages: Some(2..=4),
-                ..ExtractOptions::default()
-            }
-        ),
+        parse(document.as_bytes(), &Options::new().pages(2..=4)),
         Err(Error::PageOutOfRange {
             page: 4,
             total_pages: 3
@@ -352,14 +339,14 @@ fn survives_extreme_parameters() {
         r"\pard\intbl\itap255\ilvl-5\ls-1 x\nestcell\nestrow\cell\row",
         r"{\field{\*\fldinst SYMBOL 99999999999}{\fldrslt}}\'zz\bin-5 }"
     );
-    assert!(extract(document.as_bytes(), ExtractOptions::default()).is_ok());
+    assert!(parse(document.as_bytes(), &Options::default()).is_ok());
 }
 
 #[test]
 fn rejects_documents_beyond_the_safety_limits() {
     let deep = format!("{{\\rtf1 {}", "{".repeat(5000));
     assert_eq!(
-        extract(deep.as_bytes(), ExtractOptions::default()),
+        parse(deep.as_bytes(), &Options::default()),
         Err(Error::TooLarge)
     );
     let mut wide = String::from(r"{\rtf1 \trowd");
@@ -369,7 +356,7 @@ fn rejects_documents_beyond_the_safety_limits() {
     wide.push_str(&r"\pard\intbl x\cell\row ".repeat(70_000));
     wide.push('}');
     assert_eq!(
-        extract(wide.as_bytes(), ExtractOptions::default()),
+        parse(wide.as_bytes(), &Options::default()),
         Err(Error::TooLarge)
     );
 }

@@ -1,15 +1,15 @@
 # parser-wasm
 
-Run Rust PDF-to-Markdown extraction in-process from Bun or Node.js. The package returns the total page count and Markdown with original page numbers.
+Convert documents to page-cited Markdown in-process from Bun or Node.js. The package returns the detected format, the total page count, and each page's Markdown with its original page number.
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "parser-wasm";
+import { parse } from "parser-wasm";
 
-const { pages } = await extractPdf(await readFile("document.pdf"));
+const { format, pages } = await parse(await readFile("document.pdf"));
 ```
 
-Pass a Blob, ArrayBuffer, or Uint8Array. In Node.js, pass the Buffer returned by `readFile`. To select a one-based inclusive range, pass `{ pages: { start: 2, end: 4 } }`. Extraction runs on the calling thread.
+Pass a Blob, ArrayBuffer, or Uint8Array. In Node.js, pass the Buffer returned by `readFile`. To select a one-based inclusive range, pass `{ pages: { start: 2, end: 4 } }`. For a web page, `baseUrl` resolves relative links and `mainContent: false` keeps the whole page. Extraction runs on the calling thread.
 
 ## Build and pack
 

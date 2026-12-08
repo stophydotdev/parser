@@ -6,6 +6,10 @@ pub enum Error {
     InvalidPageRange,
     #[error("page {page} is outside a document with {total_pages} pages")]
     PageOutOfRange { page: usize, total_pages: usize },
+    /// The bytes are not a format the parser reads, or an option asks for something it
+    /// does not do yet.
+    #[error("format or option is not supported")]
+    Unsupported,
     #[error("PDF is unreadable")]
     InvalidPdf,
     #[error("PDF requires a password or restricts text extraction")]
@@ -28,4 +32,7 @@ pub enum Error {
     InvalidOpenDocument,
     #[error("response body could not be decompressed")]
     Undecodable,
+    /// [`parse_file`](crate::parse_file) could not read the file.
+    #[error("could not read the file: {0}")]
+    Io(std::io::ErrorKind),
 }
