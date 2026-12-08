@@ -181,16 +181,25 @@ fn repeated_text_table_cells_count_their_text() {
 }
 
 #[test]
-fn covered_text_table_cells_count_against_the_cell_budget() {
+fn covered_text_table_cells_count_against_the_cell_budget_as_they_are_read() {
     let covered = r#"<table:covered-table-cell table:number-columns-repeated="1024"/>"#;
-    let document = odf(
-        "text",
-        &format!(
-            "<table:table><table:table-row>{}</table:table-row></table:table>",
-            covered.repeat(10_000)
+    let unfinished = zip(&[
+        (
+            "mimetype",
+            "application/vnd.oasis.opendocument.text".to_owned(),
         ),
+        (
+            "content.xml",
+            format!(
+                "<office:document-content {ODF}><office:body><office:text><table:table><table:table-row>{}",
+                covered.repeat(10_000)
+            ),
+        ),
+    ]);
+    assert_eq!(
+        markdown_bytes(&unfinished, None),
+        Err(ExtractError::TooLarge)
     );
-    assert_eq!(markdown_bytes(&document, None), Err(ExtractError::TooLarge));
 }
 
 #[test]
@@ -252,14 +261,14 @@ fn chart(series: &str) -> Vec<u8> {
 
 #[test]
 fn chart_points_are_indexed_rather_than_searched() {
-    let points: String = (0..30_000)
+    let points: String = (0..50_000)
         .map(|index| format!(r#"<c:pt idx="{index}"><c:v>1</c:v></c:pt>"#))
         .collect();
     let deck = chart(&format!(
         "<c:ser><c:val><c:numRef><c:numCache>{points}</c:numCache></c:numRef></c:val></c:ser>"
     ));
     let markdown = markdown(&deck, None).unwrap();
-    assert_eq!(markdown.lines().count(), 30_002);
+    assert_eq!(markdown.lines().count(), 50_002);
     assert!(
         markdown.ends_with("\n|  | 1 |"),
         "{}",
