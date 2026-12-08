@@ -1,3 +1,5 @@
+use serde_json::Value;
+
 use super::parse::Document;
 use super::url;
 use crate::{MetaTag, Metadata};
@@ -36,13 +38,18 @@ pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
         })
     };
     let resolve = |address: String| url::resolve(base, &address);
+    let item = linked_data(document);
+    let item = |key: &str| item.as_ref().and_then(|item| text(&item[key]));
     Metadata {
         title: present(collapse(document.str(document.title)))
-            .or_else(|| find(&["og:title", "twitter:title"])),
-        description: find(&["description", "og:description", "twitter:description"]),
+            .or_else(|| find(&["og:title", "twitter:title"]))
+            .or_else(|| item("headline")),
+        description: find(&["description", "og:description", "twitter:description"])
+            .or_else(|| item("description")),
         language: present(collapse(document.str(document.language)))
             .or_else(|| find(&["content-language", "language", "dc.language"])),
-        author: find(&["author", "article:author", "dc.creator", "parsely-author"]),
+        author: find(&["author", "article:author", "dc.creator", "parsely-author"])
+            .or_else(|| item("author")),
         published: find(&[
             "article:published_time",
             "datePublished",
@@ -52,15 +59,17 @@ pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
             "pubdate",
             "publish-date",
             "date",
-        ]),
+        ])
+        .or_else(|| item("datePublished")),
         modified: find(&[
             "article:modified_time",
             "dateModified",
             "og:updated_time",
             "dcterms.modified",
             "last-modified",
-        ]),
-        site_name: find(&["og:site_name", "application-name"]),
+        ])
+        .or_else(|| item("dateModified")),
+        site_name: find(&["og:site_name", "application-name"]).or_else(|| item("publisher")),
         canonical_url: link("canonical").or_else(|| find(&["og:url"]).map(resolve)),
         image: find(&[
             "og:image",
@@ -68,6 +77,7 @@ pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
             "twitter:image",
             "twitter:image:src",
         ])
+        .or_else(|| item("image"))
         .map(resolve),
         favicon: link("icon"),
         keywords: find(&["keywords", "news_keywords"])
@@ -81,6 +91,52 @@ pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
             .unwrap_or_default(),
         tags,
     }
+}
+
+/// Types whose properties describe the page itself, rather than a thing it mentions.
+const PAGE_TYPES: [&str; 8] = [
+    "Article",
+    "NewsArticle",
+    "BlogPosting",
+    "Report",
+    "ScholarlyArticle",
+    "TechArticle",
+    "WebPage",
+    "Recipe",
+];
+
+/// The first JSON-LD item, at the top level or in an `@graph`, whose type describes the page.
+fn linked_data(document: &Document) -> Option<Value> {
+    let is_page = |item: &Value| match &item["@type"] {
+        Value::String(kind) => PAGE_TYPES.contains(&kind.as_str()),
+        Value::Array(kinds) => kinds
+            .iter()
+            .any(|kind| kind.as_str().is_some_and(|kind| PAGE_TYPES.contains(&kind))),
+        _ => false,
+    };
+    document
+        .json_ld
+        .iter()
+        .filter_map(|&span| serde_json::from_str::<Value>(document.str(span)).ok())
+        .flat_map(|value| match value {
+            Value::Array(items) => items,
+            Value::Object(ref object) if object.contains_key("@graph") => {
+                object["@graph"].as_array().cloned().unwrap_or_default()
+            }
+            value => vec![value],
+        })
+        .find(is_page)
+}
+
+/// A property as text: a string, the `name` or `url` of an object, or the values of a list.
+fn text(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::String(text) => collapse(text),
+        Value::Object(object) => text(object.get("name").or(object.get("url"))?)?,
+        Value::Array(items) => items.iter().filter_map(text).collect::<Vec<_>>().join(", "),
+        _ => return None,
+    };
+    present(text)
 }
 
 fn collapse(text: &str) -> String {
@@ -134,6 +190,33 @@ mod tests {
         assert_eq!(metadata.keywords, ["rain", "valley", "weather"]);
         assert_eq!(metadata.tags.len(), 8);
         assert_eq!(metadata.tags[0].name, "og:description");
+    }
+
+    #[test]
+    fn json_ld_fills_what_the_tags_leave_out() {
+        let html = r#"<title>Kept</title><meta name="author" content="Tag Author">
+            <script type="application/ld+json">{"@context": "https://schema.org", "@graph": [
+              {"@type": "Organization", "name": "Not the page"},
+              {"@type": ["NewsArticle"], "headline": "Ignored", "author": [{"@type": "Person", "name": "Ana"}, {"name": "Bo"}],
+               "datePublished": "2024-03-03", "publisher": {"name": "Valley News"}, "image": {"url": "/i.jpg"}}]}</script>
+            <script type="application/ld+json">{broken</script>"#;
+        let metadata = metadata(&parse(html, false), Some("https://news.example/"));
+        assert_eq!(metadata.title.as_deref(), Some("Kept"));
+        assert_eq!(metadata.author.as_deref(), Some("Tag Author"));
+        assert_eq!(metadata.published.as_deref(), Some("2024-03-03"));
+        assert_eq!(metadata.site_name.as_deref(), Some("Valley News"));
+        assert_eq!(
+            metadata.image.as_deref(),
+            Some("https://news.example/i.jpg")
+        );
+        let bare = metadata_of(
+            "<script type=application/ld+json>{\"@type\": \"Article\", \"author\": \"Cy\"}</script>",
+        );
+        assert_eq!(bare.author.as_deref(), Some("Cy"));
+    }
+
+    fn metadata_of(html: &str) -> Metadata {
+        metadata(&parse(html, false), None)
     }
 
     #[test]

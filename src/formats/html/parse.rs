@@ -65,6 +65,8 @@ pub(super) struct Document {
     pub meta: Vec<(Span, Span)>,
     /// `<link>` tags as `rel` and `href`, in document order.
     pub head_links: Vec<(Span, Span)>,
+    /// Contents of `<script type="application/ld+json">` elements, in document order.
+    pub json_ld: Vec<Span>,
     /// `class` and `id` of each node, recorded only when selectors need them.
     pub names: Vec<(Span, Span)>,
 }
@@ -95,6 +97,7 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
             language: Span::default(),
             meta: Vec::new(),
             head_links: Vec::new(),
+            json_ld: Vec::new(),
             names: Vec::new(),
         },
         record_names,
@@ -160,6 +163,7 @@ struct Attributes {
     content: Option<(usize, usize)>,
     rel: Option<(usize, usize)>,
     lang: Option<(usize, usize)>,
+    kind: Option<(usize, usize)>,
     hidden: bool,
 }
 
@@ -283,6 +287,23 @@ impl Parser<'_> {
             attributes.record(attribute, value);
         }
         match tag {
+            Tag::Script
+                if attributes.kind.is_some_and(|(start, end)| {
+                    src[start..end].eq_ignore_ascii_case(b"application/ld+json")
+                }) =>
+            {
+                let (content, resume) = self.raw_end(at, name);
+                if self.document.json_ld.len() < MAX_HEAD_TAGS {
+                    let from = self.document.text.len() as u32;
+                    self.document.text.push_str(&self.html[at..content]);
+                    let to = self.document.text.len() as u32;
+                    self.document.json_ld.push(Span {
+                        start: from,
+                        end: to,
+                    });
+                }
+                resume
+            }
             Tag::Script
             | Tag::Style
             | Tag::Xmp
@@ -752,6 +773,7 @@ impl Attributes {
             b"content" => &mut self.content,
             b"rel" => &mut self.rel,
             b"lang" => &mut self.lang,
+            b"type" => &mut self.kind,
             _ => return,
         };
         if slot.is_none() {
