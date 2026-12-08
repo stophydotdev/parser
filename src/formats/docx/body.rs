@@ -7,17 +7,15 @@ use std::collections::{BTreeMap, HashMap};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use self::table::flatten;
-use super::fields::is_page_label;
 use super::links;
 use super::numbering::{Counters, NumberFormat, Numbering};
-use super::pages::{Mark, paginate, promote};
+use super::pages::{Mark, Pagination, note, paginate, promote, running_blocks};
 use super::styles::{RunProperties, Section, Styles, read_section};
 use super::xml::{Source, XmlReader, next, skip};
 use crate::ExtractError;
 use crate::formats::ooxml::{Relationships, attr};
 use crate::model::Block;
-use crate::render::{self, Emphasis, Inline};
+use crate::render::{Emphasis, Inline};
 
 /// The deepest nesting of tables and text boxes the parser follows.
 const MAX_DEPTH: usize = 32;
@@ -70,12 +68,13 @@ pub(super) struct Notes {
     pub endnotes: NoteSet,
 }
 
-/// Parses the main document into pages, and returns the layout of its first section.
-pub(super) fn document(
-    xml: &str,
-    part: Part<'_>,
-    notes: Notes,
-) -> Result<(Vec<Vec<Block>>, Section), ExtractError> {
+pub(super) struct Document {
+    pub pagination: Pagination,
+    pub sections: Vec<Section>,
+}
+
+/// Parses the main document and finds the sections that start a page.
+pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Document, ExtractError> {
     let mut parser = Parser::new(xml, part, Some(notes));
     loop {
         match parser.next()? {
@@ -89,8 +88,11 @@ pub(super) fn document(
     out.marks.extend(parser.deferred.drain(..).map(Mark::Note));
     promote(&mut out.marks, &parser.sizes, &parser.heading_sizes);
     links::resolve_all(&mut out.marks, &mut parser.endnotes, &parser.bookmarks);
-    let pages = paginate(out.marks, &parser.sections, parser.endnotes, parser.title);
-    Ok((pages, parser.first_section.unwrap_or_default()))
+    let pagination = paginate(out.marks, &parser.sections, parser.endnotes, parser.title);
+    Ok(Document {
+        pagination,
+        sections: parser.sections,
+    })
 }
 
 /// Parses a header or footer part into paragraphs, leaving out page numbers. Its headings
@@ -108,23 +110,7 @@ pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractEr
             _ => {}
         }
     }
-    let mut texts = Vec::new();
-    for block in paginate(out.marks, &[], Vec::new(), false)
-        .into_iter()
-        .flatten()
-    {
-        match block {
-            Block::Heading { text, .. } | Block::Paragraph(text) => texts.push(text),
-            Block::Table(rows) => texts.extend(rows.into_iter().flatten()),
-            block => texts.push(flatten(vec![Mark::Block(block)])),
-        }
-    }
-    Ok(texts
-        .into_iter()
-        .map(|text| text.replace("Page of ", "").replace("PAGE OF ", ""))
-        .filter(|text| !is_page_label(text))
-        .map(Block::Paragraph)
-        .collect())
+    Ok(running_blocks(out.marks))
 }
 
 /// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
@@ -285,8 +271,7 @@ struct Parser<'x, 'a> {
     heading_sizes: BTreeMap<u8, u16>,
     deferred: Vec<Block>,
     endnotes: Vec<Block>,
-    sections: Vec<bool>,
-    first_section: Option<Section>,
+    sections: Vec<Section>,
     title: bool,
     /// The index in the top stream of the heading each bookmark sits in.
     bookmarks: HashMap<String, usize>,
@@ -315,7 +300,6 @@ impl<'x, 'a> Parser<'x, 'a> {
             deferred: Vec::new(),
             endnotes: Vec::new(),
             sections: Vec::new(),
-            first_section: None,
             title: false,
             bookmarks: HashMap::new(),
         }
@@ -330,8 +314,7 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 
     fn section(&mut self, section: Section) {
-        self.sections.push(section.new_page);
-        self.first_section.get_or_insert(section);
+        self.sections.push(section);
     }
 
     fn enter(&mut self) -> Result<(), ExtractError> {
@@ -416,28 +399,4 @@ impl<'x, 'a> Parser<'x, 'a> {
         self.depth -= 1;
         Ok(())
     }
-}
-
-/// Renders a note's content as the body of a Markdown footnote, which indents the blocks
-/// after its first.
-fn note(marks: Vec<Mark>) -> String {
-    let blocks: Vec<Block> = paginate(marks, &[], Vec::new(), false)
-        .into_iter()
-        .flatten()
-        .map(|block| match block {
-            Block::Heading { text, .. } => Block::Paragraph(text),
-            block => block,
-        })
-        .collect();
-    let mut markdown = String::new();
-    for (index, line) in render::markdown(&blocks).lines().enumerate() {
-        if index > 0 {
-            markdown.push('\n');
-            if !line.is_empty() {
-                markdown.push_str("    ");
-            }
-        }
-        markdown.push_str(line);
-    }
-    markdown
 }

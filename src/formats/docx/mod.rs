@@ -8,7 +8,7 @@ mod pages;
 mod styles;
 mod xml;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -74,13 +74,30 @@ pub(super) fn extract(
         numbering: &numbering,
         relationships: &relationships,
     };
-    let (mut pages, section) = body::document(&xml, part, notes)?;
-    let headers = running(&mut package, &relationships, &section.headers, part)?;
-    let footers = running(&mut package, &relationships, &section.footers, part)?;
-    if let Some(first) = pages.first_mut() {
-        first.splice(0..0, headers);
-        first.extend(footers);
+    let mut document = body::document(&xml, part, notes)?;
+    let mut used_headers = HashSet::new();
+    let mut used_footers = HashSet::new();
+    for (section, page) in document.pagination.starts {
+        let section = &document.sections[section];
+        let page = &mut document.pagination.pages[page];
+        let headers = running(
+            &mut package,
+            &relationships,
+            &section.headers,
+            part,
+            &mut used_headers,
+        )?;
+        let footers = running(
+            &mut package,
+            &relationships,
+            &section.footers,
+            part,
+            &mut used_footers,
+        )?;
+        page.splice(0..0, headers);
+        page.extend(footers);
     }
+    let pages = document.pagination.pages;
     let total_pages = pages.len();
     let range = super::wanted(range, total_pages)?;
     let pages = pages
@@ -103,18 +120,21 @@ fn read(
     }
 }
 
-/// The paragraphs of the first page's header or footer, or of the other pages' when the
-/// first page has none.
-fn running(
+/// The first available header or footer in a section, emitted where its part first appears.
+fn running<'a>(
     package: &mut Package<'_>,
-    relationships: &Relationships,
+    relationships: &'a Relationships,
     ids: &[Option<String>; 2],
     part: Part<'_>,
+    seen: &mut HashSet<&'a str>,
 ) -> Result<Vec<Block>, ExtractError> {
     for id in ids.iter().flatten() {
         let Some(name) = relationships.target(id) else {
             continue;
         };
+        if seen.contains(name) {
+            return Ok(Vec::new());
+        }
         let Some(xml) = package.text(name)? else {
             continue;
         };
@@ -127,6 +147,7 @@ fn running(
             },
         )?;
         if !blocks.is_empty() {
+            seen.insert(name);
             return Ok(blocks);
         }
     }

@@ -2,9 +2,9 @@ use quick_xml::events::Event;
 
 use super::{CellProperties, Merge, Parser, Row, Stream};
 use crate::ExtractError;
-use crate::formats::docx::pages::Mark;
+use crate::formats::docx::pages::{Mark, flatten};
 use crate::formats::docx::xml::{number, scan};
-use crate::formats::ooxml::{attr, item_line};
+use crate::formats::ooxml::attr;
 use crate::model::Block;
 
 /// The most table cells, after expanding merged cells, across one document.
@@ -159,28 +159,4 @@ impl Parser<'_, '_> {
         self.emit(out, Mark::Block(Block::Table(table)));
         Ok(())
     }
-}
-
-/// Joins nested content into one line of inline Markdown.
-pub(super) fn flatten(marks: Vec<Mark>) -> String {
-    let mut parts = Vec::new();
-    for mark in marks {
-        match mark {
-            Mark::Block(Block::Paragraph(text) | Block::Heading { text, .. }) => parts.push(text),
-            Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
-                row.into_iter()
-                    .filter(|cell| !cell.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })),
-
-            Mark::Block(Block::List(items)) => {
-                parts.extend(items.iter().map(item_line));
-            }
-            Mark::Item(item) => parts.push(item_line(&item)),
-            Mark::Candidate { paragraph, .. } => parts.push(paragraph),
-            _ => {}
-        }
-    }
-    parts.join(" ").replace('\n', " ")
 }
