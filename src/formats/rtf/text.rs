@@ -33,12 +33,11 @@ impl Font {
         if charset == Some(SYMBOL_CHARSET) {
             return Self::Dingbats;
         }
-        Self::Text(
-            code_page
-                .or_else(|| charset.and_then(charset_page))
-                .and_then(encoding)
-                .unwrap_or(default),
-        )
+        let encoding = match code_page {
+            Some(page) => encoding(page),
+            None => charset.and_then(charset_encoding),
+        };
+        Self::Text(encoding.unwrap_or(default))
     }
 
     pub(super) fn is_text(self) -> bool {
@@ -109,29 +108,30 @@ impl Font {
     }
 }
 
-/// The Windows code page that an RTF `\fcharset` stands for. ANSI and default charsets
-/// return `None` and use the document's code page.
-fn charset_page(charset: i32) -> Option<i32> {
+/// The decoder for an RTF `\fcharset`. ANSI and default charsets return `None` and use the
+/// document's code page.
+fn charset_encoding(charset: i32) -> Option<&'static Encoding> {
+    use encoding_rs::{
+        BIG5, EUC_KR, GBK, MACINTOSH, SHIFT_JIS, WINDOWS_874, WINDOWS_1250, WINDOWS_1251,
+        WINDOWS_1253, WINDOWS_1254, WINDOWS_1255, WINDOWS_1256, WINDOWS_1257, WINDOWS_1258,
+        X_MAC_CYRILLIC,
+    };
     Some(match charset {
-        77 => 10000,
-        78 => 10001,
-        79 => 10003,
-        80 => 10008,
-        81 => 10002,
-        89 => 10007,
-        128 => 932,
-        129 => 949,
-        134 => 936,
-        136 => 950,
-        161 => 1253,
-        162 => 1254,
-        163 => 1258,
-        177 => 1255,
-        178 => 1256,
-        186 => 1257,
-        204 => 1251,
-        222 => 874,
-        238 => 1250,
+        77 => MACINTOSH,
+        78 | 128 => SHIFT_JIS,
+        79 | 129 => EUC_KR,
+        80 | 134 => GBK,
+        81 | 136 => BIG5,
+        89 => X_MAC_CYRILLIC,
+        161 => WINDOWS_1253,
+        162 => WINDOWS_1254,
+        163 => WINDOWS_1258,
+        177 => WINDOWS_1255,
+        178 => WINDOWS_1256,
+        186 => WINDOWS_1257,
+        204 => WINDOWS_1251,
+        222 => WINDOWS_874,
+        238 => WINDOWS_1250,
         _ => return None,
     })
 }

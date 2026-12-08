@@ -1,13 +1,13 @@
 mod blocks;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use encoding_rs::Encoding;
 
 use super::fields::Instruction;
 use super::lexer::{Lexer, Token};
-use super::pages::{Mark, paginate, promote};
-use super::table::{RowDefinition, Table};
+use super::pages::{Mark, paginate};
+use super::table::{Merge, RowDefinition, Table};
 use super::text::{Font, encoding};
 use crate::ExtractError;
 use crate::model::Block;
@@ -19,8 +19,6 @@ const MAX_DEPTH: usize = 4096;
 const MAX_GROUPS: usize = 1 << 24;
 /// The most bytes of text one document may produce.
 const MAX_TEXT: usize = 64 << 20;
-/// The most table cells, after laying rows out on their column grid, across one document.
-const MAX_TABLE_CELLS: usize = 1 << 22;
 const MAX_NAME: usize = 256;
 const MAX_LABEL: usize = 64;
 const MAX_PROPERTY: usize = 4096;
@@ -28,14 +26,22 @@ const MAX_LEVELS: usize = 9;
 const DEFAULT_SIZE: u16 = 24;
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Vec<Block>>, ExtractError> {
-    let mut parser = Parser::new(bytes);
+    let mut parser = Parser {
+        lexer: Lexer::new(bytes),
+        skipped: SKIPPED
+            .split_ascii_whitespace()
+            .map(str::as_bytes)
+            .collect(),
+        ..Parser::default()
+    };
     parser.run()?;
     parser.finish()
 }
 
 /// Where a group's text goes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum Destination {
+    #[default]
     Text,
     /// Groups whose own text is not content, such as picture data.
     Ignore,
@@ -73,8 +79,9 @@ impl Destination {
 }
 
 /// What closing a group finishes.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum End {
+    #[default]
     None,
     Font,
     Style,
@@ -98,6 +105,19 @@ struct Character {
     underline: bool,
     size: u16,
     font: i32,
+}
+
+impl Default for Character {
+    fn default() -> Self {
+        Self {
+            emphasis: Emphasis::default(),
+            hidden: false,
+            caps: false,
+            underline: false,
+            size: DEFAULT_SIZE,
+            font: 0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -134,10 +154,23 @@ struct State {
     nested_row: bool,
 }
 
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            destination: Destination::Text,
+            end: End::None,
+            character: Character::default(),
+            paragraph: ParagraphFormat::default(),
+            unicode_skip: 1,
+            nested_row: false,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Style {
+    /// The heading level, 0 for a document title.
     heading: Option<u8>,
-    title: bool,
     list: i32,
     level: u8,
 }
@@ -161,16 +194,17 @@ struct Paragraph {
     text: Inline,
     plain: String,
     label: Option<String>,
-    /// Font sizes in half-points and the bytes of text set in each, run by run.
-    sizes: Vec<(u16, usize)>,
+    /// Font sizes in half-points and the bytes of text set in each.
+    sizes: BTreeMap<u16, usize>,
     /// Holds a link, note reference or image, so it is never promoted to a heading.
     raw: bool,
     /// The rest of a paragraph after a page break, which is body text.
     continued: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum Kind {
+    #[default]
     Body,
     Footnote,
     Endnote,
@@ -178,7 +212,7 @@ enum Kind {
 }
 
 /// The body, or a footnote or text box read in the middle of a body paragraph.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct Context {
     kind: Kind,
     paragraph: Paragraph,
@@ -186,18 +220,6 @@ struct Context {
     marks: Vec<Mark>,
     /// Text box content, placed after the paragraph that anchors it.
     floating: Vec<Mark>,
-}
-
-impl Context {
-    fn new(kind: Kind) -> Self {
-        Self {
-            kind,
-            paragraph: Paragraph::default(),
-            tables: Vec::new(),
-            marks: Vec::new(),
-            floating: Vec::new(),
-        }
-    }
 }
 
 #[derive(Debug)]
@@ -219,6 +241,7 @@ struct Media {
     visible: bool,
 }
 
+#[derive(Default)]
 struct Parser<'a> {
     lexer: Lexer<'a>,
     state: State,
@@ -230,7 +253,8 @@ struct Parser<'a> {
     /// Fallback characters left to skip after `\uN`.
     fallback: u8,
     surrogate: Option<u32>,
-    default_page: &'static Encoding,
+    /// The `\ansicpg` code page, which decodes text in fonts without their own.
+    code_page: i32,
     default_font: i32,
     fonts: HashMap<i32, Font>,
     styles: HashMap<i32, Style>,
@@ -250,8 +274,8 @@ struct Parser<'a> {
     nested: Vec<Context>,
     footnotes: u32,
     /// Footnotes cited in content not yet placed, which belong to the page it lands on.
-    footnotes_waiting: Vec<Block>,
-    endnotes: Vec<Block>,
+    footnotes_waiting: Vec<String>,
+    endnotes: Vec<String>,
     /// A section break waits for the next content, and breaks the page unless the
     /// next section's properties say otherwise.
     section: Option<bool>,
@@ -259,60 +283,14 @@ struct Parser<'a> {
     heading_sizes: BTreeMap<u8, u16>,
     title: bool,
     text_bytes: usize,
-    cell_budget: usize,
+    skipped: HashSet<&'static [u8]>,
+    /// Table cells laid out so far, across the document.
+    cells: usize,
 }
 
 impl<'a> Parser<'a> {
-    fn new(bytes: &'a [u8]) -> Self {
-        Self {
-            lexer: Lexer::new(bytes),
-            state: State {
-                destination: Destination::Text,
-                end: End::None,
-                character: Character {
-                    emphasis: Emphasis::default(),
-                    hidden: false,
-                    caps: false,
-                    underline: false,
-                    size: DEFAULT_SIZE,
-                    font: 0,
-                },
-                paragraph: ParagraphFormat::default(),
-                unicode_skip: 1,
-                nested_row: false,
-            },
-            stack: Vec::new(),
-            groups: 0,
-            starred: false,
-            pending: Vec::new(),
-            fallback: 0,
-            surrogate: None,
-            default_page: encoding_rs::WINDOWS_1252,
-            default_font: 0,
-            fonts: HashMap::new(),
-            styles: HashMap::new(),
-            lists: HashMap::new(),
-            overrides: HashMap::new(),
-            entry: Entry::default(),
-            fields: Vec::new(),
-            media: Vec::new(),
-            legacy: None,
-            unicode_destination: None,
-            property: (String::new(), String::new()),
-            rows: Vec::new(),
-            defining: 0,
-            body: Context::new(Kind::Body),
-            nested: Vec::new(),
-            footnotes: 0,
-            footnotes_waiting: Vec::new(),
-            endnotes: Vec::new(),
-            section: None,
-            sizes: HashMap::new(),
-            heading_sizes: BTreeMap::new(),
-            title: false,
-            text_bytes: 0,
-            cell_budget: MAX_TABLE_CELLS,
-        }
+    fn default_page(&self) -> &'static Encoding {
+        encoding(self.code_page).unwrap_or(encoding_rs::WINDOWS_1252)
     }
 
     fn run(&mut self) -> Result<(), ExtractError> {
@@ -353,8 +331,13 @@ impl<'a> Parser<'a> {
         self.close_tables(0)?;
         let notes = self.footnotes_waiting.drain(..).map(Mark::Note);
         self.body.marks.extend(notes);
-        promote(&mut self.body.marks, &self.sizes, &self.heading_sizes);
-        Ok(paginate(self.body.marks, self.endnotes, self.title))
+        Ok(paginate(
+            self.body.marks,
+            self.endnotes,
+            self.title,
+            &self.sizes,
+            &self.heading_sizes,
+        ))
     }
 
     fn current(&mut self) -> &mut Context {
@@ -365,7 +348,7 @@ impl<'a> Parser<'a> {
         self.fonts
             .get(&self.state.character.font)
             .copied()
-            .unwrap_or(Font::Text(self.default_page))
+            .unwrap_or(Font::Text(self.default_page()))
     }
 
     fn open(&mut self) -> Result<(), ExtractError> {
@@ -569,10 +552,7 @@ impl<'a> Parser<'a> {
         let paragraph = &mut self.current().paragraph;
         paragraph.text.text(text, character.emphasis);
         paragraph.plain.push_str(text);
-        match paragraph.sizes.last_mut() {
-            Some((size, count)) if *size == character.size => *count += text.len(),
-            _ => paragraph.sizes.push((character.size, text.len())),
-        }
+        *paragraph.sizes.entry(character.size).or_default() += text.len();
         Ok(())
     }
 
@@ -583,7 +563,7 @@ impl<'a> Parser<'a> {
                 &name,
                 self.entry.charset,
                 self.entry.code_page,
-                self.default_page,
+                self.default_page(),
             );
             self.fonts.insert(index, font);
         }
@@ -601,6 +581,7 @@ impl<'a> Parser<'a> {
                 .and_then(|level| level.parse::<u8>().ok())
                 .filter(|level| (1..=9).contains(level))
         });
+        let title = aliases().any(|alias| alias == "title");
         let heading = closing
             .paragraph
             .outline
@@ -610,8 +591,7 @@ impl<'a> Parser<'a> {
         self.styles.insert(
             closing.paragraph.style,
             Style {
-                heading,
-                title: aliases().any(|alias| alias == "title"),
+                heading: if title { Some(0) } else { heading },
                 list: closing.paragraph.list,
                 level: closing.paragraph.level,
             },
@@ -626,7 +606,7 @@ impl<'a> Parser<'a> {
         if starred && self.stack.len() > 1 {
             return self.skip();
         }
-        if self.format(name, parameter) || self.table_word(name, parameter)? {
+        if self.format(name, parameter) {
             return Ok(());
         }
         self.special(name, parameter)
@@ -702,13 +682,19 @@ impl<'a> Parser<'a> {
             b"sn" => Destination::PropertyName,
             b"sv" => Destination::PropertyValue,
             b"shptxt" if self.media.last().is_some_and(|media| media.visible) => {
-                self.nested.push(Context::new(Kind::TextBox));
+                self.nested.push(Context {
+                    kind: Kind::TextBox,
+                    ..Context::default()
+                });
                 self.state.end = End::TextBox;
                 self.state.paragraph = ParagraphFormat::default();
                 Destination::Text
             }
             b"footnote" if current == Destination::Text && !root => {
-                self.nested.push(Context::new(Kind::Footnote));
+                self.nested.push(Context {
+                    kind: Kind::Footnote,
+                    ..Context::default()
+                });
                 self.state.end = End::Note;
                 self.state.paragraph = ParagraphFormat::default();
                 Destination::Text
@@ -731,12 +717,7 @@ impl<'a> Parser<'a> {
                 None => return Ok(true),
             },
             b"shppict" | b"object" | b"result" => return Ok(true),
-            _ if is_skipped(name)
-                || matches!(
-                    name,
-                    b"fldinst" | b"listtext" | b"pntext" | b"footnote" | b"shptxt"
-                ) =>
-            {
+            b"fldinst" | b"listtext" | b"pntext" | b"footnote" | b"shptxt" => {
                 if !root {
                     self.skip()?;
                 }
@@ -787,12 +768,8 @@ impl<'a> Parser<'a> {
             }
             b"plain" => {
                 *character = Character {
-                    emphasis: Emphasis::default(),
-                    hidden: false,
-                    caps: false,
-                    underline: false,
-                    size: DEFAULT_SIZE,
                     font: self.default_font,
+                    ..Character::default()
                 };
             }
             b"uc" => self.state.unicode_skip = small(16),
@@ -810,9 +787,19 @@ impl<'a> Parser<'a> {
         true
     }
 
-    fn table_word(&mut self, name: &[u8], parameter: Option<i32>) -> Result<bool, ExtractError> {
+    fn row_definition(&mut self) -> &mut RowDefinition {
+        if self.rows.len() <= self.defining {
+            self.rows
+                .resize_with(self.defining + 1, RowDefinition::default);
+        }
+        &mut self.rows[self.defining]
+    }
+
+    /// Handles text, structure and table words.
+    fn special(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ExtractError> {
         let number = parameter.unwrap_or(0);
-        let text = self.state.destination == Destination::Text;
+        let destination = self.state.destination;
+        let body = destination == Destination::Text;
         let depth = usize::from(self.state.paragraph.depth);
         match name {
             b"trowd" => {
@@ -827,32 +814,13 @@ impl<'a> Parser<'a> {
                 }
                 self.rows[self.defining] = RowDefinition::default();
             }
-            b"trleft" => self.row_definition().left(number),
-            b"clmrg" | b"clvmrg" => self.row_definition().merge(),
+            b"trleft" => self.row_definition().left = number,
+            b"clmrg" | b"clvmrg" => self.row_definition().next = Merge::Continue,
             b"cellx" => self.row_definition().cell(number),
-            b"cell" if text => self.end_cell(1)?,
-            b"nestcell" if text => self.end_cell(depth.max(2))?,
-            b"row" if text => self.end_row(1)?,
-            b"nestrow" if text => self.end_row(depth.max(2))?,
-            _ => return Ok(false),
-        }
-        Ok(true)
-    }
-
-    fn row_definition(&mut self) -> &mut RowDefinition {
-        if self.rows.len() <= self.defining {
-            self.rows
-                .resize_with(self.defining + 1, RowDefinition::default);
-        }
-        &mut self.rows[self.defining]
-    }
-
-    /// Handles text, structure and table-definition words.
-    fn special(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ExtractError> {
-        let number = parameter.unwrap_or(0);
-        let destination = self.state.destination;
-        let body = destination == Destination::Text;
-        match name {
+            b"cell" if body => self.end_cell(1)?,
+            b"nestcell" if body => self.end_cell(depth.max(2))?,
+            b"row" if body => self.end_row(1)?,
+            b"nestrow" if body => self.end_row(depth.max(2))?,
             b"par" if body => self.end_paragraph(self.state.paragraph)?,
             b"sect" if body && self.nested.is_empty() => {
                 self.end_paragraph(self.state.paragraph)?;
@@ -886,9 +854,9 @@ impl<'a> Parser<'a> {
             b"rdblquote" => self.put("”")?,
             b"emspace" | b"enspace" | b"qmspace" | b"column" => self.put(" ")?,
             b"ansicpg" => {
-                self.default_page = encoding(number).unwrap_or(encoding_rs::WINDOWS_1252);
+                self.code_page = number;
             }
-            b"mac" => self.default_page = encoding_rs::MACINTOSH,
+            b"mac" => self.code_page = 10000,
             b"deff" => {
                 self.default_font = number;
                 self.state.character.font = number;
@@ -927,6 +895,9 @@ impl<'a> Parser<'a> {
                     field.instruction.form(name, number);
                 }
             }
+            _ if self.stack.len() > 1 && self.skipped.contains(name) => {
+                self.skip()?;
+            }
             _ => {}
         }
         Ok(())
@@ -934,70 +905,12 @@ impl<'a> Parser<'a> {
 }
 
 /// Destinations whose content is never document text.
-fn is_skipped(name: &[u8]) -> bool {
-    matches!(
-        name,
-        b"colortbl"
-            | b"info"
-            | b"header"
-            | b"headerl"
-            | b"headerr"
-            | b"headerf"
-            | b"footer"
-            | b"footerl"
-            | b"footerr"
-            | b"footerf"
-            | b"xe"
-            | b"tc"
-            | b"tcn"
-            | b"rxe"
-            | b"txe"
-            | b"pntxta"
-            | b"pntxtb"
-            | b"nonesttables"
-            | b"nonshppict"
-            | b"shprslt"
-            | b"leveltext"
-            | b"levelnumbers"
-            | b"listname"
-            | b"objdata"
-            | b"objclass"
-            | b"annotation"
-            | b"atnid"
-            | b"atnauthor"
-            | b"bkmkstart"
-            | b"bkmkend"
-            | b"ftnsep"
-            | b"ftnsepc"
-            | b"ftncn"
-            | b"aftnsep"
-            | b"aftnsepc"
-            | b"aftncn"
-            | b"do"
-            | b"template"
-            | b"revtbl"
-            | b"rsidtbl"
-            | b"generator"
-            | b"themedata"
-            | b"colorschememapping"
-            | b"datastore"
-            | b"latentstyles"
-            | b"xmlnstbl"
-            | b"mmathPr"
-            | b"fchars"
-            | b"lchars"
-            | b"userprops"
-            | b"docvar"
-            | b"private"
-            | b"falt"
-            | b"panose"
-            | b"listpicture"
-            | b"pgdsctbl"
-            | b"background"
-            | b"datafield"
-            | b"fldtype"
-    )
-}
+const SKIPPED: &str = "colortbl info header headerl headerr headerf footer footerl footerr footerf xe tc tcn \
+    rxe txe pntxta pntxtb nonesttables nonshppict shprslt leveltext levelnumbers listname \
+    objdata objclass annotation atnid atnauthor bkmkstart bkmkend ftnsep ftnsepc ftncn \
+    aftnsep aftnsepc aftncn do template revtbl rsidtbl generator themedata \
+    colorschememapping datastore latentstyles xmlnstbl mmathPr fchars lchars userprops \
+    docvar private falt panose listpicture pgdsctbl background datafield fldtype";
 
 fn push_limited(target: &mut String, text: &str, limit: usize) {
     if target.len() < limit {
