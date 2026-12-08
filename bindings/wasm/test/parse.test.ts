@@ -69,29 +69,31 @@ test("a web page resolves its links and images against baseUrl", async () => {
   const outline: Heading[] = document.outline;
   assert.deepEqual(outline, [{ level: 2, text: "What comes next", page: 1 }]);
   assert.equal(document.pages[0]?.html, undefined);
+  assert.equal(document.pages[0]?.rawHtml, undefined);
   assert.equal(document.chunks, undefined);
 });
 
-test("wholePage, include and exclude choose what of a web page converts", async () => {
-  const whole = await parse(article, { baseUrl: "https://news.example/", wholePage: true });
+test("onlyMainContent, includeTags and excludeTags choose what of a web page converts", async () => {
+  const whole = await parse(article, { baseUrl: "https://news.example/", onlyMainContent: false });
   assert.match(whole.pages[0]?.markdown ?? "", /Most read/);
   assert.ok(whole.links.some((link) => link.url === "https://news.example/weather"));
 
-  const chosen = await parse(article, { include: ["article"], exclude: [".newsletter", "h2"] });
+  const chosen = await parse(article, { includeTags: ["article"], excludeTags: [".newsletter", "h2"] });
   const markdown = chosen.pages[0]?.markdown ?? "";
   assert.match(markdown, /^# Rain in March/);
   assert.doesNotMatch(markdown, /Subscribe|What comes next|Most read|Home/);
 });
 
-test("cleanedHtml and chunkChars add the page's HTML and cited chunks", async () => {
+test("html, rawHtml and chunkChars add the page's HTML, its HTML as sent, and cited chunks", async () => {
   const document = await parse(article, {
     baseUrl: "https://news.example/2024/03/rain",
-    cleanedHtml: true,
+    formats: ["markdown", "html", "rawHtml"],
     chunkChars: 200,
   });
   const html = document.pages[0]?.html ?? "";
   assert.match(html, /<h2>What comes next<\/h2>/);
   assert.match(html, /<a href="https:\/\/news.example\/2024\/forecast">forecast<\/a>/);
+  assert.equal(document.pages[0]?.rawHtml, new TextDecoder().decode(article));
   const chunks: Chunk[] = document.chunks ?? [];
   assert.ok(chunks.length > 1);
   for (const chunk of chunks) {
@@ -106,9 +108,9 @@ test("cleanedHtml and chunkChars add the page's HTML and cited chunks", async ()
   });
 });
 
-test("format reads bytes as a named format, such as CSV", async () => {
-  const format: Format = "csv";
-  const document = await parse(encode("city,rain\nLeeds,31\nYork,27\n"), { format });
+test("inputFormat reads bytes as a named format, such as CSV", async () => {
+  const inputFormat: Format = "csv";
+  const document = await parse(encode("city,rain\nLeeds,31\nYork,27\n"), { inputFormat });
   assert.equal(document.pages[0]?.markdown, "| city | rain |\n| --- | --- |\n| Leeds | 31 |\n| York | 27 |");
 });
 
@@ -138,9 +140,11 @@ test("bad options and unreadable documents reject with the reason", async () => 
     /page 201 is outside a document with 101 pages/,
   );
   // @ts-expect-error
-  await assert.rejects(parse(pdf, { format: "doc" }), /unknown variant `doc`/);
+  await assert.rejects(parse(pdf, { inputFormat: "doc" }), /unknown variant `doc`/);
   // @ts-expect-error
   await assert.rejects(parse(pdf, { page: 1 }), /unknown field `page`/);
-  await assert.rejects(parse(article, { include: ["a:hover"] }), /selector `a:hover` is not supported/);
+  await assert.rejects(parse(article, { includeTags: ["a:hover"] }), /selector `a:hover` is not supported/);
+  // @ts-expect-error
+  await assert.rejects(parse(article, { formats: ["screenshot"] }), /unknown variant `screenshot`/);
   await assert.rejects(parse(encode("%PDF-1.7\nnot a pdf")), /PDF is unreadable/);
 });

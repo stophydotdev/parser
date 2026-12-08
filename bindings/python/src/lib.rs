@@ -2,7 +2,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
-use stophy_parser::{Format, ParseError, ParseOptions};
+use stophy_parser::{ParseError, ParseOptions};
 
 mod python {
     pyo3::import_exception!(stophy_parser, ParseError);
@@ -18,41 +18,51 @@ mod _native {
 /// Converts a document and returns it as the JSON the library serializes. The
 /// `stophy_parser` package wraps it with typed arguments and results.
 #[pyfunction]
-#[pyo3(signature = (data, *, pages, format, base_url, whole_page, include, exclude, cleaned_html, chunk_chars))]
+#[pyo3(signature = (data, *, pages, input_format, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars))]
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per keyword of the Python `parse`"
+)]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "pyo3 extracts a Python list as an owned `Vec`, never a slice"
 )]
 fn parse(
     py: Python<'_>,
     data: &[u8],
     pages: Option<(i64, i64)>,
-    format: Option<&str>,
+    input_format: Option<&str>,
     base_url: Option<String>,
-    whole_page: bool,
-    include: Vec<String>,
-    exclude: Vec<String>,
-    cleaned_html: bool,
+    formats: Vec<String>,
+    only_main_content: bool,
+    include_tags: Vec<String>,
+    exclude_tags: Vec<String>,
     chunk_chars: Option<usize>,
 ) -> PyResult<String> {
-    let format = format
-        .map(|name| Format::deserialize(name.into_deserializer()))
-        .transpose()
-        .map_err(|error: serde::de::value::Error| PyValueError::new_err(error.to_string()))?;
     let options = ParseOptions {
         pages: pages.map(|(start, end)| page_number(start)..=page_number(end)),
-        format,
+        input_format: input_format.map(named).transpose()?,
         base_url,
-        whole_page,
-        include,
-        exclude,
-        cleaned_html,
+        formats: formats
+            .iter()
+            .map(|name| named(name))
+            .collect::<PyResult<_>>()?,
+        only_main_content,
+        include_tags,
+        exclude_tags,
         chunk_chars,
     };
     py.detach(|| {
         let document = stophy_parser::parse(data, options).map_err(|error| parse_error(&error))?;
         serde_json::to_string(&document).map_err(|error| PyValueError::new_err(error.to_string()))
     })
+}
+
+/// The library value with this name, such as the `Format` `"csv"` or the `OutputFormat`
+/// `"rawHtml"`.
+fn named<'de, T: Deserialize<'de>>(name: &'de str) -> PyResult<T> {
+    T::deserialize(name.into_deserializer())
+        .map_err(|error: serde::de::value::Error| PyValueError::new_err(error.to_string()))
 }
 
 /// A page number as the library reads it. A negative number becomes 0, which the library

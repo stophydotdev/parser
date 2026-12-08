@@ -56,15 +56,18 @@ parse("slides.pptx", pages=(2, 4))
 parse("slides.pptx", pages=3)
 
 # A format the bytes cannot show. CSV and TSV have no magic bytes.
-parse("export.txt", format=Format.CSV)   # or format="csv"
+parse("export.txt", input_format=Format.CSV)   # or input_format="csv"
 
 # HTML: pass it as bytes, since a str is read as a path.
 article = parse(
     html_bytes,
     base_url="https://news.example/a",   # resolves relative links and images
-    exclude=[".newsletter", "aside"],    # leaves these out
+    exclude_tags=[".newsletter", "aside"],  # leaves these out
+    formats=["html", "rawHtml"],         # also returns cleaned HTML and the HTML as sent
     chunk_chars=1500,                    # also returns cited chunks
 )
+article.pages[0].html                    # the converted content as cleaned, semantic HTML
+article.pages[0].raw_html                # the page exactly as it came in
 article.metadata.author                  # "Ana Diaz"
 article.links[0]                         # Link(url='https://news.example/rules', text='watering limits')
 article.chunks[0].headings               # ('Rain returns to the valley',)
@@ -81,17 +84,17 @@ except ParseError as error:
 
 | Function | Description |
 |---|---|
-| `parse(data, *, pages=None, format=None, base_url=None, whole_page=False, include=(), exclude=(), cleaned_html=False, chunk_chars=None) -> Document` | Converts a document to Markdown, one page at a time. `data` is a path (`str` or `os.PathLike`) or the document's bytes. |
+| `parse(data, *, pages=None, input_format=None, base_url=None, formats=(), only_main_content=True, include_tags=(), exclude_tags=(), chunk_chars=None) -> Document` | Converts a document to Markdown, one page at a time. `data` is a path (`str` or `os.PathLike`) or the document's bytes. |
 
 | Keyword | Type | What it does |
 |---|---|---|
 | `pages` | `tuple[int, int] \| int \| None` | Converts only this one-based, inclusive range, or one page. `total_pages` still counts every page. |
-| `format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. |
+| `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. |
 | `base_url` | `str \| None` | The web page's address, used to resolve relative links and images. |
-| `whole_page` | `bool` | Converts the whole HTML page instead of only its main content. |
-| `include` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
-| `exclude` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
-| `cleaned_html` | `bool` | Also fills each HTML page's `Page.html` with semantic HTML. |
+| `formats` | `Sequence[OutputFormat]` | What to return, by the names the Stophy API uses: `"html"` fills each HTML page's `Page.html` with cleaned, semantic HTML, and `"rawHtml"` fills `Page.raw_html` with its HTML as sent. Markdown, links and images always come back, so `"markdown"`, `"links"` and `"images"` change nothing. |
+| `only_main_content` | `bool` | `True` by default: converts only an HTML page's main content. `False` converts the whole page. |
+| `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
+| `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunk_chars` | `int \| None` | Also splits the Markdown into `Document.chunks` of at most about this many characters. |
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`.
@@ -107,7 +110,7 @@ Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`.
 | `page_failed` | one PDF page could not be read |
 | `protected` | the PDF needs a password or forbids text extraction |
 | `too_large` | the document exceeds the size, nesting or decompression limits |
-| `invalid_selector` | a selector in `include` or `exclude` is not supported |
+| `invalid_selector` | a selector in `include_tags` or `exclude_tags` is not supported |
 | `unreadable` | the bytes are not a readable document of their format |
 
 An unknown `format` name raises a plain `ValueError`.
@@ -129,7 +132,8 @@ class Document:
 class Page:
     number: int                     # the number a reader sees: PDF page, page break, slide, sheet
     markdown: str
-    html: str | None                # when `cleaned_html` asks for it
+    html: str | None                # when `formats` has "html"
+    raw_html: str | None            # when `formats` has "rawHtml"
     ocr: Ocr                        # Ocr.NEEDED for a scanned page, else Ocr.NOT_NEEDED
 
 class Metadata:

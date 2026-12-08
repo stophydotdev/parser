@@ -24,21 +24,28 @@ export type Format =
   | "mhtml"
   | "tar";
 
+/**
+ * A result to return, by the name the Stophy API gives it. Markdown, links and
+ * images always come back; `html` and `rawHtml` add to each web page.
+ */
+export type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
+
+/** How to parse a document. The names follow the Stophy API's `parse`. */
 export type ParseOptions = {
   /** A one-based, inclusive page range. */
   pages?: { start: number; end: number };
   /** Reads the bytes as this format instead of detecting it. */
-  format?: Format;
+  inputFormat?: Format;
   /** The web page's address, used to resolve relative links and images. */
   baseUrl?: string;
-  /** Converts the whole web page instead of only its main content. */
-  wholePage?: boolean;
+  /** What to return: `html` fills `page.html` with cleaned HTML, `rawHtml` fills `page.rawHtml`. */
+  formats?: OutputFormat[];
+  /** Converts only a web page's main content. `true` by default. */
+  onlyMainContent?: boolean;
   /** CSS selectors for the parts of a web page to convert. They replace main-content detection. */
-  include?: string[];
+  includeTags?: string[];
   /** CSS selectors for parts of a web page to leave out. */
-  exclude?: string[];
-  /** Also writes each web page as cleaned HTML in `page.html`. */
-  cleanedHtml?: boolean;
+  excludeTags?: string[];
   /** Also splits the Markdown into `chunks` of at most about this many characters. */
   chunkChars?: number;
 };
@@ -46,8 +53,10 @@ export type ParseOptions = {
 export type Page = {
   number: number;
   markdown: string;
-  /** The page as cleaned HTML, when `cleanedHtml` asks for it. */
+  /** The web page as cleaned HTML, when `formats` has `html`. */
   html?: string;
+  /** The web page's HTML as it was sent, when `formats` has `rawHtml`. */
+  rawHtml?: string;
   /** Present when the page needs OCR to be read. */
   ocr?: "needed";
 };

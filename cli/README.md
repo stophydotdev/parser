@@ -33,7 +33,7 @@ cargo install --path cli
 parser report.pdf > report.md         # Markdown on stdout, pages separated by a blank line
 parser --pages 3 slides.pptx          # one page
 parser --pages 2-4 slides.pptx        # pages 2 to 4
-parser --format csv export.txt        # read as CSV instead of detecting the format
+parser --input-format csv export.txt  # read as CSV instead of detecting the format
 cat report.pdf | parser -             # read stdin
 ```
 
@@ -41,8 +41,8 @@ HTML:
 
 ```sh
 parser --base-url https://news.example/a page.html                  # resolve relative links and images
-parser --include article --exclude ".newsletter, aside" page.html   # choose what converts
-parser --whole-page page.html                                       # the whole page, not only the article
+parser --include-tags article --exclude-tags ".newsletter, aside" page.html   # choose what converts
+parser --only-main-content false page.html                                    # the whole page, not only the article
 curl -s https://news.example/a | parser --base-url https://news.example/a -
 ```
 
@@ -51,7 +51,7 @@ The whole result as JSON, for scripts and AI tools:
 ```sh
 parser --json report.pdf                # pages, metadata, links, images, outline
 parser --json --chunks 1500 book.epub   # adds cited chunks
-parser --json --html page.html          # adds each page's cleaned HTML
+parser --json --formats html,rawHtml page.html   # adds each page's cleaned HTML and its HTML as sent
 parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'   # scanned pages to OCR
 ```
 
@@ -60,12 +60,12 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 | Option | What it does |
 |---|---|
 | `--pages <a-b>` | Converts pages a through b, or one page: `--pages 3`. |
-| `--format <name>` | Reads the input as `pdf`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `rtf`, `csv`, `tsv`, `feed`, `html`, `epub`, `txt`, `md`, `json`, `xml`, `srt`, `vtt`, `ipynb`, `zip`, `tar`, `warc` or `mhtml` instead of detecting it. |
+| `--input-format <name>` | Reads the input as `pdf`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `rtf`, `csv`, `tsv`, `feed`, `html`, `epub`, `txt`, `md`, `json`, `xml`, `srt`, `vtt`, `ipynb`, `zip`, `tar`, `warc` or `mhtml` instead of detecting it. |
 | `--base-url <url>` | The web page's address, for resolving relative links and images. |
-| `--whole-page` | Converts the whole HTML page, not just its main content. |
-| `--include <css>` | Converts only HTML page parts matching the selector. Repeatable. |
-| `--exclude <css>` | Leaves out HTML page parts matching the selector. Repeatable. |
-| `--html` | Also produces cleaned HTML, shown with `--json`. |
+| `--formats <list>` | What to return, comma-separated, by the names the Stophy API uses: `html` adds each HTML page's cleaned HTML and `rawHtml` its HTML as sent, both shown with `--json`. `markdown`, `links` and `images` always come back. |
+| `--only-main-content <bool>` | `true` by default. `false` converts the whole HTML page, not just its main content. |
+| `--include-tags <css>` | Converts only HTML page parts matching the selector. Repeatable. |
+| `--exclude-tags <css>` | Leaves out HTML page parts matching the selector. Repeatable. |
 | `--chunks <chars>` | Also splits the Markdown into cited chunks of about that many characters, shown with `--json`. |
 | `--json` | Prints the whole result as JSON. |
 | `-h`, `--help` | Shows the options. |
@@ -89,7 +89,7 @@ Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`.
 }
 ```
 
-`html` appears on pages with `--html`, `chunks` with `--chunks`, and metadata fields only when the document has them.
+`html` and `rawHtml` appear on pages with `--formats html,rawHtml`, `chunks` with `--chunks`, and metadata fields only when the document has them.
 
 ## Exit status
 

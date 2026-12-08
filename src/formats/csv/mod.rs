@@ -378,7 +378,7 @@ mod tests {
             crate::parse(
                 csv.as_bytes(),
                 ParseOptions {
-                    format: Some(Format::Csv),
+                    input_format: Some(Format::Csv),
                     ..options(0..=1)
                 }
             ),

@@ -83,7 +83,7 @@ impl Gathered {
             Some(format) => format,
         };
         let options = ParseOptions {
-            format: Some(format),
+            input_format: Some(format),
             ..options
         };
         let document = match super::read(&body.bytes, body.content_type, options) {

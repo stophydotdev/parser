@@ -13,7 +13,7 @@ pub(super) use references::is_followable;
 use selector::Selectors;
 
 use crate::model::Block;
-use crate::{Document, Page, ParseError, ParseOptions, decode, render};
+use crate::{Document, OutputFormat, Page, ParseError, ParseOptions, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -55,23 +55,24 @@ pub(super) fn extract(
     let ParseOptions {
         pages,
         base_url,
-        whole_page,
-        include,
-        exclude,
-        cleaned_html,
+        formats,
+        only_main_content,
+        include_tags,
+        exclude_tags,
         ..
     } = options;
     super::wanted(pages, 1)?;
-    let include = Selectors::parse(&include)?;
-    let exclude = Selectors::parse(&exclude)?;
+    let include = Selectors::parse(&include_tags)?;
+    let exclude = Selectors::parse(&exclude_tags)?;
+    let base_url = base_url.as_deref();
     let html = decode::html_text(bytes, content_type);
     let document = parse::parse(&html, !include.is_empty() || !exclude.is_empty());
     let declared = document.str(document.base).trim();
-    let base = (!declared.is_empty()).then(|| url::resolve(base_url.as_deref(), declared));
-    let base = base.as_deref().or(base_url.as_deref());
+    let base = (!declared.is_empty()).then(|| url::resolve(base_url, declared));
+    let base = base.as_deref().or(base_url);
     let mut selection = if !include.is_empty() {
         selector::selection(&document, &include.matches(&document))
-    } else if whole_page {
+    } else if !only_main_content {
         content::Selection::whole(&document)
     } else {
         content::select(&document, &content::stats(&document))
@@ -89,8 +90,11 @@ pub(super) fn extract(
         markdown::Headings::DropEmpty,
     ));
     let mut page = Page::new(1, markdown);
-    if cleaned_html {
+    if formats.contains(&OutputFormat::Html) {
         page.html = Some(clean::html(&document, &selection, base));
+    }
+    if formats.contains(&OutputFormat::RawHtml) {
+        page.raw_html = Some(html.into_owned());
     }
     let mut extracted = Document::new(1, vec![page]);
     extracted.metadata = metadata::metadata(&document, base);

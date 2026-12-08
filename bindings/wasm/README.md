@@ -55,8 +55,9 @@ An HTML page, with its address and retrieval chunks:
 const html = await (await fetch("https://news.example/a")).arrayBuffer();
 const article = await parse(html, {
   baseUrl: "https://news.example/a", // resolves relative links and images
-  exclude: [".newsletter", "aside"], // leaves these out
-  chunkChars: 1500,                  // also returns cited chunks
+  excludeTags: [".newsletter", "aside"], // leaves these out
+  formats: ["html", "rawHtml"],          // also returns cleaned HTML and the HTML as sent
+  chunkChars: 1500,                      // also returns cited chunks
 });
 console.log(article.metadata.author);      // "Ana Diaz"
 console.log(article.links[0]);             // { url: "https://news.example/rules", text: "watering limits" }
@@ -67,7 +68,7 @@ A page range, or a format the bytes cannot show:
 
 ```ts
 const slides = await parse(deck, { pages: { start: 2, end: 4 } });
-const table = await parse(bytes, { format: "csv" });
+const table = await parse(bytes, { inputFormat: "csv" });
 ```
 
 ### Options
@@ -75,12 +76,12 @@ const table = await parse(bytes, { format: "csv" });
 | Option | Type | What it does |
 |---|---|---|
 | `pages` | `{ start: number; end: number }` | Converts only this one-based, inclusive page range. `totalPages` still counts every page. |
-| `format` | `Format` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
+| `inputFormat` | `Format` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
 | `baseUrl` | `string` | The web page's address, used to resolve relative links and images. |
-| `wholePage` | `boolean` | Converts the whole HTML page instead of only its main content. |
-| `include` | `string[]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
-| `exclude` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
-| `cleanedHtml` | `boolean` | Also writes each HTML page as semantic HTML in `page.html`. |
+| `formats` | `OutputFormat[]` | What to return, by the names the Stophy API uses: `"html"` writes each HTML page as cleaned, semantic HTML in `page.html`, and `"rawHtml"` writes its HTML as sent in `page.rawHtml`. Markdown, links and images always come back, so `"markdown"`, `"links"` and `"images"` change nothing. |
+| `onlyMainContent` | `boolean` | `true` by default: converts only an HTML page's main content. `false` converts the whole page. |
+| `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
+| `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunkChars` | `number` | Also splits the Markdown into `chunks` of at most about this many characters. |
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else rejects.
@@ -119,7 +120,8 @@ interface Document {
 interface Page {
   number: number;       // the number a reader sees: PDF page, page break, slide, sheet
   markdown: string;
-  html?: string;        // when `cleanedHtml` asks for it
+  html?: string;        // when `formats` has "html"
+  rawHtml?: string;     // when `formats` has "rawHtml"
   ocr?: "needed";       // a scanned page: images but no text
 }
 

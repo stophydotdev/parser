@@ -183,7 +183,7 @@ fn read(
     options: ParseOptions,
 ) -> Result<Document, ParseError> {
     let format = options
-        .format
+        .input_format
         .or_else(|| Format::sniff(bytes, content_type));
     let mut document = match format {
         Some(Format::Html) => html::extract(bytes, content_type, options),

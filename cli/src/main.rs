@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
@@ -13,17 +13,19 @@ text, Markdown, JSON, XML, subtitles, notebooks, web archives (WARC, MHTML), ZIP
 gzip files to Markdown on stdout. `-` reads stdin.
 
 options:
-  --pages <a-b>       convert pages a through b (or one page: --pages 3)
-  --format <name>     read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed, html, epub,
-                      txt, md, json, xml, srt, vtt, ipynb, zip, tar, warc or mhtml
-  --base-url <url>    web page address, for resolving relative links and images
-  --whole-page        convert the whole web page, not just its main content
-  --include <css>     convert only web page parts matching the selector (repeatable)
-  --exclude <css>     leave out web page parts matching the selector (repeatable)
-  --html              also produce cleaned HTML (shown with --json)
-  --chunks <chars>    also split into cited chunks of about that many characters (shown with --json)
-  --json              print the whole result as JSON: pages, metadata, links, images, outline
-  -h, --help          show this help";
+  --pages <a-b>                 convert pages a through b (or one page: --pages 3)
+  --input-format <name>         read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed,
+                                html, epub, txt, md, json, xml, srt, vtt, ipynb, zip, tar, warc or mhtml
+  --formats <list>              what to return, comma-separated: markdown, html (cleaned), rawHtml
+                                (as sent), links, images; html and rawHtml show with --json
+  --only-main-content <bool>    false converts the whole web page, not just its main content
+  --include-tags <css>          convert only web page parts matching the selector (repeatable)
+  --exclude-tags <css>          leave out web page parts matching the selector (repeatable)
+  --base-url <url>              web page address, for resolving relative links and images
+  --chunks <chars>              also split into cited chunks of about that many characters (shown
+                                with --json)
+  --json                        print the whole result as JSON: pages, metadata, links, images, outline
+  -h, --help                    show this help";
 
 enum Output {
     Markdown,
@@ -53,12 +55,22 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
                 return Ok(());
             }
             "--pages" => options.pages = Some(pages(&value()?)?),
-            "--format" => options.format = Some(format(&value()?)?),
+            "--input-format" => options.input_format = Some(format(&value()?)?),
+            "--formats" => options.formats = formats(&value()?)?,
+            "--only-main-content" => {
+                options.only_main_content = match value()?.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    other => {
+                        return Err(format!(
+                            "--only-main-content takes true or false, not `{other}`"
+                        ));
+                    }
+                };
+            }
+            "--include-tags" => options.include_tags.push(value()?),
+            "--exclude-tags" => options.exclude_tags.push(value()?),
             "--base-url" => options.base_url = Some(value()?),
-            "--include" => options.include.push(value()?),
-            "--exclude" => options.exclude.push(value()?),
-            "--whole-page" => options.whole_page = true,
-            "--html" => options.cleaned_html = true,
             "--chunks" => {
                 let size = value()?;
                 let size = size
@@ -109,6 +121,21 @@ fn pages(range: &str) -> Result<std::ops::RangeInclusive<usize>, String> {
         Some((start, end)) => Ok(number(start)?..=number(end)?),
         None => number(range).map(|page| page..=page),
     }
+}
+
+fn formats(list: &str) -> Result<Vec<OutputFormat>, String> {
+    list.split(',')
+        .map(|name| match name.trim() {
+            "markdown" => Ok(OutputFormat::Markdown),
+            "html" => Ok(OutputFormat::Html),
+            "rawHtml" => Ok(OutputFormat::RawHtml),
+            "links" => Ok(OutputFormat::Links),
+            "images" => Ok(OutputFormat::Images),
+            other => Err(format!(
+                "--formats takes markdown, html, rawHtml, links or images, not `{other}`"
+            )),
+        })
+        .collect()
 }
 
 fn format(name: &str) -> Result<Format, String> {
