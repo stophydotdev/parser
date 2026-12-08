@@ -1,5 +1,6 @@
 mod blocks;
 mod headings;
+mod info;
 mod lines;
 mod page;
 mod tables;
@@ -54,7 +55,9 @@ pub(super) fn extract(
             )
         })
         .collect();
-    Ok(ExtractedDocument::new(total_pages, pages))
+    let mut extracted = ExtractedDocument::new(total_pages, pages);
+    extracted.metadata = info::metadata(&document);
+    Ok(extracted)
 }
 
 fn open_error(error: &Error) -> ExtractError {

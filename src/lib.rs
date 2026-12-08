@@ -2,6 +2,7 @@ mod decode;
 mod formats;
 mod model;
 mod output;
+mod references;
 mod render;
 
 pub use formats::{Format, extract};
@@ -61,9 +62,9 @@ pub struct ExtractedDocument {
     pub total_pages: usize,
     pub pages: Vec<ExtractedPage>,
     pub metadata: Metadata,
-    /// Links in the converted content. Web pages only for now.
+    /// Links in the converted content, each address once.
     pub links: Vec<Link>,
-    /// Images in the converted content. Web pages only for now.
+    /// Images with an address in the converted content, each address once.
     pub images: Vec<Image>,
 }
 
