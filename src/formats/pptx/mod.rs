@@ -64,6 +64,8 @@ pub(super) fn extract(
                         load(package, name, number)
                     },
                 )
+                .collect::<Vec<_>>()
+                .into_iter()
                 .collect::<Result<Vec<_>, _>>()
         },
         || load_templates(&package, sole_master, false),
