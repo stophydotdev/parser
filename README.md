@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Documents into page-cited Markdown for AI tools.</strong><br>
-  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks and ZIP archives. Rust, no models, no network.
+  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, web archives and ZIP archives. Rust, no models, no network.
 </p>
 
 <p align="center">
@@ -40,6 +40,8 @@
 | Subtitles | `.srt`, `.vtt` | document | one paragraph per cue, opening with its start time |
 | Notebooks | `.ipynb` | document | Markdown cells as written, code cells and their text output as code |
 | ZIP | `.zip` | each file's pages | every document inside, converted in order under its path |
+| Web archives | `.warc`, `.warc.gz` | each response's pages | every successful response, in order under its address, with links resolved against it; requests, redirects, errors, stylesheets, scripts and images left out |
+| Saved web pages | `.mht`, `.mhtml` | document | the saved page as web pages convert, with links resolved against the address it was saved from |
 
 The format comes from the bytes, not the file name.
 
