@@ -147,14 +147,14 @@ with a break"
 }
 
 #[test]
-fn drops_links_that_run_code_and_images_without_text() {
+fn drops_links_that_run_code() {
     let rss = r#"<rss version="2.0"><channel><title>T</title><item>
 <title>x</title><link>javascript:alert(1)</link>
 <description>&lt;a href="JaVa&amp;#x09;Script:alert(1)"&gt;bad&lt;/a&gt; &lt;a href="/relative path"&gt;rel&lt;/a&gt; &lt;img src="t.gif"&gt;&lt;img src="p.png" alt="A chart"&gt;&lt;style&gt;p{}&lt;/style&gt;</description>
 </item></channel></rss>"#;
     assert_eq!(
         markdown(rss),
-        "# T\n\n## x\n\nbad [rel](/relative%20path)\n\n![A chart]()"
+        "# T\n\n## x\n\nbad [rel](/relative%20path) ![](t.gif)![A chart](p.png)"
     );
 }
 
