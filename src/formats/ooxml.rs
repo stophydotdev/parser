@@ -136,27 +136,50 @@ impl<'a> Package<'a> {
         })
     }
 
-    /// The part `[Content_Types].xml` declares as the package's main document.
+    /// The part `[Content_Types].xml` declares as the package's main document, by name or,
+    /// for the part the package relationships name, by extension.
     pub(super) fn main_part(&mut self) -> Result<Option<String>, ExtractError> {
         let Some(types) = self.text("[Content_Types].xml")? else {
             return Ok(None);
         };
         let kind = self.kind;
         let mut main = None;
+        let mut extensions = Vec::new();
         elements(&types, kind, |element| {
-            if element.local_name().as_ref() == "Override"
-                && attr(element, "ContentType").is_some_and(|declared| {
-                    kind.main_types()
-                        .iter()
-                        .any(|known| known.eq_ignore_ascii_case(declared.trim()))
-                })
-                && let Some(name) = attr(element, "PartName")
-            {
-                main = Some(name.trim_start_matches('/').to_owned());
+            if !attr(element, "ContentType").is_some_and(|declared| {
+                kind.main_types()
+                    .iter()
+                    .any(|known| known.eq_ignore_ascii_case(declared.trim()))
+            }) {
+                return false;
+            }
+            match element.local_name().as_ref() {
+                "Override" => {
+                    main = attr(element, "PartName")
+                        .map(|name| name.trim_start_matches('/').to_owned());
+                }
+                "Default" => extensions.extend(attr(element, "Extension").map(Cow::into_owned)),
+                _ => {}
             }
             main.is_some()
         })?;
-        Ok(main)
+        if main.is_some() || extensions.is_empty() {
+            return Ok(main);
+        }
+        Ok(self
+            .relationships("")?
+            .parts("officeDocument")
+            .find(|relationship| {
+                relationship
+                    .target
+                    .rsplit_once('.')
+                    .is_some_and(|(_, extension)| {
+                        extensions
+                            .iter()
+                            .any(|declared| declared.eq_ignore_ascii_case(extension))
+                    })
+            })
+            .map(|relationship| relationship.target.clone()))
     }
 
     /// Reads a part as text, or `None` when the package has no such part.
