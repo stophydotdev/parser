@@ -3,7 +3,7 @@ mod numfmt;
 mod sheet;
 mod strings;
 mod styles;
-mod table;
+pub(super) mod table;
 mod workbook;
 mod xml;
 
@@ -19,9 +19,9 @@ use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
-const MAX_CELLS: usize = 4_000_000;
+pub(super) const MAX_CELLS: usize = 4_000_000;
 /// Cell text a workbook may hold, across all sheets.
-const MAX_TEXT_BYTES: usize = 256 << 20;
+pub(super) const MAX_TEXT_BYTES: usize = 256 << 20;
 const MAX_URL: usize = 2048;
 
 /// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
@@ -177,8 +177,8 @@ fn is_safe_url(url: &str) -> bool {
 
 /// What remains of the workbook's cell and text allowance.
 pub(super) struct Budget {
-    cells: usize,
-    text: usize,
+    pub(in crate::formats) cells: usize,
+    pub(in crate::formats) text: usize,
 }
 
 impl Budget {

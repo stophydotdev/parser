@@ -3,11 +3,12 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
-use super::Budget;
 use super::package::Document;
 use super::styles::{LIST_LEVELS, ListStyle, Marker, NumberFormat, Styles};
 use super::xml::{Body, attribute, count};
+use super::{Budget, budget};
 use crate::ExtractError;
+use crate::formats::rtf::pages::is_heading_like;
 use crate::model::{Block, ListItem};
 use crate::render::{self, Emphasis, Inline};
 
@@ -44,7 +45,7 @@ pub(super) struct Flow {
     top: Size,
     /// Whether a paragraph has been written since the last take.
     led: bool,
-    pub budget: Budget,
+    budget: Budget,
 }
 
 enum Frame {
@@ -70,21 +71,26 @@ enum Frame {
 
 struct Paragraph {
     inline: Inline,
-    /// The text without formatting, for a page-level paragraph that may be a heading.
-    bare: Option<Inline>,
+    role: Role,
     emphasis: Emphasis,
     /// The emphasis of the last text with letters or digits, which punctuation keeps so that
     /// a bold colon adds no delimiters of its own.
     shown: Emphasis,
     size: Size,
     largest: Size,
-    plain: bool,
-    heading: Option<u8>,
-    label: Option<Label>,
-    /// The list depth and whether this paragraph continues an item it does not start.
-    item: Option<(u8, bool)>,
     floating: Vec<Block>,
     break_after: bool,
+}
+
+/// What a paragraph becomes.
+enum Role {
+    /// Body text, with its text without formatting when it is page-level and may be a heading.
+    Body(Option<Inline>),
+    Heading(u8, Option<Label>),
+    /// The paragraph that starts a list item at a depth, with the marker it shows, if any.
+    Item(u8, Option<Label>),
+    /// A later paragraph of the list item at a depth.
+    More(u8),
 }
 
 /// A font size in hundredths of a millimeter; zero when unknown.
@@ -159,17 +165,16 @@ struct Lists {
     outline: Counters,
 }
 
-#[derive(Clone, Debug)]
 enum Label {
     Bullet,
-    Number { text: String },
+    Number(String),
 }
 
 /// Blocks in order, with list items held back until a block of another kind ends the list.
 #[derive(Default)]
 struct Sink {
     blocks: Vec<Block>,
-    items: Vec<(u8, Label, String)>,
+    items: Vec<ListItem>,
 }
 
 impl Sink {
@@ -183,9 +188,9 @@ impl Sink {
     /// paragraph.
     fn continuation(&mut self, depth: u8, text: String, same_item: bool) {
         match self.items.last_mut() {
-            Some((last, _, item)) if *last < depth || (same_item && *last == depth) => {
-                item.push('\n');
-                item.push_str(&text);
+            Some(item) if item.depth < depth || (same_item && item.depth == depth) => {
+                item.text.push('\n');
+                item.text.push_str(&text);
             }
             _ => self.push(Block::Paragraph(text)),
         }
@@ -195,10 +200,15 @@ impl Sink {
         self.blocks.is_empty() && self.items.is_empty()
     }
 
+    /// Ends the list being gathered, with depths measured from its shallowest item.
     fn flush(&mut self) {
+        let shallowest = self.items.iter().map(|item| item.depth).min().unwrap_or(0);
+        for item in &mut self.items {
+            item.depth -= shallowest;
+        }
         if !self.items.is_empty() {
-            let items = std::mem::take(&mut self.items);
-            self.blocks.push(list(items));
+            self.blocks
+                .push(Block::List(std::mem::take(&mut self.items)));
         }
     }
 
@@ -208,32 +218,9 @@ impl Sink {
     }
 }
 
-/// List items with their depths measured from the shallowest item, and the number each
-/// numbered item shows in the source as its label.
-fn list(items: Vec<(u8, Label, String)>) -> Block {
-    let shallowest = items.iter().map(|(depth, ..)| *depth).min().unwrap_or(0);
-    Block::List(
-        items
-            .into_iter()
-            .map(|(depth, label, text)| {
-                let label = match label {
-                    Label::Number { text, .. } => Some(text),
-                    Label::Bullet => None,
-                };
-                ListItem {
-                    depth: depth - shallowest,
-                    ordered: label.is_some(),
-                    label,
-                    text,
-                }
-            })
-            .collect(),
-    )
-}
-
 impl Flow {
     /// A flow that splits into pages at explicit page breaks when `paged`.
-    pub(super) fn new(paged: bool, budget: Budget) -> Self {
+    pub(super) fn new(paged: bool) -> Self {
         Self {
             stack: Vec::new(),
             root: Sink::default(),
@@ -251,28 +238,18 @@ impl Flow {
             first: None,
             top: 0,
             led: false,
-            budget,
+            budget: budget(),
         }
     }
 
-    /// The blocks written so far, leaving the flow empty. List numbering restarts, as each
-    /// shape on a slide holds its own text.
-    pub(super) fn take(&mut self) -> Vec<Block> {
+    /// The blocks written so far, leaving the flow empty, with the font size and plain text of
+    /// their first paragraph when it stands alone at the top level, and the largest font size
+    /// of any text. List numbering restarts, as each shape on a slide holds its own text.
+    pub(super) fn take(&mut self) -> (Vec<Block>, Option<(Size, String)>, Size) {
         self.lists = Lists::default();
-        self.first = None;
-        self.top = 0;
         self.led = false;
-        std::mem::take(&mut self.root).finish()
-    }
-
-    /// The font size and plain text of the first paragraph since the last take, when it
-    /// stands alone at the top level, and the largest font size of any text.
-    pub(super) fn lead(&self) -> (Option<(Size, &str)>, Size) {
-        let first = self
-            .first
-            .as_ref()
-            .map(|(size, text)| (*size, text.as_str()));
-        (first, self.top)
+        let blocks = std::mem::take(&mut self.root).finish();
+        (blocks, self.first.take(), std::mem::take(&mut self.top))
     }
 
     /// The pages of a paged flow, with endnotes on the last page.
@@ -285,10 +262,9 @@ impl Flow {
             &self.sizes,
             &self.heading_sizes,
         );
-        let endnotes = std::mem::take(&mut self.endnotes);
         match pages.last_mut() {
-            Some(page) => page.extend(endnotes),
-            None if !endnotes.is_empty() => pages.push(endnotes),
+            Some(page) => page.extend(self.endnotes),
+            None if !self.endnotes.is_empty() => pages.push(self.endnotes),
             None => {}
         }
         pages
@@ -323,31 +299,18 @@ impl Flow {
     }
 
     fn sink(&mut self) -> &mut Sink {
-        for frame in self.stack.iter_mut().rev() {
-            match frame {
-                Frame::Note(note) => return &mut note.body,
-                Frame::Cell(cell) => return &mut cell.sink,
-                Frame::Shape(shape) => return &mut shape.sink,
-                _ => {}
-            }
-        }
-        &mut self.root
-    }
-
-    fn paragraph(&mut self) -> Option<&mut Paragraph> {
-        for frame in self.stack.iter_mut().rev() {
-            match frame {
-                Frame::Paragraph(paragraph) => return Some(paragraph),
-                Frame::Span(..) | Frame::Link | Frame::Transparent => {}
-                _ => return None,
-            }
-        }
-        None
+        let sink = self.stack.iter_mut().rev().find_map(|frame| match frame {
+            Frame::Note(note) => Some(&mut note.body),
+            Frame::Cell(cell) => Some(&mut cell.sink),
+            Frame::Shape(shape) => Some(&mut shape.sink),
+            _ => None,
+        });
+        sink.unwrap_or(&mut self.root)
     }
 
     /// Writes a block after the paragraph it is anchored in, or else into the current sink.
     fn place(&mut self, block: Block) {
-        match self.paragraph() {
+        match paragraph(&mut self.stack) {
             Some(paragraph) => paragraph.floating.push(block),
             None => self.sink().push(block),
         }
@@ -356,10 +319,7 @@ impl Flow {
     fn close_paragraph(&mut self, paragraph: Paragraph) -> Result<(), ExtractError> {
         let Paragraph {
             inline,
-            bare,
-            heading,
-            label,
-            item,
+            role,
             floating,
             break_after,
             largest,
@@ -367,7 +327,7 @@ impl Flow {
         } = paragraph;
         let text = inline.finish();
         self.budget.text(text.len())?;
-        if let Some(level) = heading
+        if let Role::Heading(level, _) = role
             && largest > 0
         {
             self.heading_sizes.entry(level).or_insert(largest);
@@ -380,10 +340,10 @@ impl Flow {
         let first = !self.led && !text.is_empty();
         self.led |= !text.is_empty();
         let sink = self.sink();
-        match (heading, item) {
+        match role {
             _ if text.is_empty() => {}
-            (None, None) if bare.is_some() => {
-                let heading = bare.map(Inline::finish).unwrap_or_default();
+            Role::Body(Some(bare)) => {
+                let heading = bare.finish();
                 sink.flush();
                 let index = sink.blocks.len();
                 sink.blocks.push(Block::Paragraph(text));
@@ -391,7 +351,7 @@ impl Flow {
                     if first {
                         self.first = Some((largest, heading));
                     }
-                } else if largest > 0 && heading_like(&heading) {
+                } else if largest > 0 && is_heading_like(&heading) {
                     self.candidates.push(Candidate {
                         page,
                         index,
@@ -400,9 +360,10 @@ impl Flow {
                     });
                 }
             }
-            (Some(level), _) => {
+            Role::Body(None) => sink.push(Block::Paragraph(text)),
+            Role::Heading(level, label) => {
                 let text = match label {
-                    Some(Label::Number { text: label }) => format!("{label} {text}"),
+                    Some(Label::Number(label)) => format!("{label} {text}"),
                     _ => text,
                 };
                 if text.chars().count() > MAX_HEADING_CHARS {
@@ -411,12 +372,20 @@ impl Flow {
                     sink.push(Block::Heading { level, text });
                 }
             }
-            (None, Some((depth, false))) => match label {
-                Some(label) => sink.items.push((depth, label, text)),
-                None => sink.continuation(depth, text, false),
-            },
-            (None, Some((depth, true))) => sink.continuation(depth, text, true),
-            (None, None) => sink.push(Block::Paragraph(text)),
+            Role::Item(depth, Some(label)) => {
+                let label = match label {
+                    Label::Number(number) => Some(number),
+                    Label::Bullet => None,
+                };
+                sink.items.push(ListItem {
+                    depth,
+                    ordered: label.is_some(),
+                    label,
+                    text,
+                });
+            }
+            Role::Item(depth, None) => sink.continuation(depth, text, false),
+            Role::More(depth) => sink.continuation(depth, text, true),
         }
         for block in floating {
             self.place(block);
@@ -441,18 +410,12 @@ impl Flow {
             suffix += 1;
             label = format!("{base}-{suffix}");
         }
-        let mut frames = self.stack.iter_mut().rev();
-        if let Some(Frame::Note(note)) = frames.next() {
-            note.label = label.clone();
-        }
-        for frame in frames {
-            match frame {
-                Frame::Paragraph(paragraph) => {
-                    paragraph.inline.raw(&format!("[^{label}]"));
-                    return;
-                }
-                Frame::Span(..) | Frame::Link | Frame::Transparent => {}
-                _ => return,
+        if let Some((top, outer)) = self.stack.split_last_mut() {
+            if let Frame::Note(note) = top {
+                note.label.clone_from(&label);
+            }
+            if let Some(paragraph) = paragraph(outer) {
+                paragraph.inline.raw(&format!("[^{label}]"));
             }
         }
     }
@@ -472,42 +435,48 @@ impl Flow {
         } else {
             style.heading
         };
-        let (item, label) = match self.stack.last() {
-            Some(Frame::Index) if heading.is_none() => (Some((0, false)), Some(Label::Bullet)),
+        let item = match self.stack.last() {
+            Some(Frame::Index) if heading.is_none() => Some(Role::Item(0, Some(Label::Bullet))),
             _ => self.item_paragraph(styles, style.list_style),
         };
-        let outline = styles.outline();
-        let numbered = attribute(element, "text:is-list-header").as_deref() != Some("true")
-            && style.list_style.is_none_or(|list| Some(list) == outline);
-        let label = label.or_else(|| match (heading, item) {
-            (Some(level), None) if numbered => self.outline_label(styles, level),
-            _ => None,
-        });
-        let shapes = self
-            .stack
-            .iter()
-            .filter(|frame| matches!(frame, Frame::Shape(_)))
-            .count();
-        let body = heading.is_none()
-            && item.is_none()
-            && !self
-                .stack
-                .iter()
-                .any(|frame| matches!(frame, Frame::Note(_) | Frame::Table(_) | Frame::Cell(_)))
-            && shapes == usize::from(self.pages.is_none())
-            && !matches!(self.stack.last(), Some(Frame::Index));
-        let size = style.size.map_or(0, size);
+        let role = match (heading, item) {
+            (Some(level), Some(Role::Item(_, label))) => Role::Heading(level, label),
+            (Some(level), Some(_)) => Role::Heading(level, None),
+            (Some(level), None) => {
+                let numbered = attribute(element, "text:is-list-header").as_deref() != Some("true")
+                    && style
+                        .list_style
+                        .is_none_or(|list| Some(list) == styles.outline());
+                let levels = styles.outline().and_then(|outline| styles.list(outline));
+                let label = match levels {
+                    Some(levels) if numbered => {
+                        number(Some(levels), &mut self.lists.outline, level - 1, None)
+                    }
+                    _ => None,
+                };
+                Role::Heading(level, label)
+            }
+            (None, Some(item)) => item,
+            (None, None) => {
+                let shapes = self
+                    .stack
+                    .iter()
+                    .filter(|frame| matches!(frame, Frame::Shape(_)))
+                    .count();
+                let page_level = shapes == usize::from(self.pages.is_none())
+                    && !self.stack.iter().any(|frame| {
+                        matches!(frame, Frame::Note(_) | Frame::Table(_) | Frame::Cell(_))
+                    });
+                Role::Body(page_level.then(Inline::default))
+            }
+        };
         Some(Frame::Paragraph(Box::new(Paragraph {
             inline: Inline::default(),
-            bare: body.then(Inline::default),
+            role,
             emphasis: style.emphasis,
             shown: Emphasis::default(),
-            size,
+            size: style.size.map_or(0, size),
             largest: 0,
-            plain: heading.is_some() || self.plain,
-            heading,
-            label,
-            item,
             floating: Vec::new(),
             break_after: style.break_after,
         })))
@@ -522,8 +491,7 @@ impl Flow {
             return None;
         }
         let href = attribute(element, "xlink:href").unwrap_or_default();
-        let paragraph = self.paragraph();
-        let Some(paragraph) = paragraph else {
+        let Some(paragraph) = paragraph(&mut self.stack) else {
             return matches!(name.as_ref(), "text:span" | "text:a" | "draw:a")
                 .then_some(Frame::Transparent);
         };
@@ -541,14 +509,16 @@ impl Flow {
                 Some(Frame::Link)
             }
             "text:a" | "draw:a" => Some(Frame::Transparent),
-            "text:line-break" if paragraph.heading.is_none() => {
+            "text:line-break" if !matches!(paragraph.role, Role::Heading(..)) => {
                 paragraph.inline.line_break();
-                paragraph.bare = None;
+                if let Role::Body(bare) = &mut paragraph.role {
+                    *bare = None;
+                }
                 None
             }
             _ => {
                 paragraph.inline.text(" ", paragraph.shown);
-                if let Some(bare) = &mut paragraph.bare {
+                if let Role::Body(Some(bare)) = &mut paragraph.role {
                     bare.text(" ", Emphasis::default());
                 }
                 None
@@ -586,20 +556,19 @@ impl Flow {
         }
     }
 
-    fn open_list(&mut self, element: &BytesStart<'_>) -> Frame {
-        let parent = self
+    fn open_list(&self, element: &BytesStart<'_>) -> Frame {
+        let parent = match self
             .stack
             .iter()
             .rev()
-            .find_map(|frame| match frame {
-                Frame::List(list) => Some(Some((list.depth, list.style.clone()))),
-                Frame::Item(_) | Frame::Transparent => None,
-                _ => Some(None),
-            })
-            .flatten();
+            .find(|frame| !matches!(frame, Frame::Item(_) | Frame::Transparent))
+        {
+            Some(Frame::List(list)) => Some(list),
+            _ => None,
+        };
         let style = attribute(element, "text:style-name")
             .map(Cow::into_owned)
-            .or_else(|| parent.as_ref().and_then(|(_, style)| style.clone()));
+            .or_else(|| parent.and_then(|list| list.style.clone()));
         let continues = if parent.is_some() {
             Continue::No
         } else if let Some(id) = attribute(element, "text:continue-list") {
@@ -610,7 +579,7 @@ impl Flow {
             Continue::No
         };
         Frame::List(List {
-            depth: parent.map_or(0, |(depth, _)| depth.saturating_add(1)),
+            depth: parent.map_or(0, |list| list.depth.saturating_add(1)),
             style,
             id: attribute(element, "xml:id").map(Cow::into_owned),
             continues,
@@ -618,45 +587,35 @@ impl Flow {
         })
     }
 
-    /// For a paragraph directly inside a list item: the item's depth, whether the paragraph
-    /// continues the item rather than starting it, and the number or bullet it shows.
-    fn item_paragraph(
-        &mut self,
-        styles: &Styles,
-        paragraph_list_style: Option<&str>,
-    ) -> (Option<(u8, bool)>, Option<Label>) {
+    /// The role of a paragraph directly inside a list item, numbering the item when the
+    /// paragraph starts it.
+    fn item_paragraph(&mut self, styles: &Styles, paragraph_style: Option<&str>) -> Option<Role> {
         let Self { stack, lists, .. } = self;
-        let Some(item_index) = stack
+        let item_index = stack
             .iter()
-            .rposition(|frame| !matches!(frame, Frame::Transparent))
-        else {
-            return (None, None);
-        };
+            .rposition(|frame| !matches!(frame, Frame::Transparent))?;
         let Some(Frame::Item(item)) = stack.get_mut(item_index) else {
-            return (None, None);
+            return None;
         };
         item.paragraphs += 1;
         let (first, header, start) = (item.paragraphs == 1, item.header, item.start);
-        let Some(list_index) = stack[..item_index]
+        let list_index = stack[..item_index]
             .iter()
-            .rposition(|frame| matches!(frame, Frame::List(_)))
-        else {
-            return (None, None);
-        };
+            .rposition(|frame| matches!(frame, Frame::List(_)))?;
         let Some(Frame::List(list)) = stack.get(list_index) else {
-            return (None, None);
+            return None;
         };
         let depth = list.depth;
         if header {
-            return (Some((depth, false)), None);
+            return Some(Role::Item(depth, None));
         }
         if !first {
-            return (Some((depth, true)), None);
+            return Some(Role::More(depth));
         }
         let style = list
             .style
             .clone()
-            .or_else(|| paragraph_list_style.map(str::to_owned));
+            .or_else(|| paragraph_style.map(str::to_owned));
         let Some(top) = stack[..=list_index]
             .iter_mut()
             .rev()
@@ -665,7 +624,7 @@ impl Flow {
                 _ => None,
             })
         else {
-            return (Some((depth, false)), Some(Label::Bullet));
+            return Some(Role::Item(depth, Some(Label::Bullet)));
         };
         if top.style.is_none() {
             top.style.clone_from(&style);
@@ -683,12 +642,7 @@ impl Flow {
             .unwrap_or_default()
         });
         let levels = style.as_deref().and_then(|name| styles.list(name));
-        (Some((depth, false)), number(levels, counters, depth, start))
-    }
-
-    fn outline_label(&mut self, styles: &Styles, level: u8) -> Option<Label> {
-        let levels = styles.list(styles.outline()?)?;
-        number(Some(levels), &mut self.lists.outline, level - 1, None)
+        Some(Role::Item(depth, number(levels, counters, depth, start)))
     }
 }
 
@@ -700,10 +654,10 @@ impl Body for Flow {
             capture.push_str(text);
             return;
         }
-        let Some(paragraph) = self.paragraph() else {
+        let Some(paragraph) = paragraph(&mut self.stack) else {
             return;
         };
-        let emphasis = if paragraph.plain {
+        let emphasis = if self.plain || matches!(paragraph.role, Role::Heading(..)) {
             Emphasis::default()
         } else if text.chars().any(char::is_alphanumeric) {
             paragraph.shown = paragraph.emphasis;
@@ -716,12 +670,9 @@ impl Body for Flow {
         if visible > 0 {
             paragraph.largest = paragraph.largest.max(paragraph.size);
         }
-        let counted = paragraph.bare.as_mut().map(|bare| {
+        if let Role::Body(Some(bare)) = &mut paragraph.role {
             bare.text(text, Emphasis::default());
-            paragraph.size
-        });
-        if let Some(size) = counted {
-            *self.sizes.entry(size).or_default() += visible;
+            *self.sizes.entry(paragraph.size).or_default() += visible;
         }
     }
 
@@ -748,19 +699,7 @@ impl Body for Flow {
                     .and_then(|value| value.trim().parse().ok()),
                 paragraphs: 0,
             })),
-            "draw:frame"
-            | "draw:custom-shape"
-            | "draw:rect"
-            | "draw:ellipse"
-            | "draw:circle"
-            | "draw:polygon"
-            | "draw:polyline"
-            | "draw:path"
-            | "draw:regular-polygon"
-            | "draw:caption"
-            | "draw:connector"
-            | "draw:line"
-            | "draw:measure" => Some(Frame::Shape(Shape::default())),
+            name if is_shape(name) => Some(Frame::Shape(Shape::default())),
             "draw:image" => {
                 if let Some(Frame::Shape(shape)) = self.stack.last_mut() {
                     shape.image = true;
@@ -807,13 +746,13 @@ impl Body for Flow {
             Frame::Transparent | Frame::Item(_) | Frame::Index => {}
             Frame::Paragraph(paragraph) => self.close_paragraph(*paragraph)?,
             Frame::Span(outer, outer_size) => {
-                if let Some(paragraph) = self.paragraph() {
+                if let Some(paragraph) = paragraph(&mut self.stack) {
                     paragraph.emphasis = outer;
                     paragraph.size = outer_size;
                 }
             }
             Frame::Link => {
-                if let Some(paragraph) = self.paragraph() {
+                if let Some(paragraph) = paragraph(&mut self.stack) {
                     paragraph.inline.end_link();
                 }
             }
@@ -898,20 +837,21 @@ impl Body for Flow {
     }
 }
 
+/// The paragraph that text written now belongs to, through any spans and links.
+fn paragraph(stack: &mut [Frame]) -> Option<&mut Paragraph> {
+    let mut frames = stack.iter_mut().rev();
+    match frames.find(|frame| !matches!(frame, Frame::Span(..) | Frame::Link | Frame::Transparent))
+    {
+        Some(Frame::Paragraph(paragraph)) => Some(paragraph),
+        _ => None,
+    }
+}
+
 /// A font size in millimeters as a [`Size`].
 fn size(millimeters: f64) -> Size {
     (millimeters * 100.0)
         .round()
         .clamp(0.0, f64::from(u32::MAX)) as Size
-}
-
-/// Whether a paragraph's text is short enough to be a heading and does not end like a
-/// sentence.
-fn heading_like(text: &str) -> bool {
-    let text = text.trim();
-    text.chars().count() <= 100
-        && text.chars().any(char::is_alphabetic)
-        && !text.ends_with(['.', ',', ';', ':', '!', '。', '，', '；', '：', '！'])
 }
 
 /// Turns candidates set in a font at least 15% larger than body text into headings. Their
@@ -967,6 +907,26 @@ fn promote(
     }
 }
 
+/// The drawing elements that hold text, an image or an embedded object.
+pub(super) fn is_shape(name: &str) -> bool {
+    matches!(
+        name,
+        "draw:frame"
+            | "draw:custom-shape"
+            | "draw:rect"
+            | "draw:ellipse"
+            | "draw:circle"
+            | "draw:polygon"
+            | "draw:polyline"
+            | "draw:path"
+            | "draw:regular-polygon"
+            | "draw:caption"
+            | "draw:connector"
+            | "draw:line"
+            | "draw:measure"
+    )
+}
+
 /// Elements whose content the Markdown leaves out: comments, change tracking, declarations,
 /// generated numbers, page number fields, index templates, the style sections of an embedded
 /// object, and chart drawing parts.
@@ -1015,14 +975,14 @@ pub(super) fn charts(
 ) -> Result<HashMap<String, Vec<Block>>, ExtractError> {
     let mut charts = HashMap::new();
     for object in document.objects() {
-        let mut chart = Chart(Flow::new(false, Budget::default()));
+        let mut chart = Chart(Flow::new(false));
         let path = format!("{object}/content.xml");
         match document.part(&path, &mut Styles::default(), &mut chart) {
             Ok(_) => {}
             Err(ExtractError::TooLarge) => return Err(ExtractError::TooLarge),
             Err(_) => continue,
         }
-        let blocks = chart.0.take();
+        let (blocks, ..) = chart.0.take();
         if !blocks.is_empty() {
             charts.insert(object, blocks);
         }
@@ -1085,9 +1045,12 @@ fn number(
             format.format(counters[index].unwrap_or(level.start))
         })
         .collect();
-    Some(Label::Number {
-        text: format!("{}{}{}", level.prefix, numbers.join("."), level.suffix),
-    })
+    Some(Label::Number(format!(
+        "{}{}{}",
+        level.prefix,
+        numbers.join("."),
+        level.suffix
+    )))
 }
 
 /// A table as Markdown, without its empty rows and columns. A table that uses one column gives
