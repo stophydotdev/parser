@@ -122,3 +122,30 @@ pub struct Chunk {
     /// The headings the chunk sits under, outermost first.
     pub headings: Vec<String>,
 }
+
+/// Whether a page needs optical character recognition (OCR) to be read, judged from what the
+/// page draws, without models. Only PDF pages are judged; every other page is
+/// [`Ocr::NotNeeded`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
+pub enum Ocr {
+    /// The Markdown holds the page's text, or the page draws neither text nor images.
+    #[default]
+    NotNeeded,
+    /// The page draws no text, but images that cover a tenth of it or more, as a scanned page
+    /// does. Its Markdown is empty until OCR reads the images.
+    Needed,
+}
+
+impl Ocr {
+    #[cfg(feature = "serialization")]
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(crate) fn is_not_needed(&self) -> bool {
+        *self == Self::NotNeeded
+    }
+}
