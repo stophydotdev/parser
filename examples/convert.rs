@@ -6,7 +6,7 @@ use std::error::Error;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, extract};
+use stophy_parser::{ExtractOptions, extract};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = env::args_os().nth(1).ok_or("usage: convert <file>")?;

@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, extract};
+use stophy_parser::{ExtractOptions, extract};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);

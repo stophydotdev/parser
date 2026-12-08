@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
 
 fn markdown(xml: &str) -> String {
     let document = extract(xml.as_bytes(), ExtractOptions::default()).unwrap();

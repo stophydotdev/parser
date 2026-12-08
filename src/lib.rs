@@ -1,3 +1,22 @@
+//! Documents into page-cited Markdown for AI tools.
+//!
+//! [`extract`] reads PDF, web pages and raw HTTP responses, Word, PowerPoint, Excel,
+//! OpenDocument, RTF, CSV, feeds and sitemaps, EPUB, text, Markdown, JSON, XML, subtitles,
+//! Jupyter notebooks, and ZIP, tar and gzip archives and web archives of them. The format comes
+//! from the bytes. Every page comes back with the number a reader sees, alongside the document's
+//! metadata, links, images and outline.
+//!
+//! ```no_run
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! let bytes = std::fs::read("report.pdf")?;
+//! let document = stophy_parser::extract(&bytes, stophy_parser::ExtractOptions::default())?;
+//! for page in &document.pages {
+//!     println!("page {}\n{}", page.number, page.markdown);
+//! }
+//! # Ok(())
+//! # }
+//! ```
+
 mod decode;
 mod formats;
 mod model;

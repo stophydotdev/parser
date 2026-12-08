@@ -60,10 +60,10 @@ parser --json --chunks 1500 book.epub                       # adds cited chunks
 curl -s https://news.example/a | parser --base-url https://news.example/a -
 ```
 
-`parser --help` lists every option. From Rust:
+`parser --help` lists every option. From Rust, add the crate with `cargo add stophy-parser`:
 
 ```rust
-let document = parser::extract(&bytes, parser::ExtractOptions::default())?;
+let document = stophy_parser::extract(&bytes, stophy_parser::ExtractOptions::default())?;
 for page in &document.pages {
     println!("page {}\n{}", page.number, page.markdown);
 }
@@ -81,7 +81,7 @@ Every document also comes back with what it says about itself and what it points
 Options for web pages:
 
 ```rust
-let options = parser::ExtractOptions {
+let options = stophy_parser::ExtractOptions {
     base_url: Some("https://news.example/2024/03/rain".into()),
     include: vec!["article".into()],              // convert only these; replaces main-content detection
     exclude: vec![".newsletter, aside".into()],   // leave these out

@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
 
 fn markdown(html: &str, options: ExtractOptions) -> String {
     let document = extract(html.as_bytes(), options).expect("page should convert");
@@ -292,6 +292,6 @@ fn other_formats_leave_the_web_fields_empty() {
         },
     )
     .unwrap();
-    assert_eq!(document.metadata, parser::Metadata::default());
+    assert_eq!(document.metadata, stophy_parser::Metadata::default());
     assert!(document.links.is_empty() && document.images.is_empty());
 }

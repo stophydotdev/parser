@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use parser::{ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, extract};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
