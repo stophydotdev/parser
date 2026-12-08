@@ -1,140 +1,255 @@
-mod dialect;
-mod reader;
-
 use std::borrow::Cow;
-use std::ops::Deref;
 
-use reader::Records;
+use memchr::{memchr, memchr3};
 
 use super::{Format, text};
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
+const DELIMITERS: [u8; 4] = *b",;\t|";
+const SAMPLE_BYTES: usize = 64 << 10;
+const SAMPLE_RECORDS: usize = 100;
+const SNIFF_RECORDS: usize = 3;
 
-/// Identifies delimited text that is clearly a table.
+type Row<'a> = Vec<Cow<'a, str>>;
+
+/// Identifies plain text whose rows agree on a field count of two or more.
 pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
-    dialect::sniff(bytes).map(|delimiter| {
-        if delimiter == b'\t' {
-            Format::Tsv
-        } else {
-            Format::Csv
-        }
-    })
+    let sample = bytes.get(..SAMPLE_BYTES).unwrap_or(bytes);
+    let body = sample.strip_prefix(b"\xef\xbb\xbf").unwrap_or(sample);
+    let first = body.iter().find(|byte| !byte.is_ascii_whitespace())?;
+    let binary = body
+        .iter()
+        .any(|&byte| byte < b' ' && !matches!(byte, b'\t' | b'\n' | b'\r'));
+    if binary || matches!(first, b'<' | b'{' | b'[') {
+        return None;
+    }
+    let fit = best_fit(&String::from_utf8_lossy(body))?;
+    let table = fit.records >= SNIFF_RECORDS && fit.consistent * 10 >= fit.records * 9;
+    let format = if fit.delimiter == b'\t' {
+        Format::Tsv
+    } else {
+        Format::Csv
+    };
+    table.then_some(format)
 }
 
-/// Converts delimited text to Markdown tables of up to [`ROWS_PER_PAGE`] data rows,
-/// one per page. The first nonblank row is the header.
+/// Converts delimited text to Markdown tables of up to [`ROWS_PER_PAGE`] data rows per page.
+/// The first nonblank row is the header.
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
     format: Format,
 ) -> Result<ExtractedDocument, ExtractError> {
-    let pages = options.pages;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let bytes = text::without_bom(bytes);
     let text = text::decode(&bytes);
-    let delimiter = if format == Format::Tsv {
-        b'\t'
-    } else {
-        dialect::delimiter(&text)
+    let delimiter = match format {
+        Format::Tsv => b'\t',
+        _ => best_fit(&text).map_or(b',', |fit| fit.delimiter),
     };
-    let wanted = |number: usize| pages.as_ref().is_none_or(|range| range.contains(&number));
+    let requested = |number| {
+        options
+            .pages
+            .as_ref()
+            .is_none_or(|range| range.contains(&number))
+    };
+    let mut rows =
+        records(&text, delimiter).filter(|row| row.iter().any(|field| !field.is_empty()));
+    let Some(header) = rows.next() else {
+        super::wanted(options.pages, 0)?;
+        return Ok(ExtractedDocument::new(0, Vec::new()));
+    };
+    let (mut pages, mut page_rows, mut total) = (Vec::new(), Vec::new(), 1);
+    for (index, row) in rows.enumerate() {
+        let number = index / ROWS_PER_PAGE + 1;
+        if number > total && requested(total) {
+            pages.push(page(total, &header, &mut page_rows));
+        }
+        total = number;
+        if requested(number) {
+            page_rows.push(row);
+        }
+    }
+    if requested(total) {
+        pages.push(page(total, &header, &mut page_rows));
+    }
+    super::wanted(options.pages, total)?;
+    Ok(ExtractedDocument::new(total, pages))
+}
 
-    let mut records = Records::new(&text, delimiter);
-    let mut fields = Vec::new();
-    let mut header: Vec<Cow<str>> = Vec::new();
-    let mut rows = Rows::default();
-    let mut taken = Vec::new();
-    let (mut number, mut in_page) = (1, 0);
-    while records.read(&mut fields) {
-        if fields.iter().all(|field| field.is_empty()) {
-            continue;
+fn page(number: usize, header: &[Cow<'_, str>], rows: &mut Vec<Row<'_>>) -> ExtractedPage {
+    let columns = rows.iter().map(Vec::len).fold(header.len(), usize::max);
+    let table = std::iter::once(header).chain(rows.iter().map(Vec::as_slice));
+    let mut markdown = String::new();
+    render::table(
+        &mut markdown,
+        table.map(|row| row.iter().map(AsRef::as_ref)),
+        columns,
+    );
+    rows.clear();
+    ExtractedPage::new(number, markdown)
+}
+
+struct Fit {
+    delimiter: u8,
+    records: usize,
+    consistent: usize,
+    width: usize,
+}
+
+/// The delimiter that splits the start of the text into the most uniform rows of two or more
+/// fields, preferring the earlier delimiter in [`DELIMITERS`] on a tie.
+fn best_fit(text: &str) -> Option<Fit> {
+    let end = text.floor_char_boundary(SAMPLE_BYTES);
+    let sample = text.get(..end).unwrap_or(text);
+    DELIMITERS
+        .into_iter()
+        .map(|delimiter| fit(sample, delimiter, end == text.len()))
+        .filter(|fit| fit.width >= 2)
+        .reduce(|best, fit| {
+            let better = (fit.consistent, fit.width) > (best.consistent, best.width);
+            if better { fit } else { best }
+        })
+}
+
+fn fit(sample: &str, delimiter: u8, complete: bool) -> Fit {
+    let mut widths: Vec<usize> = records(sample, delimiter)
+        .filter(|row| !matches!(row.as_slice(), [field] if field.is_empty()))
+        .take(SAMPLE_RECORDS)
+        .map(|row| row.len())
+        .collect();
+    if !complete {
+        widths.pop();
+    }
+    let records = widths.len();
+    widths.sort_unstable();
+    let (consistent, width) = widths
+        .chunk_by(|a, b| a == b)
+        .map(|run| (run.len(), run.first().copied().unwrap_or(0)))
+        .max()
+        .unwrap_or_default();
+    Fit {
+        delimiter,
+        records,
+        consistent,
+        width,
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum End {
+    Field,
+    Record,
+}
+
+/// Splits text into rows of trimmed fields, copying only fields that need unescaping. A quote
+/// opens a quoted field only at the start of a field, a quote that never closes is text, and
+/// line breaks and tabs inside quotes fold to single spaces so each field fits in one cell.
+fn records(text: &str, delimiter: u8) -> impl Iterator<Item = Row<'_>> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        if rest.is_empty() {
+            return None;
         }
-        if header.is_empty() {
-            header.append(&mut fields);
-            continue;
-        }
-        if in_page == ROWS_PER_PAGE {
-            if wanted(number) {
-                taken.push(rows.page(number, &header));
+        let mut row = Vec::new();
+        loop {
+            let (field, end) = field(&mut rest, delimiter);
+            row.push(field);
+            if end == End::Record {
+                return Some(row);
             }
-            (number, in_page) = (number + 1, 0);
         }
-        in_page += 1;
-        if wanted(number) {
-            rows.push(&mut fields);
-        }
-    }
-    let total_pages = if header.is_empty() {
-        0
-    } else {
-        if wanted(number) {
-            taken.push(rows.page(number, &header));
-        }
-        number
-    };
-    if let Some(range) = &pages
-        && *range.end() > total_pages
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages,
-        });
-    }
-    Ok(ExtractedDocument {
-        total_pages,
-        pages: taken,
     })
 }
 
-/// The data rows of one page, stored back to back so that a page costs no
-/// allocation per row or cell.
-#[derive(Default)]
-struct Rows<'a> {
-    cells: Vec<Cow<'a, str>>,
-    lengths: Vec<usize>,
+fn field<'a>(rest: &mut &'a str, delimiter: u8) -> (Cow<'a, str>, End) {
+    let text = *rest;
+    let stop = |from: usize| {
+        memchr3(
+            delimiter,
+            b'\n',
+            b'\r',
+            text.as_bytes().get(from..).unwrap_or_default(),
+        )
+        .map_or(text.len(), |offset| from + offset)
+    };
+    let (field, stop) = if let Some((mut field, after)) = quoted(text) {
+        let stop = stop(after);
+        if stop > after {
+            field
+                .to_mut()
+                .push_str(text.get(after..stop).unwrap_or_default());
+        }
+        (one_line(field), stop)
+    } else {
+        let stop = stop(0);
+        let field = text.get(..stop).unwrap_or_default().trim_ascii();
+        (Cow::Borrowed(field), stop)
+    };
+    let (skip, end) = match text.as_bytes().get(stop) {
+        None => (0, End::Record),
+        Some(&byte) if byte == delimiter => (1, End::Field),
+        Some(b'\r') if text.as_bytes().get(stop + 1) == Some(&b'\n') => (2, End::Record),
+        Some(_) => (1, End::Record),
+    };
+    *rest = text.get(stop + skip..).unwrap_or_default();
+    (field, end)
 }
 
-impl<'a> Rows<'a> {
-    fn push(&mut self, row: &mut Vec<Cow<'a, str>>) {
-        self.lengths.push(row.len());
-        self.cells.append(row);
+/// The unescaped content of a field that opens with a quote, and the offset after its closing
+/// quote, or `None` when the quote never closes.
+fn quoted(text: &str) -> Option<(Cow<'_, str>, usize)> {
+    let body = text.strip_prefix('"')?;
+    let mut close = 0;
+    loop {
+        close += memchr(b'"', body.as_bytes().get(close..)?)?;
+        if body.as_bytes().get(close + 1) != Some(&b'"') {
+            break;
+        }
+        close += 2;
     }
+    let content = body.get(..close)?;
+    let content = match content.contains("\"\"") {
+        true => Cow::Owned(content.replace("\"\"", "\"")),
+        false => Cow::Borrowed(content),
+    };
+    Some((content, close + 2))
+}
 
-    /// Renders the header and the stored rows as a table, and empties the rows.
-    fn page(&mut self, number: usize, header: &[Cow<'_, str>]) -> ExtractedPage {
-        let columns = self.lengths.iter().copied().fold(header.len(), usize::max);
-        let text: usize = self.cells.iter().chain(header).map(|cell| cell.len()).sum();
-        let cells = self.cells.len() + header.len();
-        let mut markdown =
-            String::with_capacity(text + 3 * cells + 2 * self.lengths.len() + 6 * columns + 8);
-        let mut rest = self.cells.as_slice();
-        let body = self.lengths.iter().map(|&length| {
-            let (row, tail) = rest.split_at(length);
-            rest = tail;
-            row.iter().map(Deref::deref)
-        });
-        render::table(
-            &mut markdown,
-            std::iter::once(header.iter().map(Deref::deref)).chain(body),
-            columns,
-        );
-        self.cells.clear();
-        self.lengths.clear();
-        ExtractedPage { number, markdown }
+fn one_line(field: Cow<'_, str>) -> Cow<'_, str> {
+    match field {
+        field if memchr3(b'\n', b'\r', b'\t', field.as_bytes()).is_some() => {
+            Cow::Owned(field.split_whitespace().collect::<Vec<_>>().join(" "))
+        }
+        Cow::Borrowed(text) => Cow::Borrowed(text.trim_ascii()),
+        Cow::Owned(text) => Cow::Owned(text.trim_ascii().to_owned()),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ROWS_PER_PAGE, extract};
-    use crate::{ExtractError, ExtractOptions, Format};
+    use super::*;
+
+    fn delimiter(text: &str) -> u8 {
+        best_fit(text).map_or(b',', |fit| fit.delimiter)
+    }
+
+    fn sniffed(bytes: &[u8]) -> Option<u8> {
+        sniff(bytes).map(|format| {
+            if format == Format::Tsv {
+                b'\t'
+            } else {
+                delimiter(&String::from_utf8_lossy(bytes))
+            }
+        })
+    }
+
+    fn parse(text: &str, delimiter: u8) -> Vec<Vec<String>> {
+        records(text, delimiter)
+            .map(|row| row.iter().map(ToString::to_string).collect())
+            .collect()
+    }
 
     fn markdown(bytes: &[u8]) -> String {
         let document = extract(bytes, ExtractOptions::default(), Format::Csv).unwrap();
@@ -260,7 +375,13 @@ mod tests {
             })
         );
         assert_eq!(
-            extract(csv.as_bytes(), options(0..=1), Format::Csv),
+            crate::extract(
+                csv.as_bytes(),
+                ExtractOptions {
+                    format: Some(Format::Csv),
+                    ..options(0..=1)
+                }
+            ),
             Err(ExtractError::InvalidPageRange)
         );
     }
@@ -274,5 +395,83 @@ mod tests {
     #[test]
     fn a_header_alone_is_one_page() {
         assert_eq!(markdown(b"a,b\n"), "| a | b |\n| --- | --- |");
+    }
+
+    #[test]
+    fn finds_each_supported_delimiter() {
+        assert_eq!(delimiter("a,b,c\n1,2,3\n"), b',');
+        assert_eq!(delimiter("a;b;c\n1,5;2,5;3\n"), b';');
+        assert_eq!(delimiter("a\tb\tc\n1\t2\t3\n"), b'\t');
+        assert_eq!(delimiter("a|b|c\n1|2|3\n"), b'|');
+    }
+
+    #[test]
+    fn ignores_delimiters_inside_quotes() {
+        assert_eq!(
+            delimiter("name;note\nAda;\"a, b, c\"\nBob;\"d, e, f\"\n"),
+            b';'
+        );
+    }
+
+    #[test]
+    fn defaults_to_comma_for_a_single_column() {
+        assert_eq!(delimiter("alpha\nbeta\n"), b',');
+    }
+
+    #[test]
+    fn sniffs_clearly_delimited_text() {
+        assert_eq!(sniffed(b"id,name\n1,Ada\n2,Grace\n3,Edsger\n"), Some(b','));
+        assert_eq!(sniffed(b"id\tname\n1\tAda\n2\tGrace\n"), Some(b'\t'));
+    }
+
+    #[test]
+    fn does_not_sniff_prose_markup_or_binary() {
+        assert_eq!(sniffed(b"Hello, world. This is prose, with commas.\nIt has two lines.\nAnd a third, here.\n"), None);
+        assert_eq!(
+            sniffed(b"<html><body>a,b,c\n1,2,3\n4,5,6\n</body></html>"),
+            None
+        );
+        assert_eq!(
+            sniffed(b"{\"a\":1,\"b\":2}\n{\"a\":3,\"b\":4}\n{\"a\":5,\"b\":6}\n"),
+            None
+        );
+        assert_eq!(sniffed(b"a,b\0c\n1,2\0\n3,4\n"), None);
+        assert_eq!(sniffed(b"a,b,c\n"), None);
+        assert_eq!(sniffed(b""), None);
+    }
+    #[test]
+    fn splits_records_on_every_line_ending() {
+        assert_eq!(
+            parse("a,b\r\nc,d\ne,f\rg,h", b','),
+            [["a", "b"], ["c", "d"], ["e", "f"], ["g", "h"]]
+        );
+    }
+
+    #[test]
+    fn keeps_delimiters_and_newlines_inside_quotes() {
+        assert_eq!(
+            parse("\"a,b\",\"line\none\"\n\"say \"\"hi\"\"\",x\n", b','),
+            [vec!["a,b", "line one"], vec!["say \"hi\"", "x"]]
+        );
+    }
+
+    #[test]
+    fn a_trailing_delimiter_ends_with_an_empty_field() {
+        assert_eq!(parse("a,b,", b','), [["a", "b", ""]]);
+        assert_eq!(parse("a,b\n", b','), [["a", "b"]]);
+    }
+
+    #[test]
+    fn quotes_inside_a_field_are_text() {
+        assert_eq!(parse("5\" pipe,x\n", b','), [["5\" pipe", "x"]]);
+        assert_eq!(parse("\"a\"b,c\n", b','), [["ab", "c"]]);
+    }
+
+    #[test]
+    fn an_unclosed_quote_does_not_swallow_the_file() {
+        assert_eq!(
+            parse("\"open,x\ny,z\n", b','),
+            [["\"open", "x"], ["y", "z"]]
+        );
     }
 }
