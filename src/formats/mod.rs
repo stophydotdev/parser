@@ -1,5 +1,6 @@
 mod csv;
 mod docx;
+mod epub;
 mod feed;
 mod html;
 mod odf;
@@ -42,6 +43,8 @@ pub enum Format {
     Odp,
     /// A web page, which converts to one page of Markdown.
     Html,
+    /// An EPUB book, one page per document in its reading order.
+    Epub,
 }
 
 impl Format {
@@ -57,6 +60,9 @@ impl Format {
     }
 
     fn sniff(bytes: &[u8], content_type: Option<&str>) -> Option<Self> {
+        if epub::detect(bytes) {
+            return Some(Self::Epub);
+        }
         if pptx::is_presentation(bytes) {
             return Some(Self::Pptx);
         }
@@ -103,6 +109,7 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         .or_else(|| Format::sniff(bytes, content_type));
     let mut document = match format {
         Some(Format::Html) => html::extract(bytes, content_type, options),
+        Some(Format::Epub) => epub::extract(bytes, options),
         Some(Format::Pptx) => pptx::extract(bytes, options),
         Some(Format::Xlsx) => xlsx::extract(bytes, options),
         Some(Format::Docx) => docx::extract(bytes, options),
