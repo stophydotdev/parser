@@ -74,16 +74,16 @@ Run the native benchmark on your own PDF with `cargo bench --locked --bench extr
 
 `bench/articles.sh` scores main content extraction on the 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark) and prints the benchmark's table, which includes Readability, Trafilatura, newspaper and commercial services. Set `STOPHY_API` to a stophy-api checkout to score its cleanpage crate on the same pages.
 
-| Extractor | F1 | Precision | Recall | Median per page |
+| Extractor | F1 | Precision | Recall | Instructions per median page |
 | --- | ---: | ---: | ---: | ---: |
-| parser | 0.979 | 0.971 | 0.986 | 0.34 ms |
+| parser | 0.980 | 0.972 | 0.987 | 2.4 million |
 | rs-trafilatura | 0.970 | 0.951 | 0.990 | |
 | Zyte AutoExtract (2019) | 0.970 | 0.984 | 0.956 | |
 | Trafilatura 2.0 | 0.958 | 0.938 | 0.978 | |
 | Readability.js 0.6 | 0.947 | 0.914 | 0.982 | |
-| Stophy cleanpage | 0.901 | 0.831 | 0.983 | 13.9 ms |
+| Stophy cleanpage | 0.901 | 0.831 | 0.983 | 25.7 million |
 
-Run it with `bench/articles.sh path/to/article-extraction-benchmark`. Scores use the benchmark's plain text, so the script drops image syntax and link destinations from the Markdown first. Both times come from one run on a shared, loaded eight-core machine, so treat them as relative. Counted in instructions, which load does not change, the median page costs parser about 2.3 million and cleanpage about 26 million.
+Run it with `bench/articles.sh path/to/article-extraction-benchmark`. Scores use the benchmark's plain text, so the script drops image syntax and link destinations from the Markdown first. On the shared eight-core machine used here, the median page took 0.34 to 1.0 ms depending on load, against 9.7 to 13.9 ms for cleanpage in the same runs. Instruction counts do not depend on load.
 
 ## How it works
 
