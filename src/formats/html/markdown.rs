@@ -5,11 +5,21 @@ use super::url;
 use crate::model::{Block, ListItem};
 
 /// Converts the subtrees at `roots` to blocks, skipping nodes marked in `removed`.
+/// What to do with headings that introduce nothing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Headings {
+    /// Page furniture: drop them.
+    DropEmpty,
+    /// Authored fragments, such as feed items: keep every heading.
+    Keep,
+}
+
 pub(super) fn blocks(
     document: &Document,
     roots: &[u32],
     removed: &[bool],
     base: Option<&str>,
+    headings: Headings,
 ) -> Vec<Block> {
     let mut renderer = Renderer {
         document,
@@ -25,7 +35,11 @@ pub(super) fn blocks(
             renderer.node(root);
         }
     }
-    renderer.finish()
+    renderer.flush();
+    if headings == Headings::DropEmpty {
+        drop_empty_sections(&mut renderer.blocks);
+    }
+    renderer.blocks
 }
 
 struct Renderer<'a> {

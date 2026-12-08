@@ -1,5 +1,3 @@
-#![cfg(feature = "html")]
-
 use parser::{ExtractError, ExtractOptions, Format, extract};
 
 fn markdown(html: &str, options: ExtractOptions) -> String {

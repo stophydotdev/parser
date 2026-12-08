@@ -1,8 +1,8 @@
 use quick_xml::escape::{escape, resolve_predefined_entity};
-use quick_xml::events::Event;
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
-use super::html;
+use super::super::html;
 
 pub(super) enum Document {
     Feed(Feed),
@@ -183,13 +183,13 @@ fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
                     draft = Some(Draft::default());
                 } else if let Some(role) = role(name, parent) {
                     let href = matches!(role, Role::Link)
-                        .then(|| html::attribute(start.attributes_raw(), "href"))
+                        .then(|| attribute(&start, "href"))
                         .flatten();
                     if let Some(href) = href {
-                        alternate_link(&mut feed, &mut draft, start.attributes_raw(), href);
+                        alternate_link(&mut feed, &mut draft, &start, href);
                     } else {
                         let html = !atom
-                            || html::attribute(start.attributes_raw(), "type")
+                            || attribute(&start, "type")
                                 .is_some_and(|kind| kind.contains("html") || kind.contains("xml"));
                         let markup = inner(reader);
                         assign(&mut feed, &mut draft, role, markup, html);
@@ -203,9 +203,9 @@ fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
                     && stack
                         .last()
                         .is_some_and(|parent| role("link", parent).is_some())
-                    && let Some(href) = html::attribute(start.attributes_raw(), "href")
+                    && let Some(href) = attribute(&start, "href")
                 {
-                    alternate_link(&mut feed, &mut draft, start.attributes_raw(), href);
+                    alternate_link(&mut feed, &mut draft, &start, href);
                 }
             }
             Event::Text(text) => author_text(&stack, &mut draft, &text.xml10_content()),
@@ -232,8 +232,23 @@ fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
     feed
 }
 
-fn alternate_link(feed: &mut Feed, draft: &mut Option<Draft>, attributes: &str, href: String) {
-    let alternate = html::attribute(attributes, "rel").is_none_or(|rel| rel == "alternate");
+fn attribute(start: &BytesStart<'_>, name: &str) -> Option<String> {
+    let value = start.try_get_attribute(name).ok()??;
+    Some(
+        value
+            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+            .ok()?
+            .into_owned(),
+    )
+}
+
+fn alternate_link(
+    feed: &mut Feed,
+    draft: &mut Option<Draft>,
+    start: &BytesStart<'_>,
+    href: String,
+) {
+    let alternate = attribute(start, "rel").is_none_or(|rel| rel == "alternate");
     if alternate {
         let slot = draft
             .as_mut()

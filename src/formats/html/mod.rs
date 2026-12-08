@@ -9,8 +9,10 @@ mod selector;
 mod tag;
 mod url;
 
+pub(super) use references::is_followable;
 use selector::Selectors;
 
+use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
@@ -84,6 +86,7 @@ pub(super) fn extract(
         &selection.roots,
         &selection.removed,
         base,
+        markdown::Headings::DropEmpty,
     ));
     let mut page = ExtractedPage::new(1, markdown);
     if cleaned_html {
@@ -93,4 +96,36 @@ pub(super) fn extract(
     extracted.metadata = metadata::metadata(&document, base);
     (extracted.links, extracted.images) = references::references(&document, &selection, base);
     Ok(extracted)
+}
+
+/// Converts an HTML fragment, such as a feed item's body, to blocks.
+pub(super) fn fragment(html: &str) -> Vec<Block> {
+    let document = parse::parse(html, false);
+    let selection = content::Selection::whole(&document);
+    markdown::blocks(
+        &document,
+        &selection.roots,
+        &selection.removed,
+        None,
+        markdown::Headings::Keep,
+    )
+}
+
+/// The visible text of an HTML fragment on one line.
+pub(super) fn plain(html: &str) -> String {
+    let document = parse::parse(html, false);
+    let mut text = String::new();
+    let mut index = 1;
+    while let Some(node) = document.nodes.get(index) {
+        if node.flags & (parse::HIDDEN | parse::DROPPED) != 0 {
+            index = node.end as usize;
+            continue;
+        }
+        if node.tag == tag::Tag::Text {
+            text.push_str(document.str(node.value));
+        }
+        text.push(' ');
+        index += 1;
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }

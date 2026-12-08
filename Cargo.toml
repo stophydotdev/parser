@@ -12,34 +12,22 @@ rust-version = "1.100"
 publish = false
 
 [features]
-default = ["html"]
 serialization = ["dep:serde"]
-html = [
-    "dep:aho-corasick",
-    "dep:brotli-decompressor",
-    "dep:chardetng",
-    "dep:flate2",
-    "dep:ruzstd",
-    "quick-xml/escape-html",
-]
 
 [dependencies]
 encoding_rs = "=0.8.44"
 serde = { version = "1", features = ["derive"], optional = true }
 memchr = "2"
 pdf_oxide = { version = "=0.3.78", default-features = false, features = ["legacy-crypto"] }
-quick-xml = "=0.42.0"
+quick-xml = { version = "=0.42.0", features = ["escape-html"] }
 rayon = "1.12"
 thiserror = "2"
 zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-aho-corasick = { version = "=1.1.5", optional = true }
-brotli-decompressor = { version = "=6.3.0", optional = true }
-chardetng = { version = "=1.0.0", optional = true }
-flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"], optional = true }
-ruzstd = { version = "=0.9.1", default-features = false, features = ["std"], optional = true }
-
-[dev-dependencies]
+aho-corasick = "=1.1.5"
+brotli-decompressor = "=6.3.0"
+chardetng = "=1.0.0"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
+ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
 
 [[bench]]
 name = "extraction"

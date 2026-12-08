@@ -1,4 +1,3 @@
-#[cfg(feature = "html")]
 mod decode;
 mod formats;
 mod model;
