@@ -60,5 +60,9 @@ cargo fuzz run -O pdf artifacts/pdf/crash-<hash> -- -rss_limit_mb=2048 -timeout=
 cargo fuzz tmin -O pdf artifacts/pdf/crash-<hash>
 ```
 
-`tmin` shrinks the input. Add the minimized bytes as a regression test under `../tests/` with
-the fix. `cargo fuzz coverage <target> corpus/<target>` measures what a corpus reaches.
+`tmin` shrinks the input. Fix the cause, then add the minimized bytes, or a few lines that
+build them, to [`../tests/untrusted.rs`](../tests/untrusted.rs). `cargo fuzz coverage <target>
+corpus/<target>` measures what a corpus reaches.
+
+Byte-level mutation rarely builds a compressed bomb or a table with one very wide row, so
+`tests/untrusted.rs` also holds hand-built documents of that kind.
