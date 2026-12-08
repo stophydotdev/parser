@@ -1,6 +1,6 @@
 # parser
 
-Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV and feeds, in Rust, with thin WebAssembly, Node and Python wrappers.
+Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds and EPUB, in Rust, with thin WebAssembly, Node and Python wrappers.
 
 ## Checks
 

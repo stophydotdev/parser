@@ -109,6 +109,8 @@ pub enum ExtractError {
     InvalidOpenDocument,
     #[error("response body could not be decompressed")]
     Undecodable,
+    #[error("EPUB book is unreadable")]
+    InvalidEpub,
     #[error("selector `{selector}` is not supported")]
     InvalidSelector { selector: String },
 }

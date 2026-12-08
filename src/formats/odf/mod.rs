@@ -1,5 +1,5 @@
 mod flow;
-mod package;
+pub(super) mod package;
 mod sheet;
 mod slides;
 mod styles;
