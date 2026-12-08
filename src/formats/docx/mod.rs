@@ -1,4 +1,8 @@
 mod body;
+mod fields;
+mod latex;
+mod links;
+mod math;
 mod numbering;
 mod pages;
 mod styles;
@@ -14,6 +18,7 @@ use self::numbering::{NumberFormat, Numbering};
 use self::styles::Styles;
 use self::xml::next;
 use super::ooxml::{Kind, Package, Relationships, attr};
+use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
@@ -77,7 +82,13 @@ pub(super) fn extract(
         numbering: &numbering,
         relationships: &relationships,
     };
-    let pages = body::document(&xml, part, notes)?;
+    let (mut pages, section) = body::document(&xml, part, notes)?;
+    let headers = running(&mut package, &relationships, &section.headers, part)?;
+    let footers = running(&mut package, &relationships, &section.footers, part)?;
+    if let Some(first) = pages.first_mut() {
+        first.splice(0..0, headers);
+        first.extend(footers);
+    }
     let total_pages = pages.len();
     if let Some(range) = &range
         && *range.end() > total_pages
@@ -109,6 +120,36 @@ fn read(
         Some(name) => package.text(name),
         None => Ok(None),
     }
+}
+
+/// The paragraphs of the first page's header or footer, or of the other pages' when the
+/// first page has none.
+fn running(
+    package: &mut Package<'_>,
+    relationships: &Relationships,
+    ids: &[Option<String>; 2],
+    part: Part<'_>,
+) -> Result<Vec<Block>, ExtractError> {
+    for id in ids.iter().flatten() {
+        let Some(name) = relationships.target(id) else {
+            continue;
+        };
+        let Some(xml) = package.text(name)? else {
+            continue;
+        };
+        let own = package.relationships(name)?;
+        let blocks = body::running(
+            &xml,
+            Part {
+                relationships: &own,
+                ..part
+            },
+        )?;
+        if !blocks.is_empty() {
+            return Ok(blocks);
+        }
+    }
+    Ok(Vec::new())
 }
 
 fn notes(

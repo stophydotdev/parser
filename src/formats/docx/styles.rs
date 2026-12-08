@@ -67,8 +67,18 @@ pub(super) struct ParagraphProperties {
     pub numbering: Option<u32>,
     pub level: Option<u8>,
     pub page_break_before: Option<bool>,
-    /// Present when the paragraph ends a section; true when that section starts a page.
-    pub section: Option<bool>,
+    /// Present when the paragraph ends a section.
+    pub section: Option<Section>,
+}
+
+/// The parts of a section's layout that carry text or break pages.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Section {
+    pub new_page: bool,
+    /// Relationship ids of the header on the section's first page, then on its other pages.
+    pub headers: [Option<String>; 2],
+    /// Relationship ids of the footer on the section's first page, then on its other pages.
+    pub footers: [Option<String>; 2],
 }
 
 impl ParagraphProperties {
@@ -86,6 +96,8 @@ pub(super) struct Style {
     pub paragraph: ParagraphProperties,
     pub run: RunProperties,
     pub title: bool,
+    /// The depth of a table of contents entry style, from 0 for `toc 1`.
+    pub toc: Option<u8>,
 }
 
 /// Styles with their `basedOn` chains already applied.
@@ -137,6 +149,11 @@ impl Styles {
                             .unwrap_or_default()
                             .to_ascii_lowercase();
                         style.title = name == "title";
+                        style.toc = name
+                            .strip_prefix("toc ")
+                            .and_then(|level| level.parse::<u8>().ok())
+                            .filter(|level| (1..=9).contains(level))
+                            .map(|level| level - 1);
                         if let Some(level) = name
                             .strip_prefix("heading ")
                             .and_then(|level| level.parse::<u8>().ok())
@@ -172,6 +189,7 @@ impl Styles {
                     style.paragraph = style.paragraph.or(&base.paragraph);
                     style.run = style.run.or(base.run);
                     style.title |= base.title;
+                    style.toc = style.toc.or(base.toc);
                     parent = grandparent.as_deref();
                 }
                 (id.clone(), style)
@@ -223,7 +241,12 @@ pub(super) fn read_paragraph_properties(
                 "numId" => properties.numbering = number(&element),
                 "ilvl" => properties.level = number(&element),
                 "pageBreakBefore" => properties.page_break_before = Some(is_on(&element)),
-                "sectPr" => properties.section = Some(true),
+                "sectPr" => {
+                    properties.section = Some(Section {
+                        new_page: true,
+                        ..Section::default()
+                    });
+                }
                 _ => {}
             },
             Event::End(element) if element.local_name().as_ref() == "pPr" => return Ok(()),
@@ -261,24 +284,52 @@ pub(super) fn read_run_properties(
     }
 }
 
-/// Reads a `sectPr` element just opened, through its end tag, and reports whether the
-/// section starts on a new page.
-pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<bool, ExtractError> {
-    let mut new_page = true;
+/// Reads a `sectPr` element just opened, through its end tag.
+pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, ExtractError> {
+    let mut section = Section {
+        new_page: true,
+        ..Section::default()
+    };
+    let mut title_page = false;
     let mut depth = 0_usize;
     loop {
         let event = next(reader)?;
-        if let Event::Start(element) | Event::Empty(element) = &event
-            && element.local_name().as_ref() == "type"
-        {
-            new_page = !matches!(
-                attr(element, "val").as_deref(),
-                Some("continuous" | "nextColumn")
-            );
+        if let Event::Start(element) | Event::Empty(element) = &event {
+            match element.local_name().as_ref() {
+                "type" => {
+                    section.new_page = !matches!(
+                        attr(element, "val").as_deref(),
+                        Some("continuous" | "nextColumn")
+                    );
+                }
+                "titlePg" => title_page = is_on(element),
+                name @ ("headerReference" | "footerReference") => {
+                    let slots = if name == "headerReference" {
+                        &mut section.headers
+                    } else {
+                        &mut section.footers
+                    };
+                    let slot = match attr(element, "type").as_deref() {
+                        Some("first") => Some(0),
+                        Some("even") => None,
+                        _ => Some(1),
+                    };
+                    if let Some(slot) = slot {
+                        slots[slot] = attr(element, "id").map(Cow::into_owned);
+                    }
+                }
+                _ => {}
+            }
         }
         match event {
             Event::Start(_) => depth += 1,
-            Event::End(_) if depth == 0 => return Ok(new_page),
+            Event::End(_) if depth == 0 => {
+                if !title_page {
+                    section.headers[0] = None;
+                    section.footers[0] = None;
+                }
+                return Ok(section);
+            }
             Event::End(_) => depth -= 1,
             Event::Eof => return Err(ExtractError::InvalidDocx),
             _ => {}
