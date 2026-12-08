@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -131,7 +131,7 @@ fn detects_word_packages_from_their_content_types() {
     ]);
     assert_eq!(
         extract(&broken, ExtractOptions::default()),
-        Err(ExtractError::InvalidDocx)
+        Err(ParseError::InvalidDocx)
     );
 }
 
@@ -542,7 +542,7 @@ fn pages_split_at_page_and_section_breaks() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(ParseError::PageOutOfRange {
             page: 5,
             total_pages: 4
         })
@@ -555,7 +555,7 @@ fn pages_split_at_page_and_section_breaks() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::InvalidPageRange)
+        Err(ParseError::InvalidPageRange)
     );
 
     let empty = extract(&docx("", &[]), ExtractOptions::default()).unwrap();
@@ -601,7 +601,7 @@ fn hostile_documents_hit_limits() {
     );
     assert_eq!(
         extract(&docx(&nested, &[]), ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 
     let long_url = format!("https://example.gov/{}", "a".repeat(2000));
@@ -616,7 +616,7 @@ fn hostile_documents_hit_limits() {
     document = replace_part(&document, "word/_rels/document.xml.rels", &relationships);
     assert_eq!(
         extract(&document, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 }
 

@@ -1,7 +1,7 @@
 use super::content::Selection;
 use super::parse::Document;
 use super::tag::Tag;
-use crate::ExtractError;
+use crate::ParseError;
 
 /// Selectors per option, so a caller cannot make matching cost more than this per node.
 const MAX_SELECTORS: usize = 64;
@@ -26,10 +26,10 @@ struct Step {
 }
 
 impl Selectors {
-    pub(super) fn parse(selectors: &[String]) -> Result<Self, ExtractError> {
+    pub(super) fn parse(selectors: &[String]) -> Result<Self, ParseError> {
         let mut alternatives = Vec::new();
         for selector in selectors {
-            let invalid = || ExtractError::InvalidSelector {
+            let invalid = || ParseError::InvalidSelector {
                 selector: selector.clone(),
             };
             if selector.len() > MAX_SELECTOR_BYTES {

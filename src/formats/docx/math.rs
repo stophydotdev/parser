@@ -2,14 +2,14 @@ use std::borrow::Cow;
 
 use super::latex::{FUNCTIONS, delimiter, push_symbol};
 use super::xml::{XmlReader, read_text, scan, skip};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::attr;
 
 /// The deepest nesting of equation structures the parser follows.
 const MAX_DEPTH: usize = 32;
 
 /// Reads Office Math just opened, through the end tag named `end`, as LaTeX.
-pub(super) fn latex(reader: &mut XmlReader<'_>, end: &str) -> Result<String, ExtractError> {
+pub(super) fn latex(reader: &mut XmlReader<'_>, end: &str) -> Result<String, ParseError> {
     let mut latex = String::new();
     content(reader, end, &mut latex, 0)?;
     Ok(latex.trim().to_owned())
@@ -37,9 +37,9 @@ fn content(
     end: &str,
     latex: &mut String,
     depth: usize,
-) -> Result<(), ExtractError> {
+) -> Result<(), ParseError> {
     if depth > MAX_DEPTH {
-        return Err(ExtractError::TooLarge);
+        return Err(ParseError::TooLarge);
     }
     scan(reader, end, |reader, element, open| {
         match element.local_name().as_ref() {
@@ -63,7 +63,7 @@ fn content(
     })
 }
 
-fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractError> {
+fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ParseError> {
     scan(reader, "r", |reader, element, open| {
         match element.local_name().as_ref() {
             "t" if open => read_text(reader)?
@@ -76,9 +76,9 @@ fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractErro
     })
 }
 
-fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, ExtractError> {
+fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, ParseError> {
     if depth > MAX_DEPTH {
-        return Err(ExtractError::TooLarge);
+        return Err(ParseError::TooLarge);
     }
     let mut parts = Parts::default();
     scan(reader, end, |reader, element, open| {
@@ -112,11 +112,7 @@ fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Par
     Ok(parts)
 }
 
-fn properties(
-    reader: &mut XmlReader<'_>,
-    end: &str,
-    parts: &mut Parts,
-) -> Result<(), ExtractError> {
+fn properties(reader: &mut XmlReader<'_>, end: &str, parts: &mut Parts) -> Result<(), ParseError> {
     scan(reader, end, |_, element, _| {
         let value = attr(&element, "val").map(Cow::into_owned);
         match element.local_name().as_ref() {
@@ -266,7 +262,7 @@ mod tests {
         while !matches!(next(&mut reader), Ok(Event::Start(element)) if element.local_name().as_ref() == "oMathPara")
         {
         }
-        assert_eq!(latex(&mut reader, "oMathPara"), Err(ExtractError::TooLarge));
+        assert_eq!(latex(&mut reader, "oMathPara"), Err(ParseError::TooLarge));
     }
 
     #[test]

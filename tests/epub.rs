@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractError, ExtractOptions, extract};
+use stophy_parser::{ExtractOptions, ParseError, extract};
 use zip::write::SimpleFileOptions;
 
 fn epub(files: &[(&str, &str)]) -> Vec<u8> {
@@ -85,12 +85,12 @@ fn selects_chapters_by_page() {
 fn broken_books_fail_cleanly() {
     assert_eq!(
         extract(&epub(&[PACKAGE]), ExtractOptions::default()),
-        Err(ExtractError::InvalidEpub)
+        Err(ParseError::InvalidEpub)
     );
     let missing_chapter = epub(&[CONTAINER, PACKAGE]);
     assert_eq!(
         extract(&missing_chapter, ExtractOptions::default()),
-        Err(ExtractError::InvalidEpub)
+        Err(ParseError::InvalidEpub)
     );
     let bytes = book();
     for end in (40..bytes.len()).step_by(97) {

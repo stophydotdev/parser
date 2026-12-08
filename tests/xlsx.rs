@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -179,7 +179,7 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(ParseError::PageOutOfRange {
             page: 3,
             total_pages: 2
         })
@@ -425,7 +425,7 @@ fn rejects_broken_and_oversized_workbooks() {
     );
     assert_eq!(
         extract(&broken, ExtractOptions::default()),
-        Err(ExtractError::InvalidWorkbook)
+        Err(ParseError::InvalidWorkbook)
     );
 
     let diagonal: String = (1..=2100)
@@ -446,7 +446,7 @@ fn rejects_broken_and_oversized_workbooks() {
     );
     assert_eq!(
         extract(&sparse, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 
     let long = format!("<t>{}</t>", "x".repeat(1 << 20));
@@ -463,7 +463,7 @@ fn rejects_broken_and_oversized_workbooks() {
     );
     assert_eq!(
         extract(&amplified, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 }
 

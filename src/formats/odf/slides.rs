@@ -5,7 +5,7 @@ use super::package::Document;
 use super::styles::Styles;
 use super::xml::{Body, attribute, length};
 use super::{Paged, Pages};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::pptx::order::reading_order;
 use crate::formats::pptx::slide::Rect;
 use crate::model::Block;
@@ -19,7 +19,7 @@ pub(super) fn read(
     document: &mut Document<'_>,
     styles: &mut Styles,
     wanted: Pages,
-) -> Result<Paged, ExtractError> {
+) -> Result<Paged, ParseError> {
     let mut flow = Flow::new(false);
     flow.charts = charts(document)?;
     let mut slides = Slides {
@@ -86,7 +86,7 @@ enum Role {
 }
 
 impl Body for Slides {
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError> {
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ParseError> {
         let parent = self.stack.last().copied();
         let name = element.name();
         let node = match (parent, name.as_ref()) {
@@ -118,7 +118,7 @@ impl Body for Slides {
                 };
                 slide.shapes += 1;
                 if slide.shapes > MAX_SHAPES {
-                    return Err(ExtractError::TooLarge);
+                    return Err(ParseError::TooLarge);
                 }
                 let class = attribute(element, "presentation:class");
                 let placeholder =
@@ -161,7 +161,7 @@ impl Body for Slides {
         Ok(true)
     }
 
-    fn close(&mut self, styles: &Styles) -> Result<(), ExtractError> {
+    fn close(&mut self, styles: &Styles) -> Result<(), ParseError> {
         match self.stack.pop() {
             Some(Node::Flow) => self.flow.close(styles)?,
             Some(Node::Shape) => {

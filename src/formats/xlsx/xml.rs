@@ -2,15 +2,15 @@ use std::io;
 
 use quick_xml::events::{BytesStart, Event};
 
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::Xml;
 
-pub(super) fn xml_error(error: &quick_xml::Error) -> ExtractError {
+pub(super) fn xml_error(error: &quick_xml::Error) -> ParseError {
     match error {
         quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge => {
-            ExtractError::TooLarge
+            ParseError::TooLarge
         }
-        _ => ExtractError::InvalidWorkbook,
+        _ => ParseError::InvalidWorkbook,
     }
 }
 
@@ -23,7 +23,7 @@ pub(super) enum Tag<'e> {
 pub(super) fn walk(
     xml: &mut Xml<'_, '_>,
     mut visit: impl FnMut(Tag<'_>),
-) -> Result<(), ExtractError> {
+) -> Result<(), ParseError> {
     let mut buffer = Vec::new();
     loop {
         match xml

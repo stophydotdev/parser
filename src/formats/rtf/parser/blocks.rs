@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use super::super::pages::{Mark, flatten, is_heading_like};
 use super::super::table::{Table, count_cells};
 use super::{Destination, Kind, Paragraph, ParagraphFormat, Parser, Style};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::model::ListItem;
 use crate::render::{Emphasis, Inline};
 
@@ -11,7 +11,7 @@ const BULLET: i32 = 23;
 const NO_NUMBER: i32 = 255;
 
 impl Parser<'_> {
-    pub(super) fn page_break(&mut self) -> Result<(), ExtractError> {
+    pub(super) fn page_break(&mut self) -> Result<(), ParseError> {
         if !self.nested.is_empty() || self.state.paragraph.depth > 0 {
             return Ok(());
         }
@@ -44,7 +44,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_field(&mut self) -> Result<(), ExtractError> {
+    pub(super) fn end_field(&mut self) -> Result<(), ParseError> {
         let Some(field) = self.fields.pop() else {
             return Ok(());
         };
@@ -64,7 +64,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_note(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_note(&mut self, format: ParagraphFormat) -> Result<(), ParseError> {
         self.end_paragraph(ParagraphFormat { depth: 0, ..format })?;
         let Some(context) = self.nested.pop() else {
             return Ok(());
@@ -93,7 +93,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn end_text_box(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_text_box(&mut self, format: ParagraphFormat) -> Result<(), ParseError> {
         self.end_paragraph(ParagraphFormat { depth: 0, ..format })?;
         if let Some(context) = self.nested.pop() {
             let floating = &mut self.current().floating;
@@ -147,13 +147,13 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_cell(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn end_cell(&mut self, depth: usize) -> Result<(), ParseError> {
         self.end_paragraph_in(depth)?;
         self.table(depth).end_cell();
         Ok(())
     }
 
-    pub(super) fn end_row(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn end_row(&mut self, depth: usize) -> Result<(), ParseError> {
         self.end_paragraph_in(depth)?;
         let definition = self.rows.get(depth - 1).cloned().unwrap_or_default();
         count_cells(&mut self.cells, definition.len().max(1))?;
@@ -161,7 +161,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn end_paragraph_in(&mut self, depth: usize) -> Result<(), ExtractError> {
+    fn end_paragraph_in(&mut self, depth: usize) -> Result<(), ParseError> {
         self.end_paragraph(ParagraphFormat {
             depth: u8::try_from(depth).unwrap_or(u8::MAX),
             ..self.state.paragraph
@@ -177,7 +177,7 @@ impl Parser<'_> {
     }
 
     /// Finishes tables nested deeper than `depth`, placing each in its parent.
-    pub(super) fn close_tables(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn close_tables(&mut self, depth: usize) -> Result<(), ParseError> {
         while self.current().tables.len() > depth {
             let Some(table) = self.current().tables.pop() else {
                 break;
@@ -210,7 +210,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_paragraph(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_paragraph(&mut self, format: ParagraphFormat) -> Result<(), ParseError> {
         let depth = usize::from(format.depth);
         self.close_tables(depth)?;
         let context = self.current();

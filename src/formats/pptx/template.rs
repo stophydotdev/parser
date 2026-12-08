@@ -5,7 +5,7 @@ use rayon::prelude::*;
 use super::slide::{Content, MAX_SHAPES, Part, Rect};
 use super::text::{own, text_blocks};
 use super::{Loaded, parse};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::{Package, Relationships};
 use crate::model::Block;
 use crate::render;
@@ -68,18 +68,18 @@ pub(super) fn layers<'a>(slide: &Loaded, templates: &'a Templates) -> Layers<'a>
 pub(super) fn check_budget<'a>(
     slides: impl Iterator<Item = &'a Loaded>,
     templates: &Templates,
-) -> Result<(), ExtractError> {
+) -> Result<(), ParseError> {
     let mut remaining = MAX_TEMPLATE_WEIGHT;
     for slide in slides {
         let mut shapes = slide.part.shapes.len();
         for template in layers(slide, templates).visible() {
             shapes += template.text.len();
             if shapes > MAX_SHAPES {
-                return Err(ExtractError::TooLarge);
+                return Err(ParseError::TooLarge);
             }
             remaining = remaining
                 .checked_sub(template.weight)
-                .ok_or(ExtractError::TooLarge)?;
+                .ok_or(ParseError::TooLarge)?;
         }
     }
     Ok(())
@@ -90,7 +90,7 @@ pub(super) fn load_templates(
     package: &Package,
     names: Vec<String>,
     layouts: bool,
-) -> Result<Vec<(String, Template)>, ExtractError> {
+) -> Result<Vec<(String, Template)>, ParseError> {
     names
         .into_par_iter()
         .map_init(
@@ -100,7 +100,7 @@ pub(super) fn load_templates(
         .collect()
 }
 
-fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, ExtractError> {
+fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, ParseError> {
     let part = parse(package, name)?.unwrap_or_default();
     let paragraphs = || {
         part.shapes.iter().filter_map(|shape| {

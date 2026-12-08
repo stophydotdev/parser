@@ -6,7 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use super::styles::Styles;
-use crate::ExtractError;
+use crate::ParseError;
 
 /// Element nesting a document may use before it is refused.
 const MAX_DEPTH: usize = 256;
@@ -17,8 +17,8 @@ pub(super) type Xml<'p> = Reader<Box<dyn BufRead + 'p>>;
 pub(super) trait Body {
     /// Opens an element and returns whether to visit its content. Every element that returns
     /// `true` is later closed with [`Body::close`]; the others are skipped whole.
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError>;
-    fn close(&mut self, styles: &Styles) -> Result<(), ExtractError>;
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ParseError>;
+    fn close(&mut self, styles: &Styles) -> Result<(), ParseError>;
     fn text(&mut self, text: &str);
 }
 
@@ -34,7 +34,7 @@ pub(super) fn read(
     xml: &mut Xml<'_>,
     styles: &mut Styles,
     body: &mut impl Body,
-) -> Result<(), ExtractError> {
+) -> Result<(), ParseError> {
     let (mut buffer, mut skipped) = (Vec::new(), Vec::new());
     let mut depth = 0usize;
     let mut zone = Zone::Root;
@@ -65,7 +65,7 @@ pub(super) fn read(
                 continue;
             }
             Event::Eof if depth == 0 => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidOpenDocument),
+            Event::Eof => return Err(ParseError::InvalidOpenDocument),
             _ => continue,
         };
         let descend = match (zone, depth) {
@@ -95,7 +95,7 @@ pub(super) fn read(
         } else if descend {
             depth += 1;
             if depth > MAX_DEPTH {
-                return Err(ExtractError::TooLarge);
+                return Err(ParseError::TooLarge);
             }
         }
     }
@@ -107,7 +107,7 @@ fn close(
     depth: usize,
     styles: &mut Styles,
     body: &mut impl Body,
-) -> Result<Zone, ExtractError> {
+) -> Result<Zone, ParseError> {
     match zone {
         Zone::Body if depth > 1 => body.close(styles)?,
         Zone::Styles if depth > 1 => styles.close(),
@@ -116,12 +116,12 @@ fn close(
     Ok(zone)
 }
 
-fn invalid(error: quick_xml::Error) -> ExtractError {
+fn invalid(error: quick_xml::Error) -> ParseError {
     match error {
         quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge => {
-            ExtractError::TooLarge
+            ParseError::TooLarge
         }
-        _ => ExtractError::InvalidOpenDocument,
+        _ => ParseError::InvalidOpenDocument,
     }
 }
 

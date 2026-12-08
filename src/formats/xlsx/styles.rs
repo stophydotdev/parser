@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use super::ExtractError;
+use super::ParseError;
 use super::numfmt::{NumberFormat, builtin};
 use super::xml::{Tag, walk};
 use crate::formats::ooxml::{Xml, attr};
@@ -49,7 +49,7 @@ pub(super) fn set_emphasis(emphasis: &mut Emphasis, name: &str, value: Option<&s
     }
 }
 
-pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
+pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ParseError> {
     let mut codes = HashMap::new();
     let mut style_ids = Vec::new();
     let mut in_cell_styles = false;

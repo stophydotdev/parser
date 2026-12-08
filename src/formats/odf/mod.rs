@@ -14,7 +14,7 @@ use styles::Styles;
 use super::Format;
 use super::xlsx::{Budget, MAX_CELLS, MAX_TEXT_BYTES};
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
 
 pub(in crate::formats) use package::detect;
 
@@ -25,9 +25,9 @@ pub(super) fn extract(
     bytes: &[u8],
     format: Format,
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions { pages: range, .. } = options;
-    let mut document = Document::open(bytes).ok_or(ExtractError::InvalidOpenDocument)?;
+    let mut document = Document::open(bytes).ok_or(ParseError::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
     let Paged { total, pages } = match format {
@@ -45,7 +45,7 @@ pub(super) fn extract(
 }
 
 /// Converts a text document, splitting pages at explicit page breaks only.
-fn text(document: &mut Document<'_>, styles: &mut Styles) -> Result<Paged, ExtractError> {
+fn text(document: &mut Document<'_>, styles: &mut Styles) -> Result<Paged, ParseError> {
     let mut flow = Flow::new(true);
     flow.charts = charts(document)?;
     document.read(styles, &mut flow)?;

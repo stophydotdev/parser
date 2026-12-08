@@ -9,7 +9,7 @@ use super::lexer::{Lexer, Token};
 use super::pages::{Mark, paginate};
 use super::table::{Merge, RowDefinition, Table};
 use super::text::{Font, encoding};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
@@ -25,7 +25,7 @@ const MAX_PROPERTY: usize = 4096;
 const MAX_LEVELS: usize = 9;
 const DEFAULT_SIZE: u16 = 24;
 
-pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Vec<Block>>, ExtractError> {
+pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Vec<Block>>, ParseError> {
     let mut parser = Parser {
         lexer: Lexer::new(bytes),
         skipped: SKIPPED
@@ -293,7 +293,7 @@ impl<'a> Parser<'a> {
         encoding(self.code_page).unwrap_or(encoding_rs::WINDOWS_1252)
     }
 
-    fn run(&mut self) -> Result<(), ExtractError> {
+    fn run(&mut self) -> Result<(), ParseError> {
         while let Some(token) = self.lexer.next() {
             match token {
                 Token::Open => self.open()?,
@@ -322,7 +322,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Vec<Vec<Block>>, ExtractError> {
+    fn finish(mut self) -> Result<Vec<Vec<Block>>, ParseError> {
         self.flush()?;
         while self.stack.len() > 1 {
             self.close()?;
@@ -351,12 +351,12 @@ impl<'a> Parser<'a> {
             .unwrap_or(Font::Text(self.default_page()))
     }
 
-    fn open(&mut self) -> Result<(), ExtractError> {
+    fn open(&mut self) -> Result<(), ParseError> {
         self.flush()?;
         self.fallback = 0;
         self.groups += 1;
         if self.groups > MAX_GROUPS || self.stack.len() >= MAX_DEPTH {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         let mut child = self.state;
         child.end = End::None;
@@ -378,7 +378,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn close(&mut self) -> Result<(), ExtractError> {
+    fn close(&mut self) -> Result<(), ParseError> {
         self.flush()?;
         self.fallback = 0;
         let Some(parent) = self.stack.pop() else {
@@ -414,12 +414,12 @@ impl<'a> Parser<'a> {
     }
 
     /// Skips the group just opened.
-    fn skip(&mut self) -> Result<(), ExtractError> {
+    fn skip(&mut self) -> Result<(), ParseError> {
         self.lexer.skip_group();
         self.close()
     }
 
-    fn text(&mut self, mut text: &[u8]) -> Result<(), ExtractError> {
+    fn text(&mut self, mut text: &[u8]) -> Result<(), ParseError> {
         if self.fallback > 0 {
             let skipped = usize::from(self.fallback).min(text.len());
             self.fallback -= u8::try_from(skipped).unwrap_or(self.fallback);
@@ -440,7 +440,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Decodes the pending bytes in the current font.
-    fn flush(&mut self) -> Result<(), ExtractError> {
+    fn flush(&mut self) -> Result<(), ParseError> {
         if self.pending.is_empty() {
             return Ok(());
         }
@@ -450,7 +450,7 @@ impl<'a> Parser<'a> {
         self.put(&text)
     }
 
-    fn unicode(&mut self, value: i32) -> Result<(), ExtractError> {
+    fn unicode(&mut self, value: i32) -> Result<(), ParseError> {
         self.fallback = self.state.unicode_skip;
         let Ok(code) = u32::try_from(if value < 0 { value + 0x10000 } else { value }) else {
             return Ok(());
@@ -472,7 +472,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn symbol(&mut self, symbol: u8) -> Result<(), ExtractError> {
+    fn symbol(&mut self, symbol: u8) -> Result<(), ParseError> {
         if matches!(symbol, b'\\' | b'{' | b'}') {
             if self.state.destination.reads_text() {
                 self.pending.push(symbol);
@@ -490,7 +490,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Sends decoded text to the current destination.
-    fn put(&mut self, text: &str) -> Result<(), ExtractError> {
+    fn put(&mut self, text: &str) -> Result<(), ParseError> {
         let hidden = self.state.character.hidden;
         match self.state.destination {
             Destination::Text if !hidden => return self.paragraph_text(text),
@@ -528,10 +528,10 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn paragraph_text(&mut self, text: &str) -> Result<(), ExtractError> {
+    fn paragraph_text(&mut self, text: &str) -> Result<(), ParseError> {
         self.text_bytes += text.len();
         if self.text_bytes > MAX_TEXT {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         let character = self.state.character;
         let filtered;
@@ -598,7 +598,7 @@ impl<'a> Parser<'a> {
         );
     }
 
-    fn word(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ExtractError> {
+    fn word(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ParseError> {
         let starred = std::mem::take(&mut self.starred);
         if self.destination(name)? {
             return Ok(());
@@ -613,7 +613,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Handles a word that starts a destination, returning whether it was one.
-    fn destination(&mut self, name: &[u8]) -> Result<bool, ExtractError> {
+    fn destination(&mut self, name: &[u8]) -> Result<bool, ParseError> {
         let current = self.state.destination;
         let root = self.stack.len() <= 1;
         let next = match name {
@@ -796,7 +796,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Handles text, structure and table words.
-    fn special(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ExtractError> {
+    fn special(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ParseError> {
         let number = parameter.unwrap_or(0);
         let destination = self.state.destination;
         let body = destination == Destination::Text;

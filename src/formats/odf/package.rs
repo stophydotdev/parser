@@ -7,7 +7,7 @@ use zip::ZipArchive;
 
 use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::Format;
 use crate::formats::ooxml::Limited;
 
@@ -137,7 +137,7 @@ impl<'a> Document<'a> {
         &mut self,
         styles: &mut Styles,
         body: &mut impl Body,
-    ) -> Result<(), ExtractError> {
+    ) -> Result<(), ParseError> {
         match self {
             Self::Flat(bytes) => {
                 let mut xml: Xml<'_> = Reader::from_reader(Box::new(*bytes));
@@ -150,7 +150,7 @@ impl<'a> Document<'a> {
                 if self.part("content.xml", styles, body)? {
                     Ok(())
                 } else {
-                    Err(ExtractError::InvalidOpenDocument)
+                    Err(ParseError::InvalidOpenDocument)
                 }
             }
         }
@@ -162,7 +162,7 @@ impl<'a> Document<'a> {
         name: &str,
         styles: &mut Styles,
         body: &mut impl Body,
-    ) -> Result<bool, ExtractError> {
+    ) -> Result<bool, ParseError> {
         let Self::Package { archive, remaining } = self else {
             return Ok(false);
         };
@@ -171,7 +171,7 @@ impl<'a> Document<'a> {
         };
         let file = archive
             .by_index(index)
-            .map_err(|_| ExtractError::InvalidOpenDocument)?;
+            .map_err(|_| ParseError::InvalidOpenDocument)?;
         let limited = Limited {
             inner: file,
             remaining,
@@ -229,6 +229,6 @@ mod tests {
         }
         let mut flow = super::super::flow::Flow::new(false);
         let read = document.part("content.xml", &mut Styles::default(), &mut flow);
-        assert_eq!(read, Err(ExtractError::TooLarge));
+        assert_eq!(read, Err(ParseError::TooLarge));
     }
 }

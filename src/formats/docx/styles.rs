@@ -5,7 +5,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::xml::{XmlReader, is_on, next, number, scan, skip};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::attr;
 use crate::render::Emphasis;
 
@@ -109,7 +109,7 @@ pub(super) struct Styles {
 }
 
 impl Styles {
-    pub(super) fn parse(xml: &str) -> Result<Self, ExtractError> {
+    pub(super) fn parse(xml: &str) -> Result<Self, ParseError> {
         let mut reader = Reader::from_str(xml);
         let mut declared: HashMap<String, (Option<String>, Style)> = HashMap::new();
         let mut current: Option<(String, Option<String>, Style)> = None;
@@ -224,7 +224,7 @@ impl Styles {
 pub(super) fn read_paragraph_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut ParagraphProperties,
-) -> Result<(), ExtractError> {
+) -> Result<(), ParseError> {
     scan(reader, "pPr", |reader, element, open| {
         match element.local_name().as_ref() {
             "sectPr" if open => properties.section = Some(read_section(reader)?),
@@ -250,7 +250,7 @@ pub(super) fn read_paragraph_properties(
 pub(super) fn read_run_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut RunProperties,
-) -> Result<Option<String>, ExtractError> {
+) -> Result<Option<String>, ParseError> {
     let mut style = None;
     scan(reader, "rPr", |reader, element, open| {
         match element.local_name().as_ref() {
@@ -270,7 +270,7 @@ pub(super) fn read_run_properties(
 }
 
 /// Reads a `sectPr` element just opened, through its end tag.
-pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, ExtractError> {
+pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, ParseError> {
     let mut section = Section {
         new_page: true,
         ..Section::default()
@@ -316,7 +316,7 @@ pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, Extrac
                 return Ok(section);
             }
             Event::End(_) => depth -= 1,
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(ParseError::InvalidDocx),
             _ => {}
         }
     }

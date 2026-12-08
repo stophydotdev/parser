@@ -5,7 +5,7 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
-use crate::ExtractError;
+use crate::ParseError;
 
 /// A pull parser over one XML part that reports only what the converter reads.
 pub(super) struct Xml<'a> {
@@ -23,9 +23,9 @@ pub(super) enum Node<'a> {
 }
 
 /// A part that is not well-formed XML is an unreadable presentation part.
-pub(super) type Result<T> = std::result::Result<T, ExtractError>;
+pub(super) type Result<T> = std::result::Result<T, ParseError>;
 
-pub(super) const MALFORMED: ExtractError = ExtractError::InvalidPresentation;
+pub(super) const MALFORMED: ParseError = ParseError::InvalidPresentation;
 
 impl<'a> Xml<'a> {
     pub fn new(text: &'a str) -> Self {

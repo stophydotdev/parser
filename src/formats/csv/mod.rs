@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use memchr::{memchr, memchr3};
 
 use super::{Format, text};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
@@ -41,7 +41,7 @@ pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
     format: Format,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let bytes = text::without_bom(bytes);
     let text = text::decode(&bytes);
     let delimiter = match format {
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(document.pages[0].number, 2);
         assert_eq!(
             extract(csv.as_bytes(), options(4..=4), Format::Csv),
-            Err(ExtractError::PageOutOfRange {
+            Err(ParseError::PageOutOfRange {
                 page: 4,
                 total_pages: 3
             })
@@ -382,7 +382,7 @@ mod tests {
                     ..options(0..=1)
                 }
             ),
-            Err(ExtractError::InvalidPageRange)
+            Err(ParseError::InvalidPageRange)
         );
     }
 

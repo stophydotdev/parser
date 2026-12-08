@@ -13,7 +13,7 @@ pub(super) use references::is_followable;
 use selector::Selectors;
 
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -51,7 +51,7 @@ pub(super) fn extract(
     bytes: &[u8],
     content_type: Option<&str>,
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions {
         pages,
         base_url,

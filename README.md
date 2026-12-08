@@ -168,7 +168,7 @@ Every document is treated as untrusted. Memory, nesting and decompressed size ar
 | Invalid selector | a selector in `include` or `exclude` is not supported |
 | Unreadable | the bytes are not a readable document of their format |
 
-Rust returns `ExtractError`, with one unreadable variant per format. Python raises `ParserError` with these as its `kind`. TypeScript rejects with an `Error` whose message says which. The CLI prints the message and exits with status 1.
+Rust returns `ParseError`, with one unreadable variant per format. Python raises `ParserError` with these as its `kind`. TypeScript rejects with an `Error` whose message says which. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

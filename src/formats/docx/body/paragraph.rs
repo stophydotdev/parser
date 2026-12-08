@@ -3,7 +3,7 @@ mod inline;
 use quick_xml::events::Event;
 
 use super::{Kind, Paragraph, Parser, Stream};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::docx::numbering::Marker;
 use crate::formats::docx::pages::Mark;
 use crate::formats::docx::styles::{
@@ -14,7 +14,7 @@ use crate::model::Block;
 use crate::render::Inline;
 
 impl Parser<'_, '_> {
-    pub(super) fn paragraph(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+    pub(super) fn paragraph(&mut self, out: &mut Stream) -> Result<(), ParseError> {
         let mut properties = ParagraphProperties::default();
         let mut event = self.next()?;
         while matches!(event, Event::Text(_) | Event::Comment(_)) {
@@ -63,7 +63,7 @@ impl Parser<'_, '_> {
                     "AlternateContent" => drop(paragraph.alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(ParseError::InvalidDocx),
                 _ => {}
             }
             event = self.next()?;

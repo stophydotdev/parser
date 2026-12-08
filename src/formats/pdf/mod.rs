@@ -9,12 +9,12 @@ mod tables;
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, Ocr, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, Ocr, ParseError, render};
 
 pub(super) fn extract(
     pdf: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions { pages, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
@@ -22,8 +22,8 @@ pub(super) fn extract(
 
     let read = |document: &PdfDocument, number: usize| {
         let failed = |error: Error| match error {
-            Error::EncryptedPdf => ExtractError::Protected,
-            _ => ExtractError::PageFailed { page: number },
+            Error::EncryptedPdf => ParseError::Protected,
+            _ => ParseError::PageFailed { page: number },
         };
         let spans = page::spans(document, number - 1).map_err(failed)?;
         let ocr = if spans.is_empty() {
@@ -38,7 +38,7 @@ pub(super) fn extract(
             .map(|(_, bottom, _, top)| (bottom, top));
         Ok((number, lines::lines(spans), drawing, bounds, ocr))
     };
-    let pages: Vec<Result<_, ExtractError>> = if pages.start() == pages.end() {
+    let pages: Vec<Result<_, ParseError>> = if pages.start() == pages.end() {
         pages.map(|number| read(&document, number)).collect()
     } else {
         pages
@@ -47,7 +47,7 @@ pub(super) fn extract(
                 || open(pdf),
                 |copy, number| match copy {
                     Ok(copy) => read(copy, number),
-                    Err(_) => Err(ExtractError::PageFailed { page: number }),
+                    Err(_) => Err(ParseError::PageFailed { page: number }),
                 },
             )
             .collect()
@@ -74,7 +74,7 @@ pub(super) fn extract(
 
 /// Opens and unlocks a PDF. Every thread reading pages opens its own copy, because pdf_oxide
 /// returns different text from run to run when threads share one document.
-fn open(pdf: &[u8]) -> Result<PdfDocument, ExtractError> {
+fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
         && (!matches!(document.authenticate(b""), Ok(true))
@@ -82,14 +82,14 @@ fn open(pdf: &[u8]) -> Result<PdfDocument, ExtractError> {
                 .permissions()
                 .is_some_and(|permissions| !permissions.copy))
     {
-        return Err(ExtractError::Protected);
+        return Err(ParseError::Protected);
     }
     Ok(document)
 }
 
-fn open_error(error: &Error) -> ExtractError {
+fn open_error(error: &Error) -> ParseError {
     match error {
-        Error::EncryptedPdf => ExtractError::Protected,
-        _ => ExtractError::InvalidPdf,
+        Error::EncryptedPdf => ParseError::Protected,
+        _ => ParseError::InvalidPdf,
     }
 }

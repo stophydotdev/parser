@@ -6,7 +6,7 @@ use super::package::Document;
 use super::styles::Styles;
 use super::xml::{Body, attribute, attributes, count};
 use super::{Budget, Paged, Pages, budget};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::xlsx::table::without_empty_columns;
 use crate::model::Block;
 
@@ -18,7 +18,7 @@ pub(super) fn read(
     document: &mut Document<'_>,
     styles: &mut Styles,
     wanted: Pages,
-) -> Result<Paged, ExtractError> {
+) -> Result<Paged, ParseError> {
     let mut sheets = Sheets {
         wanted,
         total: 0,
@@ -94,7 +94,7 @@ enum Kind {
 }
 
 impl Body for Sheets {
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError> {
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ParseError> {
         let parent = self.stack.last().copied();
         let node = match (element.name().as_ref(), self.sheet.as_mut()) {
             ("table:table", None) => {
@@ -210,7 +210,7 @@ impl Body for Sheets {
         Ok(true)
     }
 
-    fn close(&mut self, _: &Styles) -> Result<(), ExtractError> {
+    fn close(&mut self, _: &Styles) -> Result<(), ParseError> {
         let node = self.stack.pop();
         let Some(sheet) = &mut self.sheet else {
             return Ok(());
@@ -352,7 +352,7 @@ fn layout(
     name: &str,
     cells: Vec<(u32, u32, String)>,
     budget: &mut Budget,
-) -> Result<Vec<Block>, ExtractError> {
+) -> Result<Vec<Block>, ParseError> {
     let mut columns: Vec<u32> = cells.iter().map(|(_, column, _)| *column).collect();
     columns.sort_unstable();
     columns.dedup();

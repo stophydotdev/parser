@@ -1,6 +1,6 @@
 use super::paragraph::{Levels, Paragraph, levels, text_body};
 use super::xml::{Node, Result, Xml, attrs, flag, integer, local, prefixed_attr, truthy};
-use crate::ExtractError;
+use crate::ParseError;
 
 pub(super) const MAX_SHAPES: usize = 10_000;
 const MAX_GROUP_DEPTH: usize = 64;
@@ -160,7 +160,7 @@ fn tree(
             }
             "grpSp" => {
                 match tree(xml, transform, depth + 1, shapes, budget) {
-                    Err(ExtractError::TooLarge) => over_limit = true,
+                    Err(ParseError::TooLarge) => over_limit = true,
                     result => result?,
                 }
                 true
@@ -181,7 +181,7 @@ fn tree(
         })
     })?;
     if over_limit {
-        return Err(ExtractError::TooLarge);
+        return Err(ParseError::TooLarge);
     }
     Ok(())
 }

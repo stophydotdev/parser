@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use quick_xml::events::BytesStart;
 
 use super::{Kind, Paragraph, Parser, Stream};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::docx::body::Field;
 use crate::formats::docx::fields::{hyperlink_target, is_page_number};
 use crate::formats::docx::styles::{RunProperties, read_run_properties};
@@ -19,7 +19,7 @@ impl Parser<'_, '_> {
         out: &mut Stream,
         paragraph: &mut Paragraph,
         element: &BytesStart<'_>,
-    ) -> Result<(), ExtractError> {
+    ) -> Result<(), ParseError> {
         match element.local_name().as_ref() {
             "r" => paragraph.run = paragraph.base,
             "rPr" => {

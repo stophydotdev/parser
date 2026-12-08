@@ -1,5 +1,5 @@
 use super::archive::{Gathered, MAX_FILES};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, decode};
+use crate::{ExtractOptions, ExtractedDocument, ParseError, decode};
 
 const BLOCK: usize = 512;
 
@@ -15,7 +15,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let mut gathered = Gathered::default();
     let mut long_name = None;
     let mut files = 0;
@@ -26,7 +26,7 @@ pub(super) fn extract(
         }
         let Some(size) = size(&header[124..136]).filter(|_| checksum_matches(header)) else {
             if at == 0 {
-                return Err(ExtractError::InvalidTar);
+                return Err(ParseError::InvalidTar);
             }
             break;
         };

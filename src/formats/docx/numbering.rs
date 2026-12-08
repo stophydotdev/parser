@@ -6,7 +6,7 @@ use quick_xml::events::Event;
 
 use super::styles::Styles;
 use super::xml::{is_on, next, number, skip};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::attr;
 use crate::formats::rtf::parser::blocks::roman;
 
@@ -125,7 +125,7 @@ enum Target {
 }
 
 impl Numbering {
-    pub(super) fn parse(xml: &str, styles: &Styles) -> Result<Self, ExtractError> {
+    pub(super) fn parse(xml: &str, styles: &Styles) -> Result<Self, ParseError> {
         let mut reader = Reader::from_str(xml);
         let mut numbering = Self::default();
         let mut target: Option<Target> = None;

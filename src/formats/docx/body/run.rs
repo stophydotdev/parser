@@ -1,7 +1,7 @@
 use quick_xml::events::BytesStart;
 
 use super::{Field, Paragraph, Parser};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::docx::fields::{hyperlink_target, is_page_number};
 use crate::formats::docx::xml::{is_on, scan};
 use crate::formats::ooxml::attr;
@@ -109,7 +109,7 @@ impl Parser<'_, '_> {
     }
 
     /// Reads the form field data inside a `fldChar` just opened, returning a checkbox's state.
-    pub(super) fn form_checkbox(&mut self) -> Result<Option<bool>, ExtractError> {
+    pub(super) fn form_checkbox(&mut self) -> Result<Option<bool>, ParseError> {
         let (mut checkbox, mut default, mut checked) = (false, false, None);
         scan(self, "fldChar", |_, element, _| {
             match element.local_name().as_ref() {
@@ -123,7 +123,7 @@ impl Parser<'_, '_> {
         Ok(checkbox.then(|| checked.unwrap_or(default)))
     }
 
-    pub(super) fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), ExtractError> {
+    pub(super) fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), ParseError> {
         let (mut description, mut decorative, mut picture) = (String::new(), false, false);
         scan(self, "drawing", |parser, element, open| {
             match element.local_name().as_ref() {
@@ -149,7 +149,7 @@ impl Parser<'_, '_> {
     }
 
     /// Reads legacy VML content, such as `w:pict`, through the end tag named `end`.
-    pub(super) fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ExtractError> {
+    pub(super) fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ParseError> {
         let (mut description, mut picture) = (String::new(), false);
         scan(self, end, |parser, element, open| {
             match element.local_name().as_ref() {
@@ -190,10 +190,10 @@ impl Parser<'_, '_> {
 
     /// Charges a relationship target against the budget that stops a file from citing one
     /// long target many times to inflate its output.
-    pub(super) fn copy_target(&mut self, target: Option<&str>) -> Result<(), ExtractError> {
+    pub(super) fn copy_target(&mut self, target: Option<&str>) -> Result<(), ParseError> {
         self.target_bytes += target.map_or(0, str::len);
         if self.target_bytes > MAX_TARGET_BYTES {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         Ok(())
     }

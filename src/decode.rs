@@ -3,7 +3,7 @@ use std::io::Read;
 
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFINED};
 
-use crate::ExtractError;
+use crate::ParseError;
 
 const MAX_DECODED_BYTES: u64 = 256 << 20;
 const META_SCAN_BYTES: usize = 16 << 10;
@@ -20,7 +20,7 @@ pub(crate) struct Body<'a> {
 ///
 /// Bytes that are not an HTTP response pass through, except that a gzip or zstd stream is
 /// recognized by its magic number and expanded.
-pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ExtractError> {
+pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ParseError> {
     let Some((status, headers, payload)) = response(input) else {
         let bytes = match sniffed_coding(input) {
             Some(coding) => Cow::Owned(expand(coding, input)?),
@@ -153,7 +153,7 @@ fn looks_like_text(bytes: &[u8]) -> bool {
         .is_some_and(|&byte| byte == b'<')
 }
 
-fn expand(coding: Coding, input: &[u8]) -> Result<Vec<u8>, ExtractError> {
+fn expand(coding: Coding, input: &[u8]) -> Result<Vec<u8>, ParseError> {
     let mut output = Vec::with_capacity(input.len().saturating_mul(4));
     let read = match coding {
         Coding::Gzip => read_all(flate2::read::MultiGzDecoder::new(input), &mut output),
@@ -176,7 +176,7 @@ fn expand(coding: Coding, input: &[u8]) -> Result<Vec<u8>, ExtractError> {
     };
     match read {
         Ok(()) => Ok(output),
-        Err(_) => Err(ExtractError::Undecodable),
+        Err(_) => Err(ParseError::Undecodable),
     }
 }
 
@@ -348,7 +348,7 @@ mod tests {
             b"<html>plain</html>"
         );
         let broken = b"HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\n\r\n\x1f\x8b\x08garbage";
-        assert_eq!(body(broken).err(), Some(ExtractError::Undecodable));
+        assert_eq!(body(broken).err(), Some(ParseError::Undecodable));
     }
 
     #[test]

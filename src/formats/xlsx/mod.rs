@@ -16,7 +16,7 @@ use xml::{Tag, walk};
 
 use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
 pub(super) const MAX_CELLS: usize = 4_000_000;
@@ -33,12 +33,12 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions { pages, .. } = options;
     let mut package = Package::open(bytes, Kind::Xlsx)?;
-    let part = package.main_part()?.ok_or(ExtractError::InvalidWorkbook)?;
+    let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
-    let workbook = workbook::read(&mut package.xml(&part)?.ok_or(ExtractError::InvalidWorkbook)?)?;
+    let workbook = workbook::read(&mut package.xml(&part)?.ok_or(ParseError::InvalidWorkbook)?)?;
     let mut budget = Budget {
         cells: MAX_CELLS,
         text: MAX_TEXT_BYTES,
@@ -115,7 +115,7 @@ pub(super) fn extract(
             }
             Ok(ExtractedPage::new(number, render::markdown(&blocks)))
         })
-        .collect::<Result<_, ExtractError>>()?;
+        .collect::<Result<_, ParseError>>()?;
     Ok(ExtractedDocument::new(total_pages, pages))
 }
 
@@ -124,7 +124,7 @@ fn links(
     relationships: &Relationships,
     links: &[(u32, u32, String)],
     budget: &mut Budget,
-) -> Result<table::Links, ExtractError> {
+) -> Result<table::Links, ParseError> {
     let mut resolved = table::Links::new();
     for (row, column, id) in links {
         if let Some(url) = relationships.external(id).filter(|url| is_safe_url(url)) {
@@ -140,7 +140,7 @@ fn headers(
     package: &mut Package<'_>,
     relationships: &Relationships,
     tables: &[String],
-) -> Result<Vec<Range>, ExtractError> {
+) -> Result<Vec<Range>, ParseError> {
     let mut headers = Vec::new();
     for id in tables {
         let Some(target) = relationships.target(id).map(str::to_owned) else {
@@ -181,16 +181,13 @@ pub(super) struct Budget {
 }
 
 impl Budget {
-    pub(super) fn cells(&mut self, count: usize) -> Result<(), ExtractError> {
-        self.cells = self
-            .cells
-            .checked_sub(count)
-            .ok_or(ExtractError::TooLarge)?;
+    pub(super) fn cells(&mut self, count: usize) -> Result<(), ParseError> {
+        self.cells = self.cells.checked_sub(count).ok_or(ParseError::TooLarge)?;
         Ok(())
     }
 
-    pub(super) fn text(&mut self, bytes: usize) -> Result<(), ExtractError> {
-        self.text = self.text.checked_sub(bytes).ok_or(ExtractError::TooLarge)?;
+    pub(super) fn text(&mut self, bytes: usize) -> Result<(), ParseError> {
+        self.text = self.text.checked_sub(bytes).ok_or(ParseError::TooLarge)?;
         Ok(())
     }
 }
