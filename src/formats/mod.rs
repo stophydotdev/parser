@@ -1,6 +1,8 @@
 mod csv;
 mod docx;
 mod feed;
+#[cfg(feature = "html")]
+mod html;
 mod odf;
 mod ooxml;
 mod pdf;
@@ -36,13 +38,33 @@ pub enum Format {
     Ods,
     /// An OpenDocument presentation or template, packaged or flat (`.odp`, `.otp`, `.fodp`).
     Odp,
+    /// A web page, which converts to one page of Markdown.
+    #[cfg(feature = "html")]
+    Html,
 }
 
 impl Format {
     /// Identifies a format from the document's own bytes. Delimited text is
     /// recognized only when it is clearly a table; pass a format hint for anything
     /// less obvious.
+    ///
+    /// With the `html` feature, raw HTTP responses and compressed bodies are decoded
+    /// first, and a `text/html` response is a web page even without an `<html>` tag.
     pub fn detect(bytes: &[u8]) -> Option<Self> {
+        #[cfg(feature = "html")]
+        {
+            let body = crate::decode::body(bytes).ok()?;
+            Self::sniff(&body.bytes, body.content_type)
+        }
+        #[cfg(not(feature = "html"))]
+        Self::sniff(bytes, None)
+    }
+
+    #[cfg_attr(
+        not(feature = "html"),
+        expect(unused_variables, reason = "only web pages carry a content type")
+    )]
+    fn sniff(bytes: &[u8], content_type: Option<&str>) -> Option<Self> {
         if pptx::is_presentation(bytes) {
             return Some(Self::Pptx);
         }
@@ -65,6 +87,10 @@ impl Format {
         if feed::detect(bytes) {
             return Some(Self::Feed);
         }
+        #[cfg(feature = "html")]
+        if html::detect(bytes, content_type) {
+            return Some(Self::Html);
+        }
         csv::sniff(bytes)
     }
 }
@@ -72,7 +98,18 @@ impl Format {
 /// Converts a document to Markdown, one page at a time. Reads the format named in
 /// `options`, or detects it, and treats unrecognized bytes as a PDF.
 pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
-    match options.format.or_else(|| Format::detect(bytes)) {
+    #[cfg(feature = "html")]
+    let body = crate::decode::body(bytes)?;
+    #[cfg(feature = "html")]
+    let (bytes, content_type) = (body.bytes.as_ref(), body.content_type);
+    #[cfg(not(feature = "html"))]
+    let content_type = None;
+    match options
+        .format
+        .or_else(|| Format::sniff(bytes, content_type))
+    {
+        #[cfg(feature = "html")]
+        Some(Format::Html) => html::extract(bytes, content_type, options),
         Some(Format::Pptx) => pptx::extract(bytes, options),
         Some(Format::Xlsx) => xlsx::extract(bytes, options),
         Some(Format::Docx) => docx::extract(bytes, options),

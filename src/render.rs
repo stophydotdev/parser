@@ -28,6 +28,8 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
             }
             Block::Grid(rows) => grid(&mut output, rows),
             Block::Image { alt } => image(&mut output, alt),
+            Block::Code { language, text } => code(&mut output, language.as_deref(), text),
+            Block::Quote(blocks) => quote(&mut output, blocks),
         }
     }
     output
@@ -164,6 +166,30 @@ fn image(output: &mut String, alt: &str) {
     output.push_str("![");
     output.push_str(&alt.replace(['[', ']'], "").replace('\n', " "));
     output.push_str("]()");
+}
+
+fn code(output: &mut String, language: Option<&str>, text: &str) {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    output.push_str(&fence);
+    output.push_str(language.unwrap_or_default());
+    output.push('\n');
+    output.push_str(text);
+    output.push('\n');
+    output.push_str(&fence);
+}
+
+fn quote(output: &mut String, blocks: &[Block]) {
+    for (index, line) in markdown(blocks).split('\n').enumerate() {
+        if index > 0 {
+            output.push('\n');
+        }
+        output.push('>');
+        if !line.is_empty() {
+            output.push(' ');
+            output.push_str(line);
+        }
+    }
 }
 
 fn is_ordered_marker(label: &str) -> bool {

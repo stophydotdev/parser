@@ -987,7 +987,9 @@ fn flatten(marks: Vec<Mark>) -> String {
     let mut parts = Vec::new();
     for mark in marks {
         match mark {
-            Mark::Block(Block::Paragraph(text) | Block::Heading { text, .. }) => parts.push(text),
+            Mark::Block(
+                Block::Paragraph(text) | Block::Heading { text, .. } | Block::Code { text, .. },
+            ) => parts.push(text),
             Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
                 row.into_iter()
                     .filter(|cell| !cell.is_empty())
@@ -1001,6 +1003,7 @@ fn flatten(marks: Vec<Mark>) -> String {
                     .collect::<Vec<_>>()
                     .join(" ")
             })),
+            Mark::Block(Block::Quote(blocks)) => parts.push(crate::render::markdown(&blocks)),
             Mark::Block(Block::List(items)) => {
                 parts.extend(
                     items

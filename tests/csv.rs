@@ -43,6 +43,9 @@ fn does_not_mistake_prose_or_markup_for_a_table() {
     let html = b"<html><body><p>a, b, c</p>\n<p>d, e, f</p>\n<p>g, h, i</p></body></html>";
     let json = b"{\"a\":1,\"b\":2}\n{\"a\":3,\"b\":4}\n{\"a\":5,\"b\":6}\n";
     for bytes in [&prose[..], html, json] {
-        assert_eq!(Format::detect(bytes), None);
+        assert!(!matches!(
+            Format::detect(bytes),
+            Some(Format::Csv | Format::Tsv)
+        ));
     }
 }

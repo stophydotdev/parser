@@ -92,7 +92,10 @@ fn detects_packages_templates_and_flat_documents() {
 
     let drawing = package("application/vnd.oasis.opendocument.graphics", &[]);
     assert_eq!(Format::detect(&drawing), None);
-    assert_eq!(Format::detect(b"<?xml version=\"1.0\"?><html/>"), None);
+    assert!(!matches!(
+        Format::detect(b"<?xml version=\"1.0\"?><html/>"),
+        Some(Format::Odt | Format::Ods | Format::Odp)
+    ));
 }
 
 #[test]

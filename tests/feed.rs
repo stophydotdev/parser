@@ -219,7 +219,7 @@ fn detects_feeds_from_the_root_element() {
         b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
         b"not xml",
     ] {
-        assert_eq!(Format::detect(bytes), None);
+        assert_ne!(Format::detect(bytes), Some(Format::Feed));
     }
 }
 

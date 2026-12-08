@@ -1,3 +1,5 @@
+#[cfg(feature = "html")]
+mod decode;
 mod formats;
 mod model;
 mod render;
@@ -10,6 +12,10 @@ pub struct ExtractOptions {
     /// Reads the bytes as this format instead of detecting it. CSV and TSV have no
     /// magic bytes, so callers that know the format should say so.
     pub format: Option<Format>,
+    /// The web page's address, used to resolve relative links and images.
+    pub base_url: Option<String>,
+    /// Converts the whole web page instead of only its main content.
+    pub whole_page: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -54,4 +60,6 @@ pub enum ExtractError {
     InvalidRtf,
     #[error("OpenDocument file is unreadable")]
     InvalidOpenDocument,
+    #[error("response body could not be decompressed")]
+    Undecodable,
 }

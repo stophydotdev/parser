@@ -260,7 +260,11 @@ fn title(blocks: &[Block]) -> String {
         match block {
             Block::Paragraph(text) | Block::Heading { text, .. } => parts.push(text.as_str()),
             Block::List(items) => parts.extend(items.iter().map(|item| item.text.as_str())),
-            Block::Table(_) | Block::Grid(_) | Block::Image { .. } => {}
+            Block::Table(_)
+            | Block::Grid(_)
+            | Block::Image { .. }
+            | Block::Code { .. }
+            | Block::Quote(_) => {}
         }
     }
     parts

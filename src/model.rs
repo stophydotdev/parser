@@ -19,6 +19,13 @@ pub(crate) enum Block {
     Image {
         alt: String,
     },
+    /// Preformatted text, such as source code, kept verbatim.
+    Code {
+        language: Option<String>,
+        text: String,
+    },
+    /// Blocks quoted from another source.
+    Quote(Vec<Block>),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

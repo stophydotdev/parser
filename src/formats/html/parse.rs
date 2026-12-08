@@ -1,0 +1,1045 @@
+use memchr::{memchr, memmem};
+
+use super::classify;
+use super::tag::Tag;
+
+/// A byte range of [`Document::text`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(super) struct Span {
+    pub start: u32,
+    pub end: u32,
+}
+
+impl Span {
+    pub(super) fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+}
+
+/// Hidden by the `hidden` attribute, `aria-hidden` or an inline style.
+pub(super) const HIDDEN: u32 = 1 << 16;
+/// Content that a browser does not show as text, such as `<noscript>` or `<select>`.
+pub(super) const DROPPED: u32 = 1 << 17;
+/// `role="main"`.
+pub(super) const ROLE_MAIN: u32 = 1 << 18;
+/// A landmark role for navigation, banners, sidebars, dialogs or menus.
+pub(super) const ROLE_CHROME: u32 = 1 << 19;
+/// `itemprop="articleBody"`.
+pub(super) const ARTICLE_BODY: u32 = 1 << 20;
+/// A text node of only whitespace, kept without its characters.
+pub(super) const SPACE: u32 = 1 << 21;
+/// `role="presentation"` or `role="none"`.
+pub(super) const PRESENTATION: u32 = 1 << 22;
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Node {
+    pub tag: Tag,
+    pub flags: u32,
+    pub parent: u32,
+    /// One past the index of the last node in this node's subtree.
+    pub end: u32,
+    /// Text of a text node, `href` of a link, or `src` of an image.
+    pub value: Span,
+    /// `alt` of an image, or the language of a code block.
+    pub label: Span,
+    name: u32,
+}
+
+/// A parsed page: nodes in document order, so every subtree is a contiguous range.
+pub(super) struct Document {
+    pub nodes: Vec<Node>,
+    pub text: String,
+    pub title: Span,
+    pub base: Span,
+}
+
+impl Document {
+    pub(super) fn str(&self, span: Span) -> &str {
+        self.text
+            .get(span.start as usize..span.end as usize)
+            .unwrap_or_default()
+    }
+}
+
+const MAX_DEPTH: usize = 400;
+
+pub(super) fn parse(html: &str) -> Document {
+    let mut parser = Parser {
+        html,
+        src: html.as_bytes(),
+        document: Document {
+            nodes: Vec::with_capacity(html.len() / 40),
+            text: String::with_capacity(html.len() / 4),
+            title: Span::default(),
+            base: Span::default(),
+        },
+        stack: vec![0],
+        dropped: 0,
+        preformatted: 0,
+        paragraphs: 0,
+        anchors: 0,
+    };
+    parser.document.nodes.push(Node {
+        tag: Tag::Root,
+        flags: 0,
+        parent: 0,
+        end: 0,
+        value: Span::default(),
+        label: Span::default(),
+        name: 0,
+    });
+    parser.run();
+    while parser.stack.len() > 1 {
+        parser.pop();
+    }
+    let end = parser.document.nodes.len() as u32;
+    parser.document.nodes[0].end = end;
+    parser.document
+}
+
+struct Parser<'a> {
+    html: &'a str,
+    src: &'a [u8],
+    document: Document,
+    stack: Vec<u32>,
+    dropped: usize,
+    preformatted: usize,
+    /// Open `<p>` and `<a>` elements, so most start tags skip the search for one to close.
+    paragraphs: usize,
+    anchors: usize,
+}
+
+#[derive(Default)]
+struct Attributes {
+    class: Option<(usize, usize)>,
+    id: Option<(usize, usize)>,
+    role: Option<(usize, usize)>,
+    style: Option<(usize, usize)>,
+    itemprop: Option<(usize, usize)>,
+    href: Option<(usize, usize)>,
+    src: Option<(usize, usize)>,
+    lazy_src: Option<(usize, usize)>,
+    srcset: Option<(usize, usize)>,
+    alt: Option<(usize, usize)>,
+    aria_hidden: Option<(usize, usize)>,
+    hidden: bool,
+}
+
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
+}
+
+impl Parser<'_> {
+    fn run(&mut self) {
+        let len = self.src.len();
+        let mut text_start = 0;
+        let mut scan = 0;
+        while scan < len {
+            let Some(offset) = memchr(b'<', &self.src[scan..]) else {
+                break;
+            };
+            let lt = scan + offset;
+            let next = self.src.get(lt + 1).copied().unwrap_or(0);
+            let after = self.src.get(lt + 2).copied().unwrap_or(0);
+            let resume = if next.is_ascii_alphabetic() {
+                self.text(text_start, lt);
+                self.start_tag(lt)
+            } else if next == b'/' && after.is_ascii_alphabetic() {
+                self.text(text_start, lt);
+                self.end_tag(lt)
+            } else if next == b'!' {
+                self.text(text_start, lt);
+                self.declaration(lt)
+            } else if next == b'?' || (next == b'/' && after != 0) {
+                self.text(text_start, lt);
+                self.skip_past(lt, b'>')
+            } else {
+                scan = lt + 1;
+                continue;
+            };
+            text_start = resume;
+            scan = resume;
+        }
+        self.text(text_start, len);
+    }
+
+    fn skip_past(&self, from: usize, byte: u8) -> usize {
+        memchr(byte, &self.src[from..]).map_or(self.src.len(), |offset| from + offset + 1)
+    }
+
+    fn declaration(&mut self, lt: usize) -> usize {
+        let rest = &self.src[lt..];
+        if rest.starts_with(b"<!--") {
+            if rest[4..].starts_with(b">") {
+                return lt + 5;
+            }
+            if rest[4..].starts_with(b"->") {
+                return lt + 6;
+            }
+            return memmem::find(&rest[4..], b"-->").map_or(self.src.len(), |end| lt + 4 + end + 3);
+        }
+        if rest.starts_with(b"<![CDATA[") {
+            return memmem::find(rest, b"]]>").map_or(self.src.len(), |end| lt + end + 3);
+        }
+        self.skip_past(lt, b'>')
+    }
+
+    fn start_tag(&mut self, lt: usize) -> usize {
+        let src = self.src;
+        let len = src.len();
+        let mut at = lt + 1;
+        while at < len && !is_space(src[at]) && src[at] != b'/' && src[at] != b'>' {
+            at += 1;
+        }
+        let name = &src[lt + 1..at];
+        let tag = Tag::from_name(name);
+        let mut attributes = Attributes::default();
+        let mut self_closing = false;
+        loop {
+            while at < len && is_space(src[at]) {
+                at += 1;
+            }
+            match src.get(at) {
+                None => return len,
+                Some(b'>') => {
+                    at += 1;
+                    break;
+                }
+                Some(b'/') => {
+                    at += 1;
+                    self_closing = src.get(at) == Some(&b'>');
+                    continue;
+                }
+                Some(_) => self_closing = false,
+            }
+            let name_start = at;
+            at += 1;
+            while at < len && !is_space(src[at]) && !matches!(src[at], b'/' | b'>' | b'=') {
+                at += 1;
+            }
+            let attribute = &src[name_start..at];
+            while at < len && is_space(src[at]) {
+                at += 1;
+            }
+            let mut value = (at, at);
+            if src.get(at) == Some(&b'=') {
+                at += 1;
+                while at < len && is_space(src[at]) {
+                    at += 1;
+                }
+                if let Some(&quote @ (b'"' | b'\'')) = src.get(at) {
+                    let start = at + 1;
+                    let Some(end) = memchr(quote, &src[start..]) else {
+                        return len;
+                    };
+                    value = (start, start + end);
+                    at = start + end + 1;
+                } else {
+                    let start = at;
+                    while at < len && !is_space(src[at]) && src[at] != b'>' {
+                        at += 1;
+                    }
+                    value = (start, at);
+                }
+            }
+            attributes.record(attribute, value);
+        }
+        match tag {
+            Tag::Script
+            | Tag::Style
+            | Tag::Xmp
+            | Tag::Iframe
+            | Tag::Noembed
+            | Tag::Noframes
+            | Tag::Textarea => self.skip_raw(at, name),
+            Tag::Title => {
+                let end = self.raw_end(at, name);
+                if self.document.title.is_empty() {
+                    self.document.title = self.decoded(at, end.0, false);
+                }
+                end.1
+            }
+            Tag::Plaintext => len,
+            Tag::Svg | Tag::Math | Tag::Template if !self_closing => self.skip_nested(at, name),
+            Tag::Svg
+            | Tag::Math
+            | Tag::Template
+            | Tag::Html
+            | Tag::Head
+            | Tag::Body
+            | Tag::Meta
+            | Tag::Link => at,
+            Tag::Base => {
+                if let Some((start, end)) = attributes.href
+                    && self.document.base.is_empty()
+                {
+                    self.document.base = self.decoded(start, end, true);
+                }
+                at
+            }
+            _ => {
+                self.open(tag, name, &attributes, self_closing);
+                at
+            }
+        }
+    }
+
+    fn raw_end(&self, from: usize, name: &[u8]) -> (usize, usize) {
+        let src = self.src;
+        let mut at = from;
+        while let Some(offset) = memchr(b'<', &src[at..]) {
+            let start = at + offset + 2;
+            if src.get(start - 1) != Some(&b'/') {
+                at = start - 1;
+                continue;
+            }
+            let end = start + name.len();
+            if src.len() >= end
+                && src[start..end].eq_ignore_ascii_case(name)
+                && src
+                    .get(end)
+                    .is_none_or(|&byte| is_space(byte) || matches!(byte, b'/' | b'>'))
+            {
+                return (at + offset, self.skip_past(end, b'>'));
+            }
+            at = start;
+        }
+        (src.len(), src.len())
+    }
+
+    fn skip_raw(&self, from: usize, name: &[u8]) -> usize {
+        self.raw_end(from, name).1
+    }
+
+    fn skip_nested(&self, from: usize, name: &[u8]) -> usize {
+        let src = self.src;
+        let mut depth = 1usize;
+        let mut at = from;
+        while let Some(offset) = memchr(b'<', &src[at..]) {
+            let lt = at + offset;
+            let closing = src.get(lt + 1) == Some(&b'/');
+            let start = lt + 1 + usize::from(closing);
+            let end = start + name.len();
+            at = lt + 1;
+            if src.len() < end
+                || !src[start..end].eq_ignore_ascii_case(name)
+                || src
+                    .get(end)
+                    .is_some_and(|&byte| !is_space(byte) && !matches!(byte, b'/' | b'>'))
+            {
+                continue;
+            }
+            let close = self.skip_past(end, b'>');
+            if closing {
+                depth -= 1;
+                if depth == 0 {
+                    return close;
+                }
+            } else if src.get(close.saturating_sub(2)) != Some(&b'/') {
+                depth += 1;
+            }
+            at = close;
+        }
+        src.len()
+    }
+
+    fn end_tag(&mut self, lt: usize) -> usize {
+        let src = self.src;
+        let mut at = lt + 2;
+        while at < src.len() && !is_space(src[at]) && src[at] != b'/' && src[at] != b'>' {
+            at += 1;
+        }
+        let name = &src[lt + 2..at];
+        let resume = self.skip_past(at, b'>');
+        let tag = Tag::from_name(name);
+        self.close(
+            tag,
+            if tag == Tag::Other {
+                name_hash(name)
+            } else {
+                0
+            },
+        );
+        resume
+    }
+
+    fn decoded(&mut self, start: usize, end: usize, attribute: bool) -> Span {
+        let from = self.document.text.len() as u32;
+        decode(&self.html[start..end], &mut self.document.text, attribute);
+        Span {
+            start: from,
+            end: self.document.text.len() as u32,
+        }
+    }
+
+    fn text(&mut self, start: usize, end: usize) {
+        if start >= end || self.dropped > 0 {
+            return;
+        }
+        let parent = self.top();
+        if self.preformatted == 0 && self.src[start..end].iter().all(|&byte| is_space(byte)) {
+            let last = self.document.nodes.len() - 1;
+            if self.document.nodes[last].tag == Tag::Text
+                && self.document.nodes[last].parent == parent
+            {
+                return;
+            }
+            self.push_text(parent, Span::default(), SPACE);
+            return;
+        }
+        let span = self.decoded(start, end, false);
+        self.push_text(parent, span, 0);
+    }
+
+    fn push_text(&mut self, parent: u32, value: Span, flags: u32) {
+        let index = self.document.nodes.len() as u32;
+        self.document.nodes.push(Node {
+            tag: Tag::Text,
+            flags,
+            parent,
+            end: index + 1,
+            value,
+            label: Span::default(),
+            name: 0,
+        });
+    }
+
+    fn top(&self) -> u32 {
+        self.stack.last().copied().unwrap_or(0)
+    }
+
+    fn top_tag(&self) -> Tag {
+        self.document.nodes[self.top() as usize].tag
+    }
+
+    fn pop(&mut self) {
+        let Some(index) = self.stack.pop() else {
+            return;
+        };
+        let end = self.document.nodes.len() as u32;
+        let node = &mut self.document.nodes[index as usize];
+        node.end = end;
+        if node.flags & DROPPED != 0 {
+            self.dropped -= 1;
+        }
+        match node.tag {
+            Tag::Pre => self.preformatted -= 1,
+            Tag::P => self.paragraphs -= 1,
+            Tag::A => self.anchors -= 1,
+            _ => {}
+        }
+    }
+
+    fn pop_to(&mut self, depth: usize) {
+        while self.stack.len() > depth.max(1) {
+            self.pop();
+        }
+    }
+
+    /// Finds the open element that `wanted` accepts, searching down to a `boundary` element.
+    fn in_scope(
+        &self,
+        wanted: impl Fn(Tag) -> bool,
+        boundary: impl Fn(Tag) -> bool,
+    ) -> Option<usize> {
+        for depth in (1..self.stack.len()).rev() {
+            let tag = self.document.nodes[self.stack[depth] as usize].tag;
+            if wanted(tag) {
+                return Some(depth);
+            }
+            if boundary(tag) {
+                return None;
+            }
+        }
+        None
+    }
+
+    fn close_paragraph(&mut self) {
+        if self.paragraphs == 0 {
+            return;
+        }
+        if let Some(depth) = self.in_scope(
+            |tag| tag == Tag::P,
+            |tag| tag.is_scope() || tag == Tag::Button,
+        ) {
+            self.pop_to(depth);
+        }
+    }
+
+    fn close_item(&mut self, items: &[Tag]) {
+        for depth in (1..self.stack.len()).rev() {
+            let tag = self.document.nodes[self.stack[depth] as usize].tag;
+            if items.contains(&tag) {
+                self.pop_to(depth);
+                return;
+            }
+            if tag.is_special() && !matches!(tag, Tag::Address | Tag::Div | Tag::P) {
+                return;
+            }
+        }
+    }
+
+    fn close_in_table(&mut self, targets: &[Tag]) {
+        if let Some(depth) = self.in_scope(
+            |tag| targets.contains(&tag),
+            |tag| matches!(tag, Tag::Root | Tag::Html | Tag::Table | Tag::Template),
+        ) {
+            self.pop_to(depth);
+        }
+    }
+
+    fn open(&mut self, tag: Tag, name: &[u8], attributes: &Attributes, self_closing: bool) {
+        if tag.closes_paragraph() {
+            self.close_paragraph();
+        }
+        match tag {
+            Tag::Li => self.close_item(&[Tag::Li]),
+            Tag::Dd | Tag::Dt => self.close_item(&[Tag::Dd, Tag::Dt]),
+            _ if tag.is_heading() && self.top_tag().is_heading() => self.pop(),
+            Tag::A if self.anchors > 0 => {
+                if let Some(depth) = self.in_scope(|tag| tag == Tag::A, Tag::is_scope) {
+                    self.pop_to(depth);
+                }
+            }
+            Tag::Td | Tag::Th => self.close_in_table(&[Tag::Td, Tag::Th]),
+            Tag::Tr => self.close_in_table(&[Tag::Tr]),
+            Tag::Tbody | Tag::Thead | Tag::Tfoot => {
+                self.close_in_table(&[Tag::Tbody, Tag::Thead, Tag::Tfoot]);
+            }
+            Tag::Option if self.top_tag() == Tag::Option => self.pop(),
+            Tag::Optgroup => self.close_in_table(&[Tag::Option, Tag::Optgroup]),
+            _ => {}
+        }
+        let parent = self.top();
+        let mut flags = attributes.flags(self.src);
+        if tag.is_hidden_content()
+            && !(tag == Tag::Button && self.in_scope(Tag::is_heading, Tag::is_scope).is_some())
+        {
+            flags |= DROPPED;
+        }
+        let (value, label) = self.values(tag, attributes);
+        let index = self.document.nodes.len() as u32;
+        self.document.nodes.push(Node {
+            tag,
+            flags,
+            parent,
+            end: index + 1,
+            value,
+            label,
+            name: if tag == Tag::Other {
+                name_hash(name)
+            } else {
+                0
+            },
+        });
+        let opens = !tag.is_void() && !(self_closing && tag == Tag::Other);
+        if opens && self.stack.len() < MAX_DEPTH {
+            self.stack.push(index);
+            if flags & DROPPED != 0 {
+                self.dropped += 1;
+            }
+            match tag {
+                Tag::Pre => self.preformatted += 1,
+                Tag::P => self.paragraphs += 1,
+                Tag::A => self.anchors += 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn values(&mut self, tag: Tag, attributes: &Attributes) -> (Span, Span) {
+        match tag {
+            Tag::A | Tag::Area => {
+                let href = attributes
+                    .href
+                    .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
+                (href, Span::default())
+            }
+            Tag::Img => {
+                let source = attributes
+                    .lazy_src
+                    .or(attributes.src.filter(|&(start, end)| {
+                        !self.src[start..end].starts_with(b"data:") && end > start
+                    }))
+                    .or(attributes.srcset.and_then(|(start, end)| {
+                        let set = &self.src[start..end];
+                        let first = set
+                            .iter()
+                            .position(|&byte| !is_space(byte))
+                            .unwrap_or(set.len());
+                        let last = set[first..]
+                            .iter()
+                            .position(|&byte| is_space(byte) || byte == b',')
+                            .map_or(set.len(), |length| first + length);
+                        (last > first).then_some((start + first, start + last))
+                    }));
+                let source = source
+                    .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
+                let alt = attributes
+                    .alt
+                    .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
+                (source, alt)
+            }
+            Tag::Pre | Tag::Code => {
+                let html = self.html;
+                let Some(name) = attributes
+                    .class
+                    .and_then(|(start, end)| language(&html[start..end]))
+                else {
+                    return (Span::default(), Span::default());
+                };
+                let from = self.document.text.len() as u32;
+                self.document.text.push_str(name);
+                let label = Span {
+                    start: from,
+                    end: self.document.text.len() as u32,
+                };
+                (Span::default(), label)
+            }
+            _ => (Span::default(), Span::default()),
+        }
+    }
+
+    fn close(&mut self, tag: Tag, hash: u32) {
+        match tag {
+            Tag::Html | Tag::Body | Tag::Head => {}
+            Tag::Br => self.open(Tag::Br, b"br", &Attributes::default(), false),
+            Tag::P => self.close_paragraph(),
+            Tag::Li => {
+                if let Some(depth) = self.in_scope(
+                    |tag| tag == Tag::Li,
+                    |tag| tag.is_scope() || matches!(tag, Tag::Ol | Tag::Ul),
+                ) {
+                    self.pop_to(depth);
+                }
+            }
+            _ if tag.is_heading() => {
+                if let Some(depth) = self.in_scope(Tag::is_heading, Tag::is_scope) {
+                    self.pop_to(depth);
+                }
+            }
+            _ if tag.is_special() => {
+                if let Some(depth) = self.in_scope(|open| open == tag, Tag::is_scope) {
+                    self.pop_to(depth);
+                }
+            }
+            _ => {
+                for depth in (1..self.stack.len()).rev() {
+                    let node = &self.document.nodes[self.stack[depth] as usize];
+                    if node.tag == tag && node.name == hash {
+                        self.pop_to(depth);
+                        return;
+                    }
+                    if node.tag.is_special() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Attributes {
+    fn record(&mut self, name: &[u8], value: (usize, usize)) {
+        let mut lower = [0u8; 16];
+        if name.len() > lower.len() {
+            return;
+        }
+        for (to, from) in lower.iter_mut().zip(name) {
+            *to = from.to_ascii_lowercase();
+        }
+        let slot = match &lower[..name.len()] {
+            b"class" => &mut self.class,
+            b"id" => &mut self.id,
+            b"role" => &mut self.role,
+            b"style" => &mut self.style,
+            b"itemprop" => &mut self.itemprop,
+            b"href" => &mut self.href,
+            b"src" => &mut self.src,
+            b"data-src" | b"data-lazy-src" | b"data-original" | b"data-lazy" => &mut self.lazy_src,
+            b"srcset" | b"data-srcset" => &mut self.srcset,
+            b"alt" => &mut self.alt,
+            b"hidden" => {
+                self.hidden = true;
+                return;
+            }
+            b"aria-hidden" => &mut self.aria_hidden,
+            _ => return,
+        };
+        if slot.is_none() {
+            *slot = Some(value);
+        }
+    }
+
+    fn flags(&self, src: &[u8]) -> u32 {
+        let value = |range: Option<(usize, usize)>| range.map(|(start, end)| &src[start..end]);
+        let mut flags = 0;
+        if let Some(class) = value(self.class) {
+            flags |= classify::signals(class);
+        }
+        if let Some(id) = value(self.id) {
+            flags |= classify::signals(id);
+        }
+        if self.hidden
+            || value(self.aria_hidden).is_some_and(|hidden| hidden.eq_ignore_ascii_case(b"true"))
+            || value(self.style).is_some_and(hides)
+        {
+            flags |= HIDDEN;
+        }
+        if let Some(role) = value(self.role) {
+            let is = |name: &[u8]| role.eq_ignore_ascii_case(name);
+            if is(b"main") {
+                flags |= ROLE_MAIN;
+            } else if is(b"presentation") || is(b"none") {
+                flags |= PRESENTATION;
+            } else if [
+                &b"navigation"[..],
+                b"menu",
+                b"menubar",
+                b"complementary",
+                b"banner",
+                b"contentinfo",
+                b"search",
+                b"dialog",
+                b"alertdialog",
+                b"toolbar",
+                b"tablist",
+            ]
+            .into_iter()
+            .any(is)
+            {
+                flags |= ROLE_CHROME;
+            }
+        }
+        if value(self.itemprop).is_some_and(|prop| prop.eq_ignore_ascii_case(b"articleBody")) {
+            flags |= ARTICLE_BODY;
+        }
+        flags
+    }
+}
+
+/// Whether an inline style sets `display: none` or `visibility: hidden`.
+fn hides(style: &[u8]) -> bool {
+    let compact = |at: usize, wanted: &[u8]| {
+        let mut chars = style[at..]
+            .iter()
+            .filter(|byte| !byte.is_ascii_whitespace())
+            .map(u8::to_ascii_lowercase);
+        wanted.iter().all(|&byte| chars.next() == Some(byte))
+    };
+    style.iter().enumerate().any(|(at, &byte)| {
+        let byte = byte.to_ascii_lowercase();
+        (byte == b'd' && compact(at, b"display:none"))
+            || (byte == b'v' && compact(at, b"visibility:hidden"))
+    })
+}
+
+fn name_hash(name: &[u8]) -> u32 {
+    name.iter().fold(0x811c_9dc5, |hash: u32, byte| {
+        (hash ^ u32::from(byte.to_ascii_lowercase())).wrapping_mul(0x0100_0193)
+    })
+}
+
+fn language(class: &str) -> Option<&str> {
+    class.split_ascii_whitespace().find_map(|token| {
+        let name = ["language-", "lang-", "highlight-source-", "brush:"]
+            .iter()
+            .find_map(|prefix| token.strip_prefix(prefix))?;
+        (!name.is_empty()
+            && name.len() <= 24
+            && name.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'#' | b'-' | b'_' | b'.')
+            }))
+        .then_some(name)
+    })
+}
+
+/// Appends `raw` with its character references decoded.
+fn decode(raw: &str, out: &mut String, attribute: bool) {
+    let bytes = raw.as_bytes();
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(offset) = memchr(b'&', &bytes[at..]) {
+        let amp = at + offset;
+        at = amp + 1;
+        if let Some((replacement, used)) = reference(&raw[amp + 1..], attribute) {
+            out.push_str(&raw[copied..amp]);
+            match replacement {
+                Replacement::Char(c) => out.push(c),
+                Replacement::Str(text) => out.push_str(text),
+            }
+            at = amp + 1 + used;
+            copied = at;
+        }
+    }
+    out.push_str(&raw[copied..]);
+}
+
+enum Replacement {
+    Char(char),
+    Str(&'static str),
+}
+
+fn reference(rest: &str, attribute: bool) -> Option<(Replacement, usize)> {
+    let bytes = rest.as_bytes();
+    if bytes.first() == Some(&b'#') {
+        let hex = matches!(bytes.get(1), Some(b'x' | b'X'));
+        let digits_start = if hex { 2 } else { 1 };
+        let mut value: u32 = 0;
+        let mut at = digits_start;
+        while let Some(&byte) = bytes.get(at) {
+            let digit = match (hex, byte) {
+                (_, b'0'..=b'9') => u32::from(byte - b'0'),
+                (true, b'a'..=b'f') => u32::from(byte - b'a' + 10),
+                (true, b'A'..=b'F') => u32::from(byte - b'A' + 10),
+                _ => break,
+            };
+            value = value
+                .saturating_mul(if hex { 16 } else { 10 })
+                .saturating_add(digit);
+            at += 1;
+        }
+        if at == digits_start {
+            return None;
+        }
+        if bytes.get(at) == Some(&b';') {
+            at += 1;
+        }
+        let c = match value {
+            0x80..=0x9f => WINDOWS_1252_C1[(value - 0x80) as usize],
+            0 => '\u{fffd}',
+            _ => char::from_u32(value).unwrap_or('\u{fffd}'),
+        };
+        return Some((Replacement::Char(c), at));
+    }
+    let run = bytes
+        .iter()
+        .take(32)
+        .position(|byte| !byte.is_ascii_alphanumeric())
+        .unwrap_or(bytes.len().min(32));
+    if run == 0 {
+        return None;
+    }
+    if bytes.get(run) == Some(&b';')
+        && let Some(text) = quick_xml::escape::resolve_html5_entity(&rest[..run])
+    {
+        return Some((Replacement::Str(text), run + 1));
+    }
+    for length in (2..=run.min(6)).rev() {
+        let name = &rest[..length];
+        if !is_legacy(name) {
+            continue;
+        }
+        if attribute && (length < run || bytes.get(length) == Some(&b'=')) {
+            return None;
+        }
+        return quick_xml::escape::resolve_html5_entity(name)
+            .map(|text| (Replacement::Str(text), length));
+    }
+    None
+}
+
+fn is_legacy(name: &str) -> bool {
+    matches!(
+        name,
+        "AElig"
+            | "AMP"
+            | "Aacute"
+            | "Acirc"
+            | "Agrave"
+            | "Aring"
+            | "Atilde"
+            | "Auml"
+            | "COPY"
+            | "Ccedil"
+            | "ETH"
+            | "Eacute"
+            | "Ecirc"
+            | "Egrave"
+            | "Euml"
+            | "GT"
+            | "Iacute"
+            | "Icirc"
+            | "Igrave"
+            | "Iuml"
+            | "LT"
+            | "Ntilde"
+            | "Oacute"
+            | "Ocirc"
+            | "Ograve"
+            | "Oslash"
+            | "Otilde"
+            | "Ouml"
+            | "QUOT"
+            | "REG"
+            | "THORN"
+            | "Uacute"
+            | "Ucirc"
+            | "Ugrave"
+            | "Uuml"
+            | "Yacute"
+            | "aacute"
+            | "acirc"
+            | "acute"
+            | "aelig"
+            | "agrave"
+            | "amp"
+            | "aring"
+            | "atilde"
+            | "auml"
+            | "brvbar"
+            | "ccedil"
+            | "cedil"
+            | "cent"
+            | "copy"
+            | "curren"
+            | "deg"
+            | "divide"
+            | "eacute"
+            | "ecirc"
+            | "egrave"
+            | "eth"
+            | "euml"
+            | "frac12"
+            | "frac14"
+            | "frac34"
+            | "gt"
+            | "iacute"
+            | "icirc"
+            | "iexcl"
+            | "igrave"
+            | "iquest"
+            | "iuml"
+            | "laquo"
+            | "lt"
+            | "macr"
+            | "micro"
+            | "middot"
+            | "nbsp"
+            | "not"
+            | "ntilde"
+            | "oacute"
+            | "ocirc"
+            | "ograve"
+            | "ordf"
+            | "ordm"
+            | "oslash"
+            | "otilde"
+            | "ouml"
+            | "para"
+            | "plusmn"
+            | "pound"
+            | "quot"
+            | "raquo"
+            | "reg"
+            | "sect"
+            | "shy"
+            | "sup1"
+            | "sup2"
+            | "sup3"
+            | "szlig"
+            | "thorn"
+            | "times"
+            | "uacute"
+            | "ucirc"
+            | "ugrave"
+            | "uml"
+            | "uuml"
+            | "yacute"
+            | "yen"
+            | "yuml"
+    )
+}
+
+const WINDOWS_1252_C1: [char; 32] = [
+    '\u{20ac}', '\u{81}', '\u{201a}', '\u{192}', '\u{201e}', '\u{2026}', '\u{2020}', '\u{2021}',
+    '\u{2c6}', '\u{2030}', '\u{160}', '\u{2039}', '\u{152}', '\u{8d}', '\u{17d}', '\u{8f}',
+    '\u{90}', '\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}', '\u{2022}', '\u{2013}', '\u{2014}',
+    '\u{2dc}', '\u{2122}', '\u{161}', '\u{203a}', '\u{153}', '\u{9d}', '\u{17e}', '\u{178}',
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decoded(raw: &str, attribute: bool) -> String {
+        let mut out = String::new();
+        decode(raw, &mut out, attribute);
+        out
+    }
+
+    fn outline(html: &str) -> String {
+        let document = parse(html);
+        let mut out = String::new();
+        let mut open: Vec<u32> = Vec::new();
+        for (index, node) in document.nodes.iter().enumerate().skip(1) {
+            while open.last().is_some_and(|&end| end <= index as u32) {
+                open.pop();
+                out.push(')');
+            }
+            if node.tag == Tag::Text {
+                out.push_str(document.str(node.value));
+            } else {
+                out.push_str(&format!("{:?}", node.tag).to_lowercase());
+                out.push('(');
+                open.push(node.end);
+            }
+        }
+        out.push_str(&")".repeat(open.len()));
+        out
+    }
+
+    #[test]
+    fn decodes_named_numeric_and_legacy_references() {
+        assert_eq!(
+            decoded("caf&eacute; &amp; &#233;&#x41;&#150;", false),
+            "café & éA–"
+        );
+        assert_eq!(
+            decoded("&copy 2019 &notit; &unknown;", false),
+            "© 2019 ¬it; &unknown;"
+        );
+        assert_eq!(decoded("?a=1&copy=2&amp;b", true), "?a=1&copy=2&b");
+    }
+
+    #[test]
+    fn closes_implied_elements_like_a_browser() {
+        assert_eq!(
+            outline("<p>one<p>two<div>three</div>"),
+            "p(one)p(two)div(three)"
+        );
+        assert_eq!(outline("<ul><li>a<li>b</ul>c"), "ul(li(a)li(b))c");
+        assert_eq!(
+            outline("<table><tr><td>a<td>b<tr><td>c</table>"),
+            "table(tr(td(a)td(b))tr(td(c)))"
+        );
+        assert_eq!(outline("<div><span>a</div>b"), "div(span(a))b");
+        assert_eq!(outline("<span><div>a</span>b</div>"), "span(div(ab))");
+        assert_eq!(outline("<a href=x>1<a href=y>2"), "a(1)a(2)");
+        assert_eq!(outline("<p><em>a</em>b<x-y>c</x-y>d"), "p(em(a)bother(c)d)");
+    }
+
+    #[test]
+    fn skips_scripts_styles_comments_and_svg() {
+        let html = "<script>if (a</b) {}</script><style>p{}</style><!-- <p>no</p> -->\
+            <svg><svg></svg><text>chart</text></svg><p title='a>b'>yes</p>";
+        assert_eq!(outline(html), "p(yes)");
+    }
+
+    #[test]
+    fn reads_title_base_and_image_sources() {
+        let document = parse(
+            "<title>A &amp; B</title><base href='/x/'><img src='data:,' data-src='a.png' alt='A'>\
+             <img srcset=' b.png 1x, c.png 2x'>",
+        );
+        assert_eq!(document.str(document.title), "A & B");
+        assert_eq!(document.str(document.base), "/x/");
+        let sources: Vec<&str> = document
+            .nodes
+            .iter()
+            .filter(|node| node.tag == Tag::Img)
+            .map(|node| document.str(node.value))
+            .collect();
+        assert_eq!(sources, ["a.png", "b.png"]);
+    }
+}

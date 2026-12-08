@@ -1,0 +1,686 @@
+use super::classify::{
+    BODY, CAPTION, COMMENTS, JUNK, META, NEGATIVE, POSITIVE, PROMO, RELATED, SHARE,
+};
+use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN};
+use super::tag::Tag;
+
+/// A pass that finds less text than this is retried with fewer removals.
+const ENOUGH_TEXT: u32 = 500;
+/// Shorter text is still accepted when it sits in an element marked as the article body.
+const SHORT_TEXT: u32 = 140;
+/// The shortest text that counts as a paragraph when scoring.
+const PARAGRAPH_TEXT: u32 = 25;
+/// A list or paragraph with more of its text in links than this is navigation.
+const LINKED: f32 = 0.7;
+const BYLINE_TEXT: u32 = 200;
+const CAPTION_TEXT: u32 = 400;
+const SHARE_TEXT: u32 = 500;
+
+/// Text measurements of one subtree, excluding hidden content.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Stat {
+    pub chars: u32,
+    pub links: u32,
+    commas: u32,
+    /// Characters of text that sit directly in this element rather than in a nested block.
+    inline: u32,
+    paragraphs: u16,
+    images: u16,
+    items: u16,
+    inputs: u16,
+    headings: u32,
+    /// Characters inside `<blockquote>`, such as an embedded post.
+    quoted: u32,
+    has_blocks: bool,
+}
+
+impl Stat {
+    fn add(&mut self, other: &Self) {
+        self.chars += other.chars;
+        self.links += other.links;
+        self.commas += other.commas;
+        self.paragraphs = self.paragraphs.saturating_add(other.paragraphs);
+        self.images = self.images.saturating_add(other.images);
+        self.items = self.items.saturating_add(other.items);
+        self.inputs = self.inputs.saturating_add(other.inputs);
+        self.headings += other.headings;
+        self.quoted += other.quoted;
+    }
+
+    fn subtract(&mut self, other: &Self) {
+        self.chars = self.chars.saturating_sub(other.chars);
+        self.links = self.links.saturating_sub(other.links);
+        self.commas = self.commas.saturating_sub(other.commas);
+        self.paragraphs = self.paragraphs.saturating_sub(other.paragraphs);
+        self.images = self.images.saturating_sub(other.images);
+        self.items = self.items.saturating_sub(other.items);
+        self.inputs = self.inputs.saturating_sub(other.inputs);
+        self.headings = self.headings.saturating_sub(other.headings);
+        self.quoted = self.quoted.saturating_sub(other.quoted);
+    }
+
+    fn link_density(&self) -> f32 {
+        if self.chars == 0 {
+            0.0
+        } else {
+            self.links as f32 / self.chars as f32
+        }
+    }
+
+    /// Mostly quoted text, such as an embedded social media post.
+    fn is_quote(&self) -> bool {
+        self.chars > 0 && self.quoted * 5 >= self.chars * 4
+    }
+}
+
+/// What to render: the chosen subtrees in document order, and the nodes removed inside them.
+pub(super) struct Selection {
+    pub roots: Vec<u32>,
+    pub removed: Vec<bool>,
+}
+
+impl Selection {
+    pub(super) fn whole(document: &Document) -> Self {
+        Self {
+            roots: vec![0],
+            removed: vec![false; document.nodes.len()],
+        }
+    }
+}
+
+fn is_excluded(flags: u32) -> bool {
+    flags & (HIDDEN | DROPPED) != 0
+}
+
+/// Measures every subtree in one pass from the last node to the first.
+pub(super) fn stats(document: &Document) -> Vec<Stat> {
+    let nodes = &document.nodes;
+    let mut stats = vec![Stat::default(); nodes.len()];
+    for index in (1..nodes.len()).rev() {
+        let node = nodes[index];
+        let mut stat = stats[index];
+        match node.tag {
+            Tag::Text => {
+                let (chars, commas) = measure(document.str(node.value).as_bytes());
+                stat.chars = chars;
+                stat.commas = commas;
+                stat.inline = chars;
+            }
+            Tag::A if !node.value.is_empty() => stat.links = stat.chars,
+            Tag::P => stat.paragraphs = stat.paragraphs.saturating_add(1),
+            Tag::Div if !stat.has_blocks && stat.chars > 0 => {
+                stat.paragraphs = stat.paragraphs.saturating_add(1);
+            }
+            Tag::Img => stat.images = stat.images.saturating_add(1),
+            Tag::Li => stat.items = stat.items.saturating_add(1),
+            Tag::Input => stat.inputs = stat.inputs.saturating_add(1),
+            Tag::Blockquote => stat.quoted = stat.chars,
+            tag if tag.is_heading() => stat.headings = stat.chars,
+            _ => {}
+        }
+        stats[index] = stat;
+        if is_excluded(node.flags) {
+            continue;
+        }
+        let parent = &mut stats[node.parent as usize];
+        parent.add(&stat);
+        if node.tag.is_block() && node.tag != Tag::Br {
+            parent.has_blocks = true;
+        } else {
+            parent.inline += stat.inline;
+        }
+    }
+    stats
+}
+
+/// Counts the characters that are not whitespace, and the commas, including the full-width one.
+fn measure(text: &[u8]) -> (u32, u32) {
+    let mut chars = 0;
+    let mut commas = 0;
+    for (index, &byte) in text.iter().enumerate() {
+        chars += u32::from(!byte.is_ascii_whitespace() && (byte & 0xc0) != 0x80);
+        commas += u32::from(
+            byte == b','
+                || (byte == 0x8c
+                    && index >= 2
+                    && text[index - 2] == 0xef
+                    && text[index - 1] == 0xbc),
+        );
+    }
+    (chars, commas)
+}
+
+fn class_weight(flags: u32) -> f32 {
+    let mut weight = 0.0;
+    if flags & POSITIVE != 0 {
+        weight += 25.0;
+    }
+    if flags & NEGATIVE != 0 {
+        weight -= 25.0;
+    }
+    if flags & (BODY | ARTICLE_BODY) != 0 {
+        weight += 25.0;
+    }
+    weight
+}
+
+fn tag_weight(tag: Tag) -> f32 {
+    match tag {
+        Tag::Div => 5.0,
+        Tag::Pre | Tag::Td | Tag::Blockquote => 3.0,
+        Tag::Address | Tag::Ol | Tag::Ul | Tag::Dl | Tag::Dd | Tag::Dt | Tag::Li | Tag::Form => {
+            -3.0
+        }
+        Tag::Th => -5.0,
+        tag if tag.is_heading() => -5.0,
+        _ => 0.0,
+    }
+}
+
+fn is_chrome_tag(tag: Tag) -> bool {
+    matches!(
+        tag,
+        Tag::Nav | Tag::Aside | Tag::Footer | Tag::Header | Tag::Dialog | Tag::Menu | Tag::Form
+    )
+}
+
+fn is_marked_body(node: &Node) -> bool {
+    node.tag == Tag::Article || node.flags & (BODY | ARTICLE_BODY) != 0
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Pass {
+    /// Drops landmark chrome and boilerplate by class name, then cleans conditionally.
+    Strict,
+    /// Keeps elements that only their class names mark as boilerplate, except comments.
+    Loose,
+    /// Drops only hidden content and cleans nothing.
+    Bare,
+}
+
+/// Picks the main content, retrying with fewer removals when a pass finds too little text.
+pub(super) fn select(document: &Document, stats: &[Stat]) -> Selection {
+    let mut best: Option<(u32, Selection)> = None;
+    for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
+        let mut working = stats.to_vec();
+        let selection = select_with(document, &mut working, pass);
+        let length: u32 = selection
+            .roots
+            .iter()
+            .map(|&root| working[root as usize].chars)
+            .sum();
+        if length >= ENOUGH_TEXT || (length >= SHORT_TEXT && marks_body(document, &selection.roots))
+        {
+            return selection;
+        }
+        if best.as_ref().is_none_or(|(longest, _)| length > *longest) {
+            best = Some((length, selection));
+        }
+    }
+    best.map_or_else(|| Selection::whole(document), |(_, selection)| selection)
+}
+
+fn marks_body(document: &Document, roots: &[u32]) -> bool {
+    let nodes = &document.nodes;
+    roots.iter().any(|&root| {
+        let mut index = root;
+        while index != 0 {
+            if is_marked_body(&nodes[index as usize]) {
+                return true;
+            }
+            index = nodes[index as usize].parent;
+        }
+        nodes[root as usize..nodes[root as usize].end as usize]
+            .iter()
+            .any(is_marked_body)
+    })
+}
+
+fn select_with(document: &Document, stats: &mut [Stat], pass: Pass) -> Selection {
+    let junk = junk(document, stats, pass);
+    let scores = scores(document, stats, &junk);
+    let roots = match top_candidate(document, stats, &junk, &scores) {
+        Some(top) => with_siblings(document, stats, &junk, &scores, top),
+        None => vec![0],
+    };
+    clean(document, stats, &junk, &scores, roots, pass)
+}
+
+/// Marks page furniture: hidden content, landmark chrome and boilerplate by class name.
+fn junk(document: &Document, stats: &[Stat], pass: Pass) -> Vec<bool> {
+    let nodes = &document.nodes;
+    let total = stats[0].chars as f32;
+    let mut holds_body = vec![false; nodes.len()];
+    let mut titled = vec![false; nodes.len()];
+    for index in (1..nodes.len()).rev() {
+        let node = nodes[index];
+        if node.tag == Tag::Main || node.flags & (ROLE_MAIN | ARTICLE_BODY | BODY) != 0 {
+            holds_body[index] = true;
+        }
+        if holds_body[index] {
+            holds_body[node.parent as usize] = true;
+        }
+        if pass == Pass::Strict
+            && node.tag.is_heading()
+            && node.flags & (RELATED | COMMENTS | PROMO | SHARE) != 0
+            && element_children(document, node.parent).next() == Some(index as u32)
+        {
+            titled[node.parent as usize] = true;
+        }
+    }
+    let mut junk = vec![false; nodes.len()];
+    for index in 1..nodes.len() {
+        let node = nodes[index];
+        if junk[node.parent as usize] {
+            junk[index] = true;
+            continue;
+        }
+        if node.tag == Tag::Text {
+            continue;
+        }
+        if is_excluded(node.flags) {
+            junk[index] = true;
+            continue;
+        }
+        if pass == Pass::Bare
+            || holds_body[index]
+            || (matches!(node.tag, Tag::Article | Tag::Body) && !titled[index])
+        {
+            continue;
+        }
+        let classes = if pass == Pass::Strict { JUNK } else { COMMENTS };
+        let by_class = node.flags & classes != 0 && !stats[index].is_quote();
+        let marked =
+            titled[index] || by_class || is_chrome_tag(node.tag) || node.flags & ROLE_CHROME != 0;
+        let holds_page = stats[index].chars as f32 > 0.5 * total;
+        junk[index] = marked && (titled[index] || node.flags & COMMENTS != 0 || !holds_page);
+    }
+    junk
+}
+
+/// Scores containers by the paragraphs inside them, the way Mozilla Readability does: each
+/// paragraph adds to its parent in full and to further ancestors in smaller shares.
+fn scores(document: &Document, stats: &[Stat], junk: &[bool]) -> Vec<Option<f32>> {
+    let nodes = &document.nodes;
+    let mut scores: Vec<Option<f32>> = vec![None; nodes.len()];
+    for index in 1..nodes.len() {
+        let node = nodes[index];
+        if junk[index] || !node.tag.is_block() || node.tag == Tag::Li {
+            continue;
+        }
+        let stat = stats[index];
+        let paragraph = matches!(node.tag, Tag::P | Tag::Pre | Tag::Td) || node.tag.is_heading();
+        let (length, first) = if paragraph || !stat.has_blocks {
+            (stat.chars, node.parent)
+        } else {
+            (stat.inline, index as u32)
+        };
+        if length < PARAGRAPH_TEXT {
+            continue;
+        }
+        let score = 1.0 + stat.commas as f32 + (length / 100).min(3) as f32;
+        let mut ancestor = first;
+        for level in 0..5 {
+            if ancestor == 0 {
+                break;
+            }
+            let slot = scores[ancestor as usize].get_or_insert_with(|| {
+                let node = nodes[ancestor as usize];
+                tag_weight(node.tag) + class_weight(node.flags)
+            });
+            *slot += score
+                / match level {
+                    0 => 1.0,
+                    1 => 2.0,
+                    _ => level as f32 * 3.0,
+                };
+            ancestor = nodes[ancestor as usize].parent;
+        }
+    }
+    for (score, stat) in scores.iter_mut().zip(stats) {
+        if let Some(score) = score {
+            *score *= 1.0 - stat.link_density();
+        }
+    }
+    scores
+}
+
+fn top_candidate(
+    document: &Document,
+    stats: &[Stat],
+    junk: &[bool],
+    scores: &[Option<f32>],
+) -> Option<u32> {
+    let nodes = &document.nodes;
+    let score = |index: u32| scores[index as usize].unwrap_or(0.0);
+    let candidates: Vec<u32> = (0..nodes.len() as u32)
+        .filter(|&index| scores[index as usize].is_some())
+        .collect();
+    let mut top = candidates
+        .iter()
+        .copied()
+        .max_by(|&a, &b| score(a).total_cmp(&score(b)))?;
+
+    let alternatives: Vec<u32> = candidates
+        .iter()
+        .copied()
+        .filter(|&candidate| candidate != top && score(candidate) >= 0.75 * score(top))
+        .collect();
+    if alternatives.len() >= 3 {
+        let mut ancestor = nodes[top as usize].parent;
+        while ancestor != 0 {
+            let shared = alternatives
+                .iter()
+                .filter(|&&alternative| is_inside(document, alternative, ancestor))
+                .count();
+            if shared >= 3 {
+                top = ancestor;
+                break;
+            }
+            ancestor = nodes[ancestor as usize].parent;
+        }
+    }
+
+    let mut last = score(top);
+    let mut ancestor = nodes[top as usize].parent;
+    while ancestor != 0 {
+        if let Some(ancestor_score) = scores[ancestor as usize] {
+            if ancestor_score < last / 3.0 {
+                break;
+            }
+            if ancestor_score > last {
+                top = ancestor;
+                break;
+            }
+            last = ancestor_score;
+        }
+        ancestor = nodes[ancestor as usize].parent;
+    }
+
+    while nodes[top as usize].parent != 0
+        && element_children(document, nodes[top as usize].parent).count() == 1
+    {
+        top = nodes[top as usize].parent;
+    }
+
+    if nodes[top as usize].flags & (BODY | ARTICLE_BODY) == 0 {
+        let mut ancestor = nodes[top as usize].parent;
+        while ancestor != 0 {
+            let node = nodes[ancestor as usize];
+            if node.flags & (BODY | ARTICLE_BODY) != 0 && !junk[ancestor as usize] {
+                if stats[ancestor as usize].link_density() < 0.5 {
+                    top = ancestor;
+                }
+                break;
+            }
+            ancestor = node.parent;
+        }
+    }
+    Some(top)
+}
+
+/// Adds the siblings that continue the top candidate, such as an article split around an ad.
+fn with_siblings(
+    document: &Document,
+    stats: &[Stat],
+    junk: &[bool],
+    scores: &[Option<f32>],
+    top: u32,
+) -> Vec<u32> {
+    let nodes = &document.nodes;
+    let parent = nodes[top as usize].parent;
+    if parent == 0 {
+        return vec![top];
+    }
+    let score = |index: u32| scores[index as usize].unwrap_or(0.0);
+    let top_score = score(top);
+    let threshold = (top_score * 0.2).max(10.0);
+    let classes = POSITIVE | NEGATIVE | BODY;
+    let top_classes = nodes[top as usize].flags & classes;
+    element_children(document, parent)
+        .filter(|&sibling| {
+            if sibling == top {
+                return true;
+            }
+            if junk[sibling as usize] {
+                return false;
+            }
+            let node = nodes[sibling as usize];
+            let bonus = if top_classes != 0 && node.flags & classes == top_classes {
+                top_score * 0.2
+            } else {
+                0.0
+            };
+            if score(sibling) + bonus >= threshold {
+                return true;
+            }
+            let stat = stats[sibling as usize];
+            node.tag == Tag::P
+                && ((stat.chars > 80 && stat.link_density() < 0.25)
+                    || (stat.chars > 0
+                        && stat.chars <= 80
+                        && stat.links == 0
+                        && ends_sentence(document, sibling)))
+        })
+        .collect()
+}
+
+fn ends_sentence(document: &Document, index: u32) -> bool {
+    let end = document.nodes[index as usize].end as usize;
+    let mut text = String::new();
+    for child in &document.nodes[index as usize + 1..end] {
+        if child.tag == Tag::Text {
+            text.push_str(document.str(child.value));
+        }
+    }
+    let text = text.trim_end();
+    text.ends_with('.') || text.contains(". ")
+}
+
+fn is_inside(document: &Document, mut node: u32, ancestor: u32) -> bool {
+    while node != 0 {
+        if node == ancestor {
+            return true;
+        }
+        node = document.nodes[node as usize].parent;
+    }
+    false
+}
+
+fn element_children(document: &Document, parent: u32) -> impl Iterator<Item = u32> + '_ {
+    let end = document.nodes[parent as usize].end;
+    let mut at = parent + 1;
+    std::iter::from_fn(move || {
+        while at < end {
+            let index = at;
+            let node = document.nodes[index as usize];
+            at = node.end;
+            if node.tag != Tag::Text {
+                return Some(index);
+            }
+        }
+        None
+    })
+}
+
+/// Removes a subtree and takes its text out of every ancestor's measurements.
+fn remove(document: &Document, stats: &mut [Stat], removed: &mut [bool], index: u32) {
+    removed[index as usize] = true;
+    let stat = stats[index as usize];
+    let mut ancestor = document.nodes[index as usize].parent;
+    loop {
+        stats[ancestor as usize].subtract(&stat);
+        if ancestor == 0 {
+            break;
+        }
+        ancestor = document.nodes[ancestor as usize].parent;
+    }
+}
+
+fn clean(
+    document: &Document,
+    stats: &mut [Stat],
+    junk: &[bool],
+    scores: &[Option<f32>],
+    roots: Vec<u32>,
+    pass: Pass,
+) -> Selection {
+    let nodes = &document.nodes;
+    let mut removed = vec![false; nodes.len()];
+    for &root in &roots {
+        let end = nodes[root as usize].end;
+        let mut kept = Vec::new();
+        let mut index = root + 1;
+        while index < end {
+            let node = nodes[index as usize];
+            let chars = stats[index as usize].chars;
+            let drop = junk[index as usize]
+                || (pass != Pass::Bare
+                    && (node.tag == Tag::Figcaption
+                        || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
+                        || (node.flags & META != 0
+                            && node.flags & (BODY | ARTICLE_BODY) == 0
+                            && chars < BYLINE_TEXT)
+                        || (pass == Pass::Strict
+                            && node.flags & SHARE != 0
+                            && chars < SHARE_TEXT
+                            && !stats[index as usize].is_quote())));
+            if drop {
+                remove(document, stats, &mut removed, index);
+                index = node.end;
+            } else {
+                kept.push(index);
+                index += 1;
+            }
+        }
+        if pass == Pass::Bare {
+            continue;
+        }
+        for &index in kept.iter().rev() {
+            let node = nodes[index as usize];
+            let stat = stats[index as usize];
+            let paragraph = node.tag == Tag::P || (node.tag == Tag::Div && !stat.has_blocks);
+            let drop = if paragraph {
+                stat.link_density() > LINKED
+            } else {
+                (matches!(
+                    node.tag,
+                    Tag::Div
+                        | Tag::Section
+                        | Tag::Ul
+                        | Tag::Ol
+                        | Tag::Table
+                        | Tag::Form
+                        | Tag::Fieldset
+                        | Tag::Figure
+                ) || (node.tag == Tag::Other && stat.has_blocks))
+                    && conditionally_removed(document, stats, scores, index)
+            };
+            if drop {
+                remove(document, stats, &mut removed, index);
+            }
+        }
+        let mut index = root + 1;
+        while index < end {
+            let node = nodes[index as usize];
+            if removed[index as usize] {
+                index = node.end;
+                continue;
+            }
+            if matches!(node.tag, Tag::H1 | Tag::H2)
+                && (class_weight(node.flags) < 0.0 || repeats_title(document, index))
+            {
+                remove(document, stats, &mut removed, index);
+                index = node.end;
+                continue;
+            }
+            index += 1;
+        }
+    }
+    Selection { roots, removed }
+}
+
+/// Readability's test for a container that holds more furniture than prose.
+fn conditionally_removed(
+    document: &Document,
+    stats: &[Stat],
+    scores: &[Option<f32>],
+    index: u32,
+) -> bool {
+    let node = document.nodes[index as usize];
+    let stat = stats[index as usize];
+    if stat.is_quote() {
+        return false;
+    }
+    let weight = class_weight(node.flags);
+    if weight + scores[index as usize].unwrap_or(0.0) < 0.0 {
+        return true;
+    }
+    if stat.commas >= 10 {
+        return false;
+    }
+    let is_list = matches!(node.tag, Tag::Ul | Tag::Ol);
+    let in_figure = node.tag == Tag::Figure || has_ancestor(document, index, Tag::Figure);
+    let paragraphs = f32::from(stat.paragraphs);
+    let images = f32::from(stat.images);
+    let items = f32::from(stat.items) - 100.0;
+    let inputs = f32::from(stat.inputs);
+    let heading_density = if stat.chars == 0 {
+        0.0
+    } else {
+        stat.headings as f32 / stat.chars as f32
+    };
+    let density = stat.link_density();
+    (images > 1.0 && paragraphs / images < 0.5 && !in_figure)
+        || (!is_list && items > paragraphs)
+        || inputs > (paragraphs / 3.0).floor()
+        || (!is_list
+            && heading_density < 0.9
+            && stat.chars < PARAGRAPH_TEXT
+            && (images == 0.0 || images > 2.0)
+            && !in_figure)
+        || (!is_list && weight < 25.0 && density > 0.2)
+        || (weight >= 25.0 && density > 0.5)
+        || (is_list && density > LINKED)
+}
+
+fn has_ancestor(document: &Document, mut index: u32, tag: Tag) -> bool {
+    while index != 0 {
+        index = document.nodes[index as usize].parent;
+        if document.nodes[index as usize].tag == tag {
+            return true;
+        }
+    }
+    false
+}
+
+/// Readability's test for a heading that repeats the page title, which is metadata rather than
+/// article text: most of the heading's words appear in the `<title>`.
+fn repeats_title(document: &Document, index: u32) -> bool {
+    let title = words(document.str(document.title));
+    if title.is_empty() {
+        return false;
+    }
+    let mut heading = String::new();
+    for node in &document.nodes[index as usize + 1..document.nodes[index as usize].end as usize] {
+        if node.tag == Tag::Text {
+            heading.push_str(document.str(node.value));
+            heading.push(' ');
+        }
+    }
+    let heading = words(&heading);
+    let length = |words: &[String]| words.iter().map(|word| word.len() + 1).sum::<usize>();
+    let unique: Vec<String> = heading
+        .iter()
+        .filter(|word| !title.contains(word))
+        .cloned()
+        .collect();
+    !heading.is_empty() && (length(&unique) as f32) < 0.25 * length(&heading) as f32
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
+}
