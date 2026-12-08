@@ -140,15 +140,17 @@ impl Grid {
     }
 
     fn column(&self, x: f32) -> usize {
-        self.xs[1..]
+        let inner = self.xs.get(1..).unwrap_or_default();
+        inner
             .partition_point(|&edge| edge < x)
-            .min(self.xs.len() - 2)
+            .min(self.xs.len().saturating_sub(2))
     }
 
     fn row(&self, y: f32) -> usize {
-        self.ys[1..]
+        let inner = self.ys.get(1..).unwrap_or_default();
+        inner
             .partition_point(|&edge| edge > y)
-            .min(self.ys.len() - 2)
+            .min(self.ys.len().saturating_sub(2))
     }
 
     /// Adds the row just above the grid as a header when its items fall in separate
@@ -436,5 +438,23 @@ impl Sets {
         }
         groups.retain(|group| !group.is_empty());
         groups
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Grid;
+
+    #[test]
+    fn a_grid_collapsed_to_one_edge_places_everything_in_its_first_cell() {
+        for xs in [vec![], vec![100.0]] {
+            let grid = Grid {
+                xs: xs.clone(),
+                ys: xs,
+                horizontal: Vec::new(),
+                vertical: Vec::new(),
+            };
+            assert_eq!((grid.column(101.3), grid.row(5.0)), (0, 0));
+        }
     }
 }
