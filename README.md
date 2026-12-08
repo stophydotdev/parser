@@ -72,7 +72,7 @@ Run the native benchmark on your own PDF with `cargo bench --locked --bench extr
 
 ### Web pages
 
-`bench/articles.sh` scores main content extraction on the 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark) and prints the benchmark's table, which includes Readability, Trafilatura, newspaper and commercial services. Set `STOPHY_API` to a stophy-api checkout to score its cleanpage crate on the same pages.
+`bench/articles.sh` scores main content extraction on the 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark) and prints the benchmark's table, which includes Readability, Trafilatura, newspaper and commercial services.
 
 | Extractor | F1 | Precision | Recall | Instructions per median page |
 | --- | ---: | ---: | ---: | ---: |
@@ -81,9 +81,8 @@ Run the native benchmark on your own PDF with `cargo bench --locked --bench extr
 | Zyte AutoExtract (2019) | 0.970 | 0.984 | 0.956 | |
 | Trafilatura 2.0 | 0.958 | 0.938 | 0.978 | |
 | Readability.js 0.6 | 0.947 | 0.914 | 0.982 | |
-| Stophy cleanpage | 0.901 | 0.831 | 0.983 | 25.7 million |
 
-Run it with `bench/articles.sh path/to/article-extraction-benchmark`. Scores use the benchmark's plain text, so the script drops image syntax and link destinations from the Markdown first. On the shared eight-core machine used here, the median page took 0.34 to 1.0 ms depending on load, against 9.7 to 13.9 ms for cleanpage in the same runs. Instruction counts do not depend on load.
+Run it with `bench/articles.sh path/to/article-extraction-benchmark`. Scores use the benchmark's plain text, so the script drops image syntax and link destinations from the Markdown first. The median page takes 2.4 million CPU instructions, single-threaded.
 
 ## How it works
 

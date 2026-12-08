@@ -1,7 +1,6 @@
 #!/bin/sh
 # Scores web page extraction on the article-extraction-benchmark corpus.
 # Usage: bench/articles.sh <article-extraction-benchmark checkout> [timed_passes]
-# Set STOPHY_API to a stophy-api checkout to score its cleanpage crate on the same pages.
 # Set BOOTSTRAP to change the number of bootstrap samples (default 200).
 # Markdown becomes the benchmark's plain text by dropping image syntax and link destinations.
 set -eu
@@ -10,7 +9,7 @@ passes=${2:-5}
 python=${PYTHON:-python3}
 root=$(cd "$(dirname "$0")/.." && pwd)
 work="$bench/.parser"
-rm -rf "$work/html" "$work/parser" "$work/cleanpage"
+rm -rf "$work/html" "$work/parser"
 mkdir -p "$work/html"
 for page in "$bench"/html/*.html.gz; do
   gzip -dc "$page" > "$work/html/$(basename "$page" .gz)"
@@ -41,28 +40,6 @@ cd "$root"
 printf 'parser: '
 cargo run --quiet --release --locked --example pages -- "$work/html" "$work/urls.tsv" "$work/parser" "$passes"
 to_output "$work/parser" "$bench/output/parser.json" "$(git rev-parse --short HEAD)"
-
-if [ -n "${STOPHY_API:-}" ]; then
-  harness="$work/cleanpage-harness"
-  mkdir -p "$harness/src"
-  cp "$root/bench/cleanpage.rs" "$harness/src/main.rs"
-  cat > "$harness/Cargo.toml" <<EOF
-[package]
-name = "cleanpage-harness"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[workspace]
-
-[dependencies]
-cleanpage = { path = "$(cd "$STOPHY_API" && pwd)/crates/cleanpage" }
-url = "2"
-EOF
-  printf 'cleanpage: '
-  cargo run --quiet --release --manifest-path "$harness/Cargo.toml" -- "$work/html" "$work/urls.tsv" "$work/cleanpage" "$passes"
-  to_output "$work/cleanpage" "$bench/output/cleanpage.json" "$(git -C "$STOPHY_API" rev-parse --short HEAD)"
-fi
 
 cd "$bench"
 "$python" -I evaluate.py --n-bootstrap "${BOOTSTRAP:-200}"
