@@ -21,7 +21,8 @@ pub(super) enum Mark {
 
 /// Turns candidates set in a font larger than body text into headings. Their level is the
 /// shallowest styled heading level whose font is no larger, or their size rank when the
-/// document has no styled headings.
+/// document has no styled headings. Before the first styled heading, only candidates as large
+/// as the top styled level count, since smaller ones there are usually cover text.
 pub(super) fn promote(
     marks: &mut [Mark],
     sizes: &HashMap<u16, usize>,
@@ -44,8 +45,13 @@ pub(super) fn promote(
         .collect();
     ranked.sort_unstable_by(|a, b| b.cmp(a));
     ranked.dedup();
+    let top = heading_sizes.range(1..).next().map(|(_, size)| *size);
     let deepest = heading_sizes.keys().max().copied();
+    let mut in_body = false;
     for mark in marks.iter_mut() {
+        if let Mark::Block(Block::Heading { level, .. }) = mark {
+            in_body |= *level > 0;
+        }
         let Mark::Candidate {
             size,
             heading,
@@ -54,31 +60,35 @@ pub(super) fn promote(
         else {
             continue;
         };
-        let block = if large(*size) {
-            let level = match deepest {
-                Some(deepest) => heading_sizes
+        let level = match (top, deepest) {
+            _ if !large(*size) => None,
+            (Some(top), _) if !in_body && *size < top => None,
+            (_, Some(deepest)) => Some(
+                heading_sizes
                     .iter()
                     .filter(|(_, styled)| **styled <= *size)
                     .map(|(level, _)| *level)
                     .min()
                     .unwrap_or(deepest + 1),
-                None => ranked
-                    .iter()
-                    .position(|ranked| ranked == size)
-                    .map_or(1, |rank| u8::try_from(rank + 1).unwrap_or(6)),
-            };
-            Block::Heading {
+            ),
+            _ => ranked
+                .iter()
+                .position(|ranked| ranked == size)
+                .map(|rank| u8::try_from(rank + 1).unwrap_or(6)),
+        };
+        let block = match level {
+            Some(level) => Block::Heading {
                 level: level.min(6),
                 text: std::mem::take(heading),
-            }
-        } else {
-            Block::Paragraph(std::mem::take(paragraph))
+            },
+            None => Block::Paragraph(std::mem::take(paragraph)),
         };
         *mark = Mark::Block(block);
     }
 }
 
-/// Groups marks into pages: lists gather their items and footnotes close their page.
+/// Groups marks into pages: lists gather their items and footnotes close their page. Line
+/// breaks inside paragraphs and list items become Markdown hard breaks.
 pub(super) fn paginate(
     marks: Vec<Mark>,
     sections: &[bool],
@@ -95,13 +105,20 @@ pub(super) fn paginate(
                 {
                     *level = (*level + 1).min(6);
                 }
+                if let Block::Paragraph(text) = &mut block {
+                    hard_breaks(text);
+                }
                 page.flush_list();
                 page.blocks.push(block);
             }
-            Mark::Item(item) => page.items.push(item),
+            Mark::Item(mut item) => {
+                hard_breaks(&mut item.text);
+                page.items.push(item);
+            }
             Mark::Note(note) => page.notes.push(note),
             Mark::PageBreak => pages.push(page.finish()),
-            Mark::Candidate { paragraph, .. } => {
+            Mark::Candidate { mut paragraph, .. } => {
+                hard_breaks(&mut paragraph);
                 page.flush_list();
                 page.blocks.push(Block::Paragraph(paragraph));
             }
@@ -128,8 +145,9 @@ struct Page {
 impl Page {
     fn flush_list(&mut self) {
         if !self.items.is_empty() {
-            self.blocks
-                .push(Block::List(std::mem::take(&mut self.items)));
+            let mut items = std::mem::take(&mut self.items);
+            nest(&mut items);
+            self.blocks.push(Block::List(items));
         }
     }
 
@@ -138,5 +156,52 @@ impl Page {
         let mut blocks = std::mem::take(&mut self.blocks);
         blocks.append(&mut self.notes);
         blocks
+    }
+}
+
+fn hard_breaks(text: &mut String) {
+    if text.contains('\n') {
+        *text = text.replace('\n', "\\\n");
+    }
+}
+
+/// Turns Word list levels into nesting depths: a list can start at any level, and items
+/// share a depth with the nearest earlier item at their level.
+fn nest(items: &mut [ListItem]) {
+    let mut levels: Vec<u8> = Vec::new();
+    for item in items {
+        while levels.last().is_some_and(|&level| level > item.depth) {
+            levels.pop();
+        }
+        if levels.last() != Some(&item.depth) {
+            levels.push(item.depth);
+        }
+        item.depth = u8::try_from(levels.len() - 1).unwrap_or(u8::MAX);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lists_starting_below_the_top_level_keep_peers_together() {
+        let item = |depth, text: &str| ListItem {
+            depth,
+            ordered: true,
+            label: None,
+            text: text.to_owned(),
+        };
+        let mut items = vec![
+            item(2, "A"),
+            item(2, "B"),
+            item(3, "B.1"),
+            item(3, "B.2"),
+            item(2, "C"),
+            item(1, "Up"),
+        ];
+        nest(&mut items);
+        let depths: Vec<u8> = items.iter().map(|item| item.depth).collect();
+        assert_eq!(depths, [0, 0, 1, 1, 0, 0]);
     }
 }

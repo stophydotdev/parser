@@ -60,6 +60,8 @@ fn docx(body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
                 "numbering" => "word/numbering.xml",
                 "footnotes" => "word/footnotes.xml",
                 "endnotes" => "word/endnotes.xml",
+                "header" => "word/header.xml",
+                "footer" => "word/footer.xml",
                 _ => "word/settings.xml",
             },
             xml.replace("<w:root>", &format!("<w:root {NAMESPACES}>")),
@@ -165,7 +167,7 @@ fn headings_come_from_styles_and_outline_levels() {
     .concat();
     assert_eq!(
         single_page(&body, &[("styles", STYLES)]),
-        "# Annual Report\n\n## Scope\n\n### Details\n\n#### Direct\n\n**Contents**"
+        "# Annual Report\n\n## *Scope*\n\n### Details\n\n#### Direct\n\n**Contents**"
     );
 
     let untitled = styled(r#"<w:pStyle w:val="Heading1"/>"#, &r("Scope"));
@@ -203,7 +205,7 @@ fn runs_keep_emphasis_and_drop_hidden_or_deleted_text() {
     .concat();
     assert_eq!(
         single_page(&body, &[("styles", STYLES)]),
-        "Plain **bold** and *italic*, ~~struck~~, **strong** LOUD new tabbed\nnext line\n\n\
+        "Plain **bold** and *italic*, ~~struck~~, **strong** LOUD new tabbed\\\nnext line\n\n\
          *Styled* upright\n\n\
          Stars * and \\_under_scores\\_ and C:\\path and \\<Insert Name> & more"
     );
@@ -254,6 +256,7 @@ fn short_paragraphs_in_a_larger_font_become_headings() {
         ))
     };
     let styled_document = [
+        sized(28, "Version 2.0"),
         sized(36, "Introduction"),
         body_text.clone(),
         styled(r#"<w:pStyle w:val="Heading1"/>"#, &r("Scope")),
@@ -265,7 +268,7 @@ fn short_paragraphs_in_a_larger_font_become_headings() {
     .concat();
     assert_eq!(
         single_page(&styled_document, &[("styles", SIZED_STYLES)]),
-        "# Introduction\n\n\
+        "**Version 2.0**\n\n# Introduction\n\n\
          Body text sets the common font size for the whole document, so it runs long.\n\n\
          # Scope\n\n## Details\n\n**A large sentence ends with a period.**\n\n**Bold only**\n\n## Sub"
     );
@@ -402,7 +405,29 @@ fn tables_keep_headers_and_merged_cells() {
         "| Program | **Funding** |  |\n| --- | --- | --- |\n|  | 2024 | 2025 |\n\
          | Medicare | 1\\|2 | A • B C D |\n\n\
          Boxed note\n\n\
-         | x | y |\n| --- | --- |\n| a | b |"
+         |  | x | y |\n| --- | --- | --- |\n|  | a | b |\n|  |  |  |"
+    );
+}
+
+#[test]
+fn form_tables_keep_their_blank_fields() {
+    let row = |cells: &[(&str, &str)]| {
+        let cells: String = cells
+            .iter()
+            .map(|(properties, text)| cell(properties, &p(&r(text))))
+            .collect();
+        format!("<w:tr>{cells}</w:tr>")
+    };
+    let form = format!(
+        "<w:tbl>{}{}{}{}</w:tbl>",
+        row(&[("", ""), ("", "")]),
+        row(&[(r#"<w:gridSpan w:val="2"/>"#, "Objective"), ("", "Notes")]),
+        row(&[(r#"<w:gridSpan w:val="2"/>"#, "1.1"), ("", "")]),
+        row(&[(r#"<w:gridSpan w:val="2"/>"#, ""), ("", "")]),
+    );
+    assert_eq!(
+        single_page(&form, &[]),
+        "| Objective | Notes |\n| --- | --- |\n| 1.1 |  |\n|  |  |"
     );
 }
 
@@ -459,7 +484,7 @@ fn notes_close_the_page_that_cites_them() {
     assert_eq!(
         pages,
         [
-            "Alpha[^1]\n\n| Beta[^2] | Cell |\n| --- | --- |\n\n[^1]: Second *note.*\n\n[^2]: First note.",
+            "Alpha[^1]\n\n| Beta[^2] | Cell |\n| --- | --- |\n\n[^1]: Second\n\n    *note.*\n\n[^2]: First note.",
             "Gamma[^i]\n\nAgain[^1]\n\n[^i]: End note.",
         ]
     );
@@ -554,7 +579,7 @@ fn images_become_alt_text_and_text_boxes_are_read_once() {
     .concat();
     assert_eq!(
         single_page(&body, &[]),
-        "Seal: ![Agency seal]()\n\nAnchor\n\nInside box\n\n![Chart]()"
+        "Seal: Agency [seal]\n\nAnchor\n\nInside box\n\nChart"
     );
 }
 
@@ -609,4 +634,109 @@ fn replace_part(package: &[u8], name: &str, content: &str) -> Vec<u8> {
         })
         .collect();
     zip(&files)
+}
+
+#[test]
+fn contents_entries_nest_and_link_to_their_headings() {
+    let styles = r#"<w:root>
+        <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style>
+        <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/></w:style>
+        <w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/></w:style>
+        <w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="TOC 2"/></w:style>
+    </w:root>"#;
+    let entry = |style: &str, anchor: &str, text: &str| {
+        styled(
+            &format!(r#"<w:pStyle w:val="{style}"/>"#),
+            &format!(
+                r#"<w:hyperlink w:anchor="{anchor}">{}</w:hyperlink>"#,
+                r(text)
+            ),
+        )
+    };
+    let heading = |style: &str, bookmark: &str, text: &str| {
+        styled(
+            &format!(r#"<w:pStyle w:val="{style}"/>"#),
+            &format!(
+                r#"<w:bookmarkStart w:id="0" w:name="{bookmark}"/>{}<w:bookmarkEnd w:id="0"/>"#,
+                r(text)
+            ),
+        )
+    };
+    let field = |instruction: &str, text: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instruction}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r(text)
+        )
+    };
+    let body = [
+        entry("TOC1", "_Toc1", "1 Purpose"),
+        entry("TOC2", "_Toc2", "1.1 Scope &amp; Use"),
+        entry("TOC1", "_Toc9", "Missing"),
+        heading("Heading1", "_Toc1", "1 Purpose"),
+        p(&[
+            r("See "),
+            field(r#" HYPERLINK \l "_Toc2" "#, "Scope"),
+            r(" and "),
+            field(r#" REF _Ref5 \h "#, "Table 2"),
+            r("."),
+        ]
+        .concat()),
+        heading("Heading2", "_Toc2", "1.1 Scope &amp; Use"),
+        p(&format!(
+            r#"<w:bookmarkStart w:id="1" w:name="_Ref5"/>{}"#,
+            r("Table 2: Costs")
+        )),
+    ]
+    .concat();
+    assert_eq!(
+        single_page(&body, &[("styles", styles)]),
+        "- [1 Purpose](#1-purpose)\n  - [1.1 Scope & Use](#11-scope--use)\n- Missing\n\n\
+         # 1 Purpose\n\nSee [Scope](#11-scope--use) and Table 2.\n\n\
+         ## 1.1 Scope & Use\n\nTable 2: Costs"
+    );
+}
+
+#[test]
+fn running_headers_and_footers_frame_the_first_page_without_page_numbers() {
+    let page_field = |kind: &str, cached: &str| {
+        format!(
+            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {kind} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+            r(cached)
+        )
+    };
+    let header = format!(
+        r#"<w:hdr {NAMESPACES}>{}{}</w:hdr>"#,
+        p(&[r("Form HUD-1 "), page_field("PAGE", "3")].concat()),
+        p(r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple>"#),
+    );
+    let footer = format!(
+        r#"<w:ftr {NAMESPACES}>{}{}</w:ftr>"#,
+        p(&[
+            r("Page "),
+            page_field("PAGE", "3"),
+            r(" of "),
+            page_field("NUMPAGES", "9")
+        ]
+        .concat()),
+        p(&[
+            r("Page "),
+            page_field("PAGE", "3"),
+            r(" of "),
+            page_field("NUMPAGES", "9"),
+            r(" Revised 2024")
+        ]
+        .concat()),
+    );
+    let body = [
+        p(&r("First page")),
+        p(r#"<w:r><w:br w:type="page"/></w:r>"#),
+        p(&r("Second page")),
+        r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>"#.to_owned(),
+    ]
+    .concat();
+    let pages = markdown(&docx(&body, &[("header", &header), ("footer", &footer)]));
+    assert_eq!(
+        pages,
+        ["Form HUD-1\n\nFirst page\n\nRevised 2024", "Second page"]
+    );
 }

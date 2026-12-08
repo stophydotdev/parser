@@ -1,19 +1,22 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use super::fields::{hyperlink_target, is_page_label, is_page_number, is_safe_url};
 use super::numbering::{Counters, Marker, NumberFormat, Numbering};
 use super::pages::{Mark, paginate, promote};
 use super::styles::{
-    ParagraphProperties, RunProperties, Style, Styles, read_paragraph_properties,
+    ParagraphProperties, RunProperties, Section, Style, Styles, read_paragraph_properties,
     read_run_properties, read_section,
 };
 use super::xml::{XmlReader, is_on, next, number, read_text, skip};
+use super::{links, math};
 use crate::ExtractError;
 use crate::formats::ooxml::{Relationships, attr};
 use crate::model::{Block, ListItem};
-use crate::render::{Emphasis, Inline};
+use crate::render::{self, Emphasis, Inline};
 
 /// The deepest nesting of tables and text boxes the parser follows.
 const MAX_DEPTH: usize = 32;
@@ -21,7 +24,6 @@ const MAX_DEPTH: usize = 32;
 const MAX_TABLE_CELLS: usize = 1 << 22;
 /// Word tables have at most 63 columns, so wider spans are corrupt.
 const MAX_SPAN: usize = 63;
-const MAX_URL: usize = 2048;
 /// The most relationship target text, such as link URLs, copied into one document's output.
 const MAX_TARGET_BYTES: usize = 32 << 20;
 const MAX_INSTRUCTION: usize = 4096;
@@ -74,11 +76,12 @@ pub(super) struct Notes {
     pub endnotes: NoteSet,
 }
 
+/// Parses the main document into pages, and returns the layout of its first section.
 pub(super) fn document(
     xml: &str,
     part: Part<'_>,
     notes: Notes,
-) -> Result<Vec<Vec<Block>>, ExtractError> {
+) -> Result<(Vec<Vec<Block>>, Section), ExtractError> {
     let mut parser = Parser::new(xml, part, Some(notes));
     loop {
         match parser.next()? {
@@ -91,12 +94,43 @@ pub(super) fn document(
     parser.content(&mut out, "body")?;
     out.marks.extend(parser.deferred.drain(..).map(Mark::Note));
     promote(&mut out.marks, &parser.sizes, &parser.heading_sizes);
-    Ok(paginate(
-        out.marks,
-        &parser.sections,
-        parser.endnotes,
-        parser.title,
-    ))
+    links::resolve_all(&mut out.marks, &mut parser.endnotes, &parser.bookmarks);
+    let pages = paginate(out.marks, &parser.sections, parser.endnotes, parser.title);
+    Ok((pages, parser.first_section.unwrap_or_default()))
+}
+
+/// Parses a header or footer part into paragraphs, leaving out page numbers. Its headings
+/// and layout tables are page furniture, not document structure.
+pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractError> {
+    let mut parser = Parser::new(xml, part, None);
+    let mut out = Stream::nested();
+    loop {
+        match parser.next()? {
+            Event::Start(element) if matches!(element.local_name().as_ref(), "hdr" | "ftr") => {
+                parser.content(&mut out, element.local_name().as_ref())?;
+                break;
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+    let mut texts = Vec::new();
+    for block in paginate(out.marks, &[], Vec::new(), false)
+        .into_iter()
+        .flatten()
+    {
+        match block {
+            Block::Heading { text, .. } | Block::Paragraph(text) => texts.push(text),
+            Block::Table(rows) => texts.extend(rows.into_iter().flatten()),
+            block => texts.push(flatten(vec![Mark::Block(block)])),
+        }
+    }
+    Ok(texts
+        .into_iter()
+        .map(|text| text.replace("Page of ", "").replace("PAGE OF ", ""))
+        .filter(|text| !is_page_label(text))
+        .map(Block::Paragraph)
+        .collect())
 }
 
 /// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
@@ -112,7 +146,7 @@ pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>
                 parser.content(&mut out, element.local_name().as_ref())?;
                 let separator = attr(&element, "type").is_some_and(|kind| kind != "normal");
                 if let Some(id) = attr(&element, "id").filter(|_| !separator) {
-                    notes.insert(id.into_owned(), flatten(out.marks));
+                    notes.insert(id.into_owned(), note(out.marks));
                 }
             }
             Event::Eof => return Ok(notes),
@@ -162,6 +196,16 @@ struct Field {
     instruction: String,
     result: bool,
     link: bool,
+    /// The result is a page number, which the Markdown has no pages for.
+    hidden: bool,
+}
+
+/// What closes when a hyperlink or simple field ends.
+#[derive(Clone, Copy, Debug)]
+enum Span {
+    Plain,
+    Link,
+    Hidden,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -202,16 +246,22 @@ struct Paragraph {
     in_field: bool,
     base: RunProperties,
     run: RunProperties,
-    links: Vec<bool>,
+    spans: Vec<Span>,
     alternates: Vec<bool>,
     floating: Stream,
+    bookmarks: Vec<String>,
 }
 
 impl Paragraph {
+    /// The run's emphasis; headings are bold already, so only their italics and strikes show.
     fn emphasis(&self) -> Emphasis {
+        let emphasis = self.run.emphasis();
         match self.kind {
-            Kind::Heading { .. } => Emphasis::default(),
-            _ => self.run.emphasis(),
+            Kind::Heading { .. } => Emphasis {
+                bold: false,
+                ..emphasis
+            },
+            _ => emphasis,
         }
     }
 
@@ -247,7 +297,10 @@ struct Parser<'x, 'a> {
     deferred: Vec<Block>,
     endnotes: Vec<Block>,
     sections: Vec<bool>,
+    first_section: Option<Section>,
     title: bool,
+    /// The index in the top stream of the heading each bookmark sits in.
+    bookmarks: HashMap<String, usize>,
 }
 
 impl<'x, 'a> Parser<'x, 'a> {
@@ -267,7 +320,9 @@ impl<'x, 'a> Parser<'x, 'a> {
             deferred: Vec::new(),
             endnotes: Vec::new(),
             sections: Vec::new(),
+            first_section: None,
             title: false,
+            bookmarks: HashMap::new(),
         }
     }
 
@@ -277,6 +332,11 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), ExtractError> {
         skip(&mut self.reader, start)
+    }
+
+    fn section(&mut self, section: Section) {
+        self.sections.push(section.new_page);
+        self.first_section.get_or_insert(section);
     }
 
     fn enter(&mut self) -> Result<(), ExtractError> {
@@ -312,8 +372,8 @@ impl<'x, 'a> Parser<'x, 'a> {
                     "tbl" => self.table(out)?,
                     "tcPr" => cell = self.cell_properties()?,
                     "sectPr" => {
-                        let new_page = read_section(&mut self.reader)?;
-                        self.sections.push(new_page);
+                        let section = read_section(&mut self.reader)?;
+                        self.section(section);
                     }
                     "AlternateContent" => alternates.push(false),
                     "Choice" | "Fallback" => {
@@ -327,7 +387,10 @@ impl<'x, 'a> Parser<'x, 'a> {
                     _ => {}
                 },
                 Event::Empty(element) if element.local_name().as_ref() == "sectPr" => {
-                    self.sections.push(true)
+                    self.section(Section {
+                        new_page: true,
+                        ..Section::default()
+                    });
                 }
                 Event::End(element) => match element.local_name().as_ref() {
                     name if name == end => return Ok(cell),
@@ -368,9 +431,10 @@ impl<'x, 'a> Parser<'x, 'a> {
             in_field: !self.fields.is_empty(),
             base,
             run: base,
-            links: Vec::new(),
+            spans: Vec::new(),
             alternates: Vec::new(),
             floating: Stream::nested(),
+            bookmarks: Vec::new(),
         };
         loop {
             match event {
@@ -378,11 +442,11 @@ impl<'x, 'a> Parser<'x, 'a> {
                 Event::Empty(element) => self.paragraph_empty(out, &mut paragraph, &element),
                 Event::End(element) => match element.local_name().as_ref() {
                     "p" => break,
-                    "hyperlink" | "fldSimple" => {
-                        if paragraph.links.pop() == Some(true) {
-                            paragraph.text.end_link();
-                        }
-                    }
+                    "hyperlink" | "fldSimple" => match paragraph.spans.pop() {
+                        Some(Span::Link) => paragraph.text.end_link(),
+                        Some(Span::Hidden) => self.instructions -= 1,
+                        Some(Span::Plain) | None => {}
+                    },
                     "AlternateContent" => drop(paragraph.alternates.pop()),
                     _ => {}
                 },
@@ -395,8 +459,8 @@ impl<'x, 'a> Parser<'x, 'a> {
         for mark in paragraph.floating.marks {
             self.emit(out, mark);
         }
-        if let Some(new_page) = properties.section {
-            self.sections.push(new_page);
+        if let Some(section) = properties.section {
+            self.section(section);
             if out.top {
                 out.marks.push(Mark::SectionEnd(self.sections.len() - 1));
             }
@@ -426,6 +490,9 @@ impl<'x, 'a> Parser<'x, 'a> {
             .or(inherited.and_then(|inherited| inherited.level))
             .unwrap_or(0);
         let marker = numbering.and_then(|id| self.counters.next(id, level));
+        if let Some(depth) = style.and_then(|style| style.toc) {
+            return Kind::Item { depth, label: None };
+        }
         if style.is_some_and(|style| style.title) {
             self.title = true;
             return Kind::Heading {
@@ -502,6 +569,17 @@ impl<'x, 'a> Parser<'x, 'a> {
             }
             Kind::Body => Mark::Block(Block::Paragraph(text)),
         };
+        let bookmarks = std::mem::take(&mut paragraph.bookmarks);
+        if out.top
+            && matches!(
+                mark,
+                Mark::Block(Block::Heading { .. }) | Mark::Candidate { .. }
+            )
+        {
+            let index = out.marks.len();
+            self.bookmarks
+                .extend(bookmarks.into_iter().map(|name| (name, index)));
+        }
         self.emit(out, mark);
     }
 
@@ -541,22 +619,37 @@ impl<'x, 'a> Parser<'x, 'a> {
             }
             "hyperlink" => {
                 let target = attr(element, "id")
-                    .and_then(|id| self.part.relationships.external(&id).map(str::to_owned));
+                    .and_then(|id| self.part.relationships.external(&id).map(str::to_owned))
+                    .or_else(|| attr(element, "anchor").map(|name| links::internal(&name)));
                 self.copy_target(target.as_deref())?;
-                let started = self.start_link(paragraph, target.as_deref());
-                paragraph.links.push(started);
+                let span = self.link_span(paragraph, target.as_deref());
+                paragraph.spans.push(span);
             }
             "fldSimple" => {
-                let target =
-                    attr(element, "instr").and_then(|instruction| hyperlink_target(&instruction));
-                let started = self.start_link(paragraph, target.as_deref());
-                paragraph.links.push(started);
+                let instruction = attr(element, "instr").unwrap_or_default();
+                let span = if is_page_number(&instruction) {
+                    self.instructions += 1;
+                    Span::Hidden
+                } else {
+                    self.link_span(paragraph, hyperlink_target(&instruction).as_deref())
+                };
+                paragraph.spans.push(span);
             }
             "fldChar" => {
                 let checkbox = self.form_checkbox()?;
                 self.field_char(paragraph, element, checkbox);
             }
             "drawing" => self.drawing(paragraph)?,
+            name @ ("oMathPara" | "oMath") => {
+                let delimiter = if name == "oMathPara" { "$$" } else { "$" };
+                let latex = math::latex(&mut self.reader, name)?;
+                if self.visible(paragraph) && !latex.is_empty() {
+                    paragraph
+                        .text
+                        .raw(&format!("{delimiter}{latex}{delimiter}"));
+                    paragraph.raw = true;
+                }
+            }
             "pict" | "object" => self.vml(paragraph, element.local_name().as_ref())?,
             "AlternateContent" => paragraph.alternates.push(false),
             "Choice" | "Fallback" => {
@@ -578,9 +671,17 @@ impl<'x, 'a> Parser<'x, 'a> {
         element: &BytesStart<'_>,
     ) {
         let name = element.local_name();
-        if name.as_ref() == "fldChar" {
-            self.field_char(paragraph, element, None);
-            return;
+        match name.as_ref() {
+            "fldChar" => return self.field_char(paragraph, element, None),
+            "bookmarkStart" => {
+                paragraph.bookmarks.extend(
+                    attr(element, "name")
+                        .filter(|name| name != "_GoBack")
+                        .map(Cow::into_owned),
+                );
+                return;
+            }
+            _ => {}
         }
         if !self.visible(paragraph) {
             return;
@@ -614,6 +715,14 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     fn visible(&self, paragraph: &Paragraph) -> bool {
         self.instructions == 0 && !paragraph.run.hidden()
+    }
+
+    fn link_span(&self, paragraph: &mut Paragraph, target: Option<&str>) -> Span {
+        if self.start_link(paragraph, target) {
+            Span::Link
+        } else {
+            Span::Plain
+        }
     }
 
     fn start_link(&self, paragraph: &mut Paragraph, target: Option<&str>) -> bool {
@@ -672,6 +781,10 @@ impl<'x, 'a> Parser<'x, 'a> {
                     return;
                 };
                 field.result = true;
+                if is_page_number(&field.instruction) {
+                    field.hidden = true;
+                    return;
+                }
                 self.instructions -= 1;
                 let target = hyperlink_target(&field.instruction);
                 if self.start_link(paragraph, target.as_deref())
@@ -682,7 +795,7 @@ impl<'x, 'a> Parser<'x, 'a> {
             }
             Some("end") => {
                 if let Some(field) = self.fields.pop() {
-                    if !field.result {
+                    if !field.result || field.hidden {
                         self.instructions -= 1;
                     }
                     if field.link {
@@ -795,10 +908,13 @@ impl<'x, 'a> Parser<'x, 'a> {
         Ok(())
     }
 
-    /// Writes an image as its alternative text; images without any are left out.
+    /// Writes an image as its alternative text, since the Markdown carries no image files;
+    /// images without any are left out.
     fn image(&self, paragraph: &mut Paragraph, description: &str) {
         if self.visible(paragraph) && !description.trim().is_empty() {
-            paragraph.text.image(description.trim());
+            for text in [" ", description, " "] {
+                paragraph.text.text(text, Emphasis::default());
+            }
             paragraph.raw = true;
         }
     }
@@ -935,38 +1051,63 @@ impl<'x, 'a> Parser<'x, 'a> {
         if self.cells > MAX_TABLE_CELLS {
             return Err(ExtractError::TooLarge);
         }
-        let mut grid: Vec<Vec<String>> = rows
+        let grid: Vec<Vec<Option<String>>> = rows
             .into_iter()
             .map(|row| {
-                let mut cells = vec![String::new(); row.before];
+                let mut cells = vec![None; row.before];
                 for (properties, marks) in row.cells {
                     cells.push(match properties.merge {
-                        Merge::Continue => String::new(),
-                        Merge::None => flatten(marks),
+                        Merge::Continue => None,
+                        Merge::None => Some(flatten(marks)),
                     });
-                    cells.resize(cells.len() + properties.span - 1, String::new());
+                    cells.resize(cells.len() + properties.span - 1, None);
                 }
-                cells.resize(width, String::new());
+                cells.resize(width, None);
                 cells
             })
             .collect();
-        let filled: Vec<bool> = (0..width)
-            .map(|column| grid.iter().any(|row| !row[column].is_empty()))
-            .collect();
-        for row in &mut grid {
-            let mut column = 0;
-            row.retain(|_| {
-                column += 1;
-                filled[column - 1]
-            });
+        let mut texts = grid
+            .iter()
+            .flatten()
+            .flatten()
+            .filter(|text| !text.is_empty());
+        if let (Some(_), None) = (texts.next(), texts.next()) {
+            let text = grid
+                .into_iter()
+                .flatten()
+                .flatten()
+                .find(|text| !text.is_empty());
+            self.emit(out, Mark::Block(Block::Paragraph(text.unwrap_or_default())));
+            return Ok(());
         }
-        grid.retain(|row| row.iter().any(|cell| !cell.is_empty()));
-        let block = match grid.as_mut_slice() {
-            [] => return Ok(()),
-            [row] if row.len() == 1 => Block::Paragraph(std::mem::take(&mut row[0])),
-            _ => Block::Table(grid),
-        };
-        self.emit(out, Mark::Block(block));
+        let grid: Vec<Vec<Option<String>>> = grid
+            .into_iter()
+            .filter(|row| row.iter().any(Option::is_some))
+            .skip_while(|row| row.iter().flatten().all(String::is_empty))
+            .collect();
+        let columns: Vec<bool> = (0..width)
+            .map(|column| grid.iter().any(|row| row[column].is_some()))
+            .collect();
+        let table: Vec<Vec<String>> = grid
+            .into_iter()
+            .map(|row| {
+                row.into_iter()
+                    .zip(&columns)
+                    .filter(|(_, kept)| **kept)
+                    .map(|(cell, _)| {
+                        let mut cell = cell.unwrap_or_default();
+                        if cell.starts_with("\\#") || cell.starts_with("\\>") {
+                            cell.remove(0);
+                        }
+                        cell
+                    })
+                    .collect()
+            })
+            .collect();
+        if table.is_empty() {
+            return Ok(());
+        }
+        self.emit(out, Mark::Block(Block::Table(table)));
         Ok(())
     }
 }
@@ -980,6 +1121,30 @@ fn take_alternate(alternates: &mut [bool]) -> bool {
         }
         None => true,
     }
+}
+
+/// Renders a note's content as the body of a Markdown footnote, which indents the blocks
+/// after its first.
+fn note(marks: Vec<Mark>) -> String {
+    let blocks: Vec<Block> = paginate(marks, &[], Vec::new(), false)
+        .into_iter()
+        .flatten()
+        .map(|block| match block {
+            Block::Heading { text, .. } => Block::Paragraph(text),
+            block => block,
+        })
+        .collect();
+    let mut markdown = String::new();
+    for (index, line) in render::markdown(&blocks).lines().enumerate() {
+        if index > 0 {
+            markdown.push('\n');
+            if !line.is_empty() {
+                markdown.push_str("    ");
+            }
+        }
+        markdown.push_str(line);
+    }
+    markdown
 }
 
 /// Joins nested content into one line of inline Markdown.
@@ -1030,47 +1195,8 @@ fn is_heading_like(text: &str) -> bool {
     let text = text.trim();
     text.chars().count() <= 100
         && text.chars().any(char::is_alphabetic)
+        && !text.starts_with(['☐', '☒', '☑'])
         && !text.ends_with(['.', ',', ';', ':', '!', '。', '，', '；', '：', '！'])
-}
-
-/// Reads the target of a `HYPERLINK` field instruction; internal bookmarks have none.
-fn hyperlink_target(instruction: &str) -> Option<String> {
-    let mut rest = instruction.trim_start();
-    let keyword = rest.split_whitespace().next()?;
-    if !keyword.eq_ignore_ascii_case("HYPERLINK") {
-        return None;
-    }
-    rest = &rest[keyword.len()..];
-    let mut skip_argument = false;
-    loop {
-        rest = rest.trim_start();
-        if rest.is_empty() {
-            return None;
-        }
-        if let Some(switch) = rest.strip_prefix('\\') {
-            let name = switch.chars().next()?;
-            skip_argument = matches!(name, 'l' | 'o' | 't');
-            rest = &switch[name.len_utf8()..];
-            continue;
-        }
-        let (argument, remainder) = match rest.strip_prefix('"') {
-            Some(quoted) => quoted.split_once('"').unwrap_or((quoted, "")),
-            None => rest.split_once(char::is_whitespace).unwrap_or((rest, "")),
-        };
-        rest = remainder;
-        if !std::mem::take(&mut skip_argument) {
-            return Some(argument.replace("\\\\", "\\"));
-        }
-    }
-}
-
-fn is_safe_url(url: &str) -> bool {
-    let scheme = url
-        .split_once(':')
-        .map(|(scheme, _)| scheme.to_ascii_lowercase());
-    !url.is_empty()
-        && url.len() <= MAX_URL
-        && !matches!(scheme.as_deref(), Some("javascript" | "vbscript" | "data"))
 }
 
 fn symbol(font: &str, code: u32) -> Option<char> {

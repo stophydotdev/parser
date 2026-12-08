@@ -264,7 +264,12 @@ impl Inline {
                         .next_back()
                         .is_some_and(char::is_alphanumeric);
                     let after = chars.peek().is_some_and(|next| next.is_alphanumeric());
-                    let escape = before != after && (ch == '*' || run < 3);
+                    let touches_delimiter = self
+                        .markdown
+                        .strip_suffix(['*', '_'])
+                        .is_some_and(|rest| !rest.ends_with('\\'))
+                        || (!self.open.is_empty() && chars.peek().is_none());
+                    let escape = (before != after && (ch == '*' || run < 3)) || touches_delimiter;
                     for _ in 0..run {
                         if escape {
                             self.markdown.push('\\');
@@ -526,6 +531,22 @@ mod tests {
             "snake_case \\*note\\* Name: ____ 5 * 3 \\<Insert> #1"
         );
         assert_eq!(inline(&[("# not a heading", PLAIN)]), "\\# not a heading");
+    }
+
+    #[test]
+    fn literal_asterisks_never_merge_with_emphasis_delimiters() {
+        assert_eq!(
+            inline(&[("*** IMPORTANT ***", BOLD)]),
+            "**\\*\\*\\* IMPORTANT \\*\\*\\***"
+        );
+        assert_eq!(
+            inline(&[("*", ITALIC), ("*", PLAIN), ("Research", ITALIC)]),
+            "*\\**\\*_Research_"
+        );
+        assert_eq!(
+            inline(&[("run_nmmb_* templates", PLAIN)]),
+            "run_nmmb\\_* templates"
+        );
     }
 
     #[test]
