@@ -38,6 +38,18 @@ The format comes from the bytes, not the file name. EPUB is next.
 
 ## Use it
 
+From the command line:
+
+```sh
+cargo install --path cli
+parser report.pdf > report.md
+parser --pages 2-4 slides.pptx
+parser --json --base-url https://news.example/a page.html   # pages, metadata, links, images
+curl -s https://news.example/a | parser --base-url https://news.example/a -
+```
+
+`parser --help` lists every option. From Rust:
+
 ```rust
 let document = parser::extract(&bytes, parser::ExtractOptions::default())?;
 for page in &document.pages {
@@ -150,6 +162,7 @@ Each reader turns its format into one set of blocks: headings, paragraphs, lists
 ## Layout
 
 - [`src`](src) the library. [`src/formats`](src/formats) has one reader per format; [`src/model.rs`](src/model.rs) is the shared block model and [`src/render.rs`](src/render.rs) the only Markdown writer.
+- [`cli`](cli) the `parser` command.
 - [`bindings/wasm`](bindings/wasm) the WebAssembly package for TypeScript.
 - [`bench`](bench) quality benchmarks; [`benches`](benches) speed.
 
