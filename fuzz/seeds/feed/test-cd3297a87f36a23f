@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Atom Feed</title>
+  <subtitle>Things</subtitle>
+  <link rel="self" href="https://example.com/feed.atom"/>
+  <link href="https://example.com/"/>
+  <updated>2024-03-01T00:00:00Z</updated>
+  <author><name>Feed Owner</name></author>
+  <entry>
+    <title type="html">Hello &lt;i&gt;there&lt;/i&gt;</title>
+    <link rel="alternate" href="https://example.com/1"/>
+    <link rel="enclosure" href="https://example.com/1.mp3"/>
+    <updated>2024-03-02T12:00:00Z</updated>
+    <published>2024-03-01T08:30:00Z</published>
+    <author><name>Ada</name><email>ada@example.com</email></author>
+    <summary>Just a summary</summary>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Rich <strong>content</strong> &amp; more</p><ol><li>a</li><li>b</li></ol></div></content>
+  </entry>
+  <entry>
+    <title>Plain &amp; simple</title>
+    <link href="https://example.com/2"/>
+    <updated>2024-02-01T00:00:00Z</updated>
+    <content type="text">Plain text
+with a break</content>
+  </entry>
+</feed>

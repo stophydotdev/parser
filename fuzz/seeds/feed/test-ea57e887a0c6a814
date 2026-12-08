@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Agency News</title>
+    <link>https://example.gov/news</link>
+    <description>Latest releases</description>
+    <image><title>Logo</title><link>https://example.gov/logo</link><url>https://example.gov/logo.png</url></image>
+    <item>
+      <title>Rule &amp; order</title>
+      <link>https://example.gov/news/1</link>
+      <pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate>
+      <dc:creator>Jane Doe</dc:creator>
+      <description>&lt;p&gt;First &lt;b&gt;bold&lt;/b&gt; and a &lt;a href="https://example.gov/x?a=1&amp;amp;b=2"&gt;link&lt;/a&gt;.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;one&lt;/li&gt;&lt;li&gt;two&lt;/li&gt;&lt;/ul&gt;</description>
+      <media:content url="https://example.gov/a.jpg"/>
+    </item>
+    <item>
+      <title>Second</title>
+      <link>https://example.gov/news/2</link>
+      <author>press@example.gov (Press Office)</author>
+      <description>Short &amp;amp; sweet</description>
+      <content:encoded><![CDATA[<h2>Details</h2><p>Full <em>text</em><br>on two lines</p><script>alert(1)</script>]]></content:encoded>
+    </item>
+  </channel>
+</rss>

@@ -1,0 +1,4 @@
+=== [Content_Types].xml
+<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>
+=== word/document.xml
+<w:document><w:body><w:p>
