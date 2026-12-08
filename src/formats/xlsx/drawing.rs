@@ -2,11 +2,10 @@ use std::collections::HashSet;
 
 use quick_xml::events::Event;
 
-use super::strings::push_reference;
 use super::xml::{truthy, xml_error};
 use super::{Budget, ExtractError};
-use crate::formats::ooxml::{Package, Relationships, Xml, attr};
-use crate::model::{Block, ListItem};
+use crate::formats::ooxml::{Package, Relationships, Xml, attr, escape, item, push_reference};
+use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
 /// What an anchored drawing object shows as text.
@@ -46,7 +45,7 @@ pub(super) fn blocks(
                     for text in paragraphs {
                         if seen.insert(text.clone()) {
                             budget.text(text.len())?;
-                            blocks.push(Block::Paragraph(markdown(&text, Emphasis::default())));
+                            blocks.push(Block::Paragraph(escape(&text)));
                         }
                     }
                 }
@@ -181,8 +180,8 @@ enum Tag {
 fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, ExtractError> {
     let mut path: Vec<Tag> = Vec::new();
     let mut title = String::new();
-    let mut axes: Vec<(bool, String)> = Vec::new();
-    let mut axis: Option<(bool, bool, String)> = None;
+    let mut axes = Vec::new();
+    let mut axis: Option<Axis> = None;
     let mut series: Vec<String> = Vec::new();
     let mut name: Option<String> = None;
     let mut buffer = Vec::new();
@@ -205,7 +204,11 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Extra
                     "chart" => Tag::Chart,
                     "title" => Tag::Title,
                     "valAx" | "catAx" | "dateAx" | "serAx" => {
-                        axis = Some((true, false, String::new()));
+                        axis = Some(Axis {
+                            direction: "Horizontal",
+                            title: String::new(),
+                            deleted: false,
+                        });
                         Tag::Axis
                     }
                     "ser" => {
@@ -221,12 +224,11 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Extra
             Event::Empty(element) => {
                 let value = attr(&element, "val");
                 match (element.local_name().as_ref(), &mut axis) {
-                    ("axPos", Some((horizontal, _, _))) => {
-                        *horizontal = matches!(value.as_deref(), Some("b" | "t"));
+                    ("axPos", Some(axis)) => {
+                        let horizontal = matches!(value.as_deref(), Some("b" | "t"));
+                        axis.direction = if horizontal { "Horizontal" } else { "Vertical" };
                     }
-                    ("delete", Some((_, deleted, _))) => {
-                        *deleted = value.as_deref().is_none_or(truthy);
-                    }
+                    ("delete", Some(axis)) => axis.deleted = value.as_deref().is_none_or(truthy),
                     _ => {}
                 }
             }
@@ -238,8 +240,8 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Extra
                 match owner {
                     Some(Tag::Chart) => title.push_str(&text),
                     Some(Tag::Axis) => {
-                        if let Some((_, _, axis)) = &mut axis {
-                            axis.push_str(&text);
+                        if let Some(axis) = &mut axis {
+                            axis.title.push_str(&text);
                         }
                     }
                     _ if path.contains(&Tag::Name) => {
@@ -253,13 +255,10 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Extra
             Event::End(element) => {
                 path.pop();
                 match element.local_name().as_ref() {
-                    "valAx" | "catAx" | "dateAx" | "serAx" => {
-                        if let Some((horizontal, false, text)) = axis.take()
-                            && !text.trim().is_empty()
-                        {
-                            axes.push((horizontal, text));
-                        }
-                    }
+                    "valAx" | "catAx" | "dateAx" | "serAx" => axes.extend(
+                        axis.take()
+                            .filter(|axis| !axis.deleted && !axis.title.trim().is_empty()),
+                    ),
                     "ser" => series.extend(name.take().filter(|name| !name.trim().is_empty())),
                     _ => {}
                 }
@@ -272,9 +271,16 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Extra
     summary(&title, axes, series, budget)
 }
 
+/// A chart axis: the direction it runs, its title, and whether the chart hides it.
+struct Axis {
+    direction: &'static str,
+    title: String,
+    deleted: bool,
+}
+
 fn summary(
     title: &str,
-    axes: Vec<(bool, String)>,
+    axes: Vec<Axis>,
     mut series: Vec<String>,
     budget: &mut Budget,
 ) -> Result<Vec<Block>, ExtractError> {
@@ -283,46 +289,25 @@ fn summary(
     let mut blocks = Vec::new();
     if !title.trim().is_empty() {
         budget.text(title.len())?;
-        blocks.push(Block::Paragraph(markdown(
-            title,
-            Emphasis {
-                bold: true,
-                ..Emphasis::default()
-            },
-        )));
+        let mut inline = Inline::default();
+        let bold = Emphasis {
+            bold: true,
+            ..Emphasis::default()
+        };
+        inline.text(title, bold);
+        blocks.push(Block::Paragraph(inline.finish()));
     }
     let mut items: Vec<String> = axes
         .into_iter()
-        .map(|(horizontal, text)| {
-            let direction = if horizontal { "Horizontal" } else { "Vertical" };
-            format!("{direction} axis: {}", markdown(&text, Emphasis::default()))
-        })
+        .map(|axis| format!("{} axis: {}", axis.direction, escape(&axis.title)))
         .collect();
     if !series.is_empty() {
-        items.push(format!(
-            "Series: {}",
-            markdown(&series.join(", "), Emphasis::default())
-        ));
+        items.push(format!("Series: {}", escape(&series.join(", "))));
     }
     budget.text(items.iter().map(String::len).sum())?;
     if !items.is_empty() {
-        blocks.push(Block::List(
-            items
-                .into_iter()
-                .map(|text| ListItem {
-                    depth: 0,
-                    ordered: false,
-                    label: None,
-                    text,
-                })
-                .collect(),
-        ));
+        let items = items.into_iter().map(|text| item(0, None, text)).collect();
+        blocks.push(Block::List(items));
     }
     Ok(blocks)
-}
-
-fn markdown(text: &str, emphasis: Emphasis) -> String {
-    let mut inline = Inline::default();
-    inline.text(text, emphasis);
-    inline.finish()
 }

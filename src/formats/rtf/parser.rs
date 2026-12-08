@@ -1,4 +1,4 @@
-mod blocks;
+pub(in crate::formats) mod blocks;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 

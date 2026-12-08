@@ -1,12 +1,11 @@
 use std::collections::HashMap;
 
-use quick_xml::escape::resolve_predefined_entity;
-use quick_xml::events::{BytesRef, Event};
+use quick_xml::events::Event;
 
 use super::styles::set_emphasis;
 use super::xml::xml_error;
 use super::{Budget, ExtractError};
-use crate::formats::ooxml::{Xml, attr};
+use crate::formats::ooxml::{Xml, attr, push_reference};
 use crate::render::{Emphasis, Inline};
 
 /// The workbook's shared string table, stored in one buffer.
@@ -116,28 +115,10 @@ fn styled(raw: &str, runs: &[(usize, Emphasis)]) -> String {
     inline.finish()
 }
 
-pub(super) fn push_reference(output: &mut String, reference: &BytesRef<'_>) {
-    if let Ok(Some(char)) = reference.resolve_char_ref() {
-        output.push(char);
-    } else if let Some(text) = resolve_predefined_entity(reference) {
-        output.push_str(text);
-    }
-}
-
 /// Appends text with `_xHHHH_` escapes decoded and control characters other than whitespace
 /// dropped.
 fn decode(output: &mut String, raw: &str) {
-    let mut rest = raw;
-    while let Some(char) = rest.chars().next() {
-        let (char, len) = match escaped(rest) {
-            Some(decoded) => (decoded, 7),
-            None => (char, char.len_utf8()),
-        };
-        rest = &rest[len..];
-        if char.is_whitespace() || !char.is_control() {
-            output.push(char);
-        }
-    }
+    output.extend(chars(raw).filter(|char| char.is_whitespace() || !char.is_control()));
 }
 
 /// Appends cell text on one line: decodes `_xHHHH_` escapes, collapses whitespace and drops
@@ -145,13 +126,7 @@ fn decode(output: &mut String, raw: &str) {
 pub(super) fn push_clean(output: &mut String, raw: &str) {
     let start = output.len();
     let mut space = false;
-    let mut rest = raw;
-    while let Some(char) = rest.chars().next() {
-        let (char, len) = match escaped(rest) {
-            Some(decoded) => (decoded, 7),
-            None => (char, char.len_utf8()),
-        };
-        rest = &rest[len..];
+    for char in chars(raw) {
         if char.is_whitespace() {
             space = output.len() > start;
         } else if !char.is_control() {
@@ -164,7 +139,19 @@ pub(super) fn push_clean(output: &mut String, raw: &str) {
     }
 }
 
-fn escaped(text: &str) -> Option<char> {
-    let hex = text.strip_prefix("_x")?.get(..5)?.strip_suffix('_')?;
-    char::from_u32(u32::from_str_radix(hex, 16).ok()?)
+/// The characters of cell text, with `_xHHHH_` escapes decoded.
+fn chars(raw: &str) -> impl Iterator<Item = char> + '_ {
+    let mut rest = raw;
+    std::iter::from_fn(move || {
+        let escaped = rest.strip_prefix("_x").and_then(|hex| {
+            let hex = hex.get(..5)?.strip_suffix('_')?;
+            char::from_u32(u32::from_str_radix(hex, 16).ok()?)
+        });
+        let (char, len) = match escaped {
+            Some(decoded) => (decoded, 7),
+            None => rest.chars().next().map(|char| (char, char.len_utf8()))?,
+        };
+        rest = &rest[len..];
+        Some(char)
+    })
 }

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use quick_xml::Reader;
 use quick_xml::events::Event;
 
-use super::xml::{XmlReader, is_on, next, number, skip};
+use super::xml::{XmlReader, is_on, next, number, scan, skip};
 use crate::ExtractError;
 use crate::formats::ooxml::attr;
 use crate::render::Emphasis;
@@ -82,7 +82,7 @@ pub(super) struct Section {
 }
 
 impl ParagraphProperties {
-    fn or(mut self, base: &Self) -> Self {
+    pub(super) fn or(mut self, base: &Self) -> Self {
         self.outline = self.outline.or(base.outline);
         self.numbering = self.numbering.or(base.numbering);
         self.level = self.level.or(base.level);
@@ -225,35 +225,25 @@ pub(super) fn read_paragraph_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut ParagraphProperties,
 ) -> Result<(), ExtractError> {
-    loop {
-        match next(reader)? {
-            Event::Start(element) if element.local_name().as_ref() == "sectPr" => {
-                properties.section = Some(read_section(reader)?);
+    scan(reader, "pPr", |reader, element, open| {
+        match element.local_name().as_ref() {
+            "sectPr" if open => properties.section = Some(read_section(reader)?),
+            "rPr" | "pPrChange" if open => skip(reader, &element)?,
+            "pStyle" => properties.style = attr(&element, "val").map(Cow::into_owned),
+            "outlineLvl" => properties.outline = number(&element),
+            "numId" => properties.numbering = number(&element),
+            "ilvl" => properties.level = number(&element),
+            "pageBreakBefore" => properties.page_break_before = Some(is_on(&element)),
+            "sectPr" => {
+                properties.section = Some(Section {
+                    new_page: true,
+                    ..Section::default()
+                });
             }
-            Event::Start(element)
-                if matches!(element.local_name().as_ref(), "rPr" | "pPrChange") =>
-            {
-                skip(reader, &element)?;
-            }
-            Event::Start(element) | Event::Empty(element) => match element.local_name().as_ref() {
-                "pStyle" => properties.style = attr(&element, "val").map(Cow::into_owned),
-                "outlineLvl" => properties.outline = number(&element),
-                "numId" => properties.numbering = number(&element),
-                "ilvl" => properties.level = number(&element),
-                "pageBreakBefore" => properties.page_break_before = Some(is_on(&element)),
-                "sectPr" => {
-                    properties.section = Some(Section {
-                        new_page: true,
-                        ..Section::default()
-                    });
-                }
-                _ => {}
-            },
-            Event::End(element) if element.local_name().as_ref() == "pPr" => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
             _ => {}
         }
-    }
+        Ok(())
+    })
 }
 
 /// Reads an `rPr` element just opened, through its end tag, and returns its character style.
@@ -262,26 +252,21 @@ pub(super) fn read_run_properties(
     properties: &mut RunProperties,
 ) -> Result<Option<String>, ExtractError> {
     let mut style = None;
-    loop {
-        match next(reader)? {
-            Event::Start(element) if element.local_name().as_ref() == "rPrChange" => {
-                skip(reader, &element)?;
-            }
-            Event::Start(element) | Event::Empty(element) => match element.local_name().as_ref() {
-                "rStyle" => style = attr(&element, "val").map(Cow::into_owned),
-                "b" => properties.bold = Some(is_on(&element)),
-                "i" => properties.italic = Some(is_on(&element)),
-                "strike" | "dstrike" => properties.strike = Some(is_on(&element)),
-                "caps" => properties.caps = Some(is_on(&element)),
-                "vanish" => properties.hidden = Some(is_on(&element)),
-                "sz" => properties.size = number(&element).or(properties.size),
-                _ => {}
-            },
-            Event::End(element) if element.local_name().as_ref() == "rPr" => return Ok(style),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+    scan(reader, "rPr", |reader, element, open| {
+        match element.local_name().as_ref() {
+            "rPrChange" if open => skip(reader, &element)?,
+            "rStyle" => style = attr(&element, "val").map(Cow::into_owned),
+            "b" => properties.bold = Some(is_on(&element)),
+            "i" => properties.italic = Some(is_on(&element)),
+            "strike" | "dstrike" => properties.strike = Some(is_on(&element)),
+            "caps" => properties.caps = Some(is_on(&element)),
+            "vanish" => properties.hidden = Some(is_on(&element)),
+            "sz" => properties.size = number(&element).or(properties.size),
             _ => {}
         }
-    }
+        Ok(())
+    })?;
+    Ok(style)
 }
 
 /// Reads a `sectPr` element just opened, through its end tag.

@@ -1,5 +1,5 @@
-use super::text::escape;
 use super::xml::{Node, Result, Xml, local, number};
+use crate::formats::ooxml::escape;
 use crate::model::Block;
 
 #[derive(Default)]
