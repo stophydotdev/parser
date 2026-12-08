@@ -63,3 +63,18 @@ fn marks_larger_and_bold_lines_as_headings() {
     assert!(markdown.starts_with("# Results\n\nThe survey reached"));
     assert!(markdown.contains("census.\n\n## Method details\n\nEach office"));
 }
+
+#[test]
+fn extracts_a_two_row_table_with_aligned_bold_headers() {
+    let pdf = include_bytes!("fixtures/short-table.pdf");
+    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    assert_eq!(
+        document.pages[0].markdown,
+        concat!(
+            "<table>\n",
+            "<tr> <td> Load </td> <td> Rate </td> <td> Cost </td> <td> State </td> </tr>\n",
+            "<tr> <td> 8 </td> <td> 4.5 </td> <td> $12 </td> <td> Ready </td> </tr>\n",
+            "</table>",
+        )
+    );
+}

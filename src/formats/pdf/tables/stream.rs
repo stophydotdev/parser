@@ -1,92 +1,10 @@
-use super::paths::Rule;
-use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
+use super::{Item, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
-/// Runs of tabular text between stacked rules of the same width.
-pub(super) fn ruled_regions(horizontal: &[Rule], items: &[Item]) -> Vec<Region> {
-    let long: Vec<&Rule> = horizontal
-        .iter()
-        .filter(|rule| rule.end - rule.start >= 40.0)
-        .collect();
-    let mut used = vec![false; long.len()];
-    let mut regions = Vec::new();
-    for index in 0..long.len() {
-        if used[index] {
-            continue;
-        }
-        let (left, right) = (long[index].start, long[index].end);
-        let mut ys: Vec<f32> = Vec::new();
-        for (other, rule) in long.iter().enumerate() {
-            if (rule.start - left).abs() <= 2.0 * SNAP && (rule.end - right).abs() <= 2.0 * SNAP {
-                used[other] = true;
-                ys.push(rule.at);
-            }
-        }
-        ys.sort_by(|a, b| b.total_cmp(a));
-        ys.dedup_by(|a, b| (*b - *a).abs() < 1.0);
-        let mut run: Vec<f32> = Vec::new();
-        for pair in ys.windows(2) {
-            let slab = Region {
-                left,
-                right,
-                top: pair[0],
-                bottom: pair[1],
-                splits: Vec::new(),
-            };
-            let inside: Vec<Item> = items
-                .iter()
-                .copied()
-                .filter(|item| slab.contains(item))
-                .collect();
-            if inside.is_empty() {
-                continue;
-            }
-            if caption(&visual_rows(&inside), right - left) {
-                regions.extend(region(&run, left, right));
-                run.clear();
-            } else {
-                if run.last() != Some(&pair[0]) {
-                    regions.extend(region(&run, left, right));
-                    run = vec![pair[0]];
-                }
-                run.push(pair[1]);
-            }
-        }
-        regions.extend(region(&run, left, right));
-    }
-    regions
-}
-
-/// The region between the first and last of `ys`, with the rest as splits.
-fn region(ys: &[f32], left: f32, right: f32) -> Option<Region> {
-    match ys {
-        [top, splits @ .., bottom] => Some(Region {
-            left,
-            right,
-            top: *top,
-            bottom: *bottom,
-            splits: splits.to_vec(),
-        }),
-        _ => None,
-    }
-}
-
-/// Whether most rows are one run of text across most of `width`, as in a caption.
-fn caption(rows: &[Vec<Item>], width: f32) -> bool {
-    let wide = rows
-        .iter()
-        .filter(|row| {
-            let segments = segments(row, 0.5);
-            segments.len() == 1 && segments[0].1 - segments[0].0 > width * 0.5
-        })
-        .count();
-    wide * 2 > rows.len()
-}
-
 /// Columns `first..=last` of a row and the items in them.
-struct Placed<'a> {
-    first: usize,
-    last: usize,
+pub(super) struct Placed<'a> {
+    pub first: usize,
+    pub last: usize,
     items: Vec<Item<'a>>,
 }
 
@@ -213,7 +131,7 @@ fn fold_headers(mut columns: Vec<(f32, f32)>, rows: &[Vec<Item>]) -> Vec<(f32, f
 }
 
 /// A row's items grouped into cells; an item that overlaps several columns spans them.
-fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Placed<'a>> {
+pub(super) fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Placed<'a>> {
     let mut cells: Vec<Placed> = Vec::new();
     for item in row {
         let (left, right) = (item.span.x, item.span.x + item.span.width);
@@ -266,7 +184,7 @@ fn continues(previous: &[Placed], next: &[Placed]) -> bool {
 }
 
 /// Column extents from left to right, split at gaps that almost no row crosses.
-fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
+pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     let mut edges: Vec<f32> = rows
         .iter()
         .flat_map(|row| row.iter())
@@ -367,65 +285,4 @@ pub(super) fn running_text(rows: &[Vec<Cell>]) -> bool {
             .first()
             .is_some_and(|first| first.iter().all(|text| marker(text)))
         || rows.iter().flatten().any(|cell| cell.text == "=")
-}
-
-/// Rows of text that line up in columns, each block with at most one header row above.
-pub(super) fn aligned_blocks<'a>(items: &[Item<'a>]) -> Vec<Vec<Item<'a>>> {
-    let rows = visual_rows(items);
-    let mut blocks = Vec::new();
-    let mut block: Vec<usize> = Vec::new();
-    let mut pending: Vec<usize> = Vec::new();
-    let mut width = 0.0;
-    for (index, row) in rows.iter().enumerate() {
-        let near = index > 0
-            && rows[index - 1][0].center_y() - row[0].center_y() <= largest_font(row) * 2.5;
-        let segments = segments(row, 1.0);
-        let extent = segments[segments.len() - 1].1 - segments[0].0;
-        if near && segments.len() >= 2 {
-            block.append(&mut pending);
-            block.push(index);
-            width = f32::max(width, extent);
-        } else if near && !block.is_empty() && pending.len() < 2 && extent < width * 0.5 {
-            pending.push(index);
-        } else {
-            blocks.extend(finish(&rows, &block));
-            block = if segments.len() >= 2 {
-                vec![index]
-            } else {
-                Vec::new()
-            };
-            pending.clear();
-            width = extent;
-        }
-    }
-    blocks.extend(finish(&rows, &block));
-    blocks
-}
-
-/// A block's items, with the row above when its items fall in separate columns, unless
-/// its rows crowd closer than lines of text do, as rotated chart labels do.
-fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<Vec<Item<'a>>> {
-    let (&first, &last) = (block.first()?, block.last()?);
-    let tabular: Vec<&Vec<Item>> = block
-        .iter()
-        .map(|&index| &rows[index])
-        .filter(|row| segments(row, 1.0).len() >= 2)
-        .collect();
-    if tabular.len() < 2 {
-        return None;
-    }
-    let columns = columns(&tabular);
-    let header = first.checked_sub(1).filter(|&above| {
-        let font = rows[above][0].span.font_size;
-        let cells = place(&columns, &rows[above]);
-        rows[above][0].center_y() - rows[first][0].center_y() <= font * 2.5
-            && cells.len() >= 2
-            && cells.iter().all(|cell| cell.first == cell.last)
-    });
-    let rows = &rows[header.unwrap_or(first)..=last];
-    let crowded = rows.windows(2).any(|pair| {
-        pair.iter().all(|row| segments(row, 1.0).len() >= 2)
-            && pair[0][0].center_y() - pair[1][0].center_y() < largest_font(&pair[1]) * 0.75
-    });
-    (!crowded).then(|| rows.iter().flatten().copied().collect())
 }
