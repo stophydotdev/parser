@@ -47,6 +47,25 @@ for page in &document.pages {
 
 Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned page comes back empty, so you can send just that page to OCR.
 
+Web pages also come back with what the page says about itself and what the content points to:
+
+- `document.metadata`: title, description, language, author, published and modified dates, site name, canonical URL, preview image, favicon, keywords, and every `<meta>` tag.
+- `document.links` and `document.images`: each address in the converted content once, resolved against `base_url`, with its link text or alternative text.
+
+Options for web pages:
+
+```rust
+let options = parser::ExtractOptions {
+    base_url: Some("https://news.example/2024/03/rain".into()),
+    include: vec!["article".into()],              // convert only these; replaces main-content detection
+    exclude: vec![".newsletter, aside".into()],   // leave these out
+    cleaned_html: true,                           // also fill page.html with semantic HTML
+    ..Default::default()
+};
+```
+
+Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else is an `InvalidSelector` error. `whole_page: true` converts the whole page instead of the main content, which also lists every link on it.
+
 From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-process in Bun, Node.js and browsers:
 
 ```ts

@@ -2,9 +2,11 @@
 mod decode;
 mod formats;
 mod model;
+mod output;
 mod render;
 
 pub use formats::{Format, extract};
+pub use output::{Image, Link, MetaTag, Metadata};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExtractOptions {
@@ -16,6 +18,18 @@ pub struct ExtractOptions {
     pub base_url: Option<String>,
     /// Converts the whole web page instead of only its main content.
     pub whole_page: bool,
+    /// CSS selectors for the parts of a web page to convert, such as `article` or
+    /// `#content > .post`. When any is set, they replace main-content detection.
+    ///
+    /// Selectors take element names, `*`, `#id` and `.class`, joined by descendant
+    /// (space) and child (`>`) combinators, and separated by commas.
+    pub include: Vec<String>,
+    /// CSS selectors for parts of a web page to leave out, such as `.sidebar` or `nav`, in
+    /// the same syntax as [`ExtractOptions::include`].
+    pub exclude: Vec<String>,
+    /// Also writes each web page's converted content as cleaned HTML in
+    /// [`ExtractedPage::html`]: semantic elements only, with links and images resolved.
+    pub cleaned_html: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -23,11 +37,21 @@ pub struct ExtractOptions {
 pub struct ExtractedPage {
     pub number: usize,
     pub markdown: String,
+    /// The page as cleaned HTML, when [`ExtractOptions::cleaned_html`] asks for it.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub html: Option<String>,
 }
 
 impl ExtractedPage {
     pub(crate) fn new(number: usize, markdown: String) -> Self {
-        Self { number, markdown }
+        Self {
+            number,
+            markdown,
+            html: None,
+        }
     }
 }
 
@@ -37,11 +61,22 @@ impl ExtractedPage {
 pub struct ExtractedDocument {
     pub total_pages: usize,
     pub pages: Vec<ExtractedPage>,
+    pub metadata: Metadata,
+    /// Links in the converted content. Web pages only for now.
+    pub links: Vec<Link>,
+    /// Images in the converted content. Web pages only for now.
+    pub images: Vec<Image>,
 }
 
 impl ExtractedDocument {
     pub(crate) fn new(total_pages: usize, pages: Vec<ExtractedPage>) -> Self {
-        Self { total_pages, pages }
+        Self {
+            total_pages,
+            pages,
+            metadata: Metadata::default(),
+            links: Vec::new(),
+            images: Vec::new(),
+        }
     }
 }
 
@@ -74,4 +109,6 @@ pub enum ExtractError {
     InvalidOpenDocument,
     #[error("response body could not be decompressed")]
     Undecodable,
+    #[error("selector `{selector}` is not supported")]
+    InvalidSelector { selector: String },
 }

@@ -1,4 +1,5 @@
 use super::parse::{DROPPED, Document, HIDDEN, PRESENTATION, SPACE};
+use super::references::{is_addressable, is_followable};
 use super::tag::Tag;
 use super::url;
 use crate::model::{Block, ListItem};
@@ -90,15 +91,10 @@ impl<'a> Renderer<'a> {
             Tag::Img => self.image(index),
             Tag::A => {
                 let href = self.document.str(node.value).trim();
-                let mark = if href.is_empty()
-                    || href.starts_with('#')
-                    || href
-                        .get(..11)
-                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
-                {
-                    Mark::Plain
-                } else {
+                let mark = if is_followable(href) {
                     Mark::Link(url::resolve(self.base, href))
+                } else {
+                    Mark::Plain
                 };
                 self.marked(index, mark);
             }
@@ -176,7 +172,7 @@ impl<'a> Renderer<'a> {
     fn image(&mut self, index: u32) {
         let node = self.document.nodes[index as usize];
         let source = self.document.str(node.value).trim();
-        if source.is_empty() || source.starts_with("data:") {
+        if !is_addressable(source) {
             return;
         }
         let alt = self
