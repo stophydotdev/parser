@@ -1,18 +1,24 @@
 mod chart;
 mod diagram;
+mod numbering;
 pub(super) mod order;
 pub(super) mod slide;
+mod text;
+mod title;
 mod xml;
 
 use std::collections::HashMap;
 
 use rayon::prelude::*;
 
-use self::slide::{Bullet, Content, Part, Placeholder, Rect, Shape};
+use self::slide::{Content, Level, Paragraph, Part, Placeholder, Rect, Shape};
+use self::text::{cell_text, escape, heading, own, text_blocks};
+use self::title::{fallback_title, title_span};
 use self::xml::{Node, Xml, local, number, prefixed_attr};
-use super::ooxml::{Kind, Package};
-use crate::model::{Block, ListItem};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use super::ooxml::{Kind, Package, Relationships};
+use crate::model::Block;
+use crate::render;
+use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
@@ -38,9 +44,17 @@ pub(super) fn extract(
     let text = package
         .text(&main)?
         .ok_or(ExtractError::InvalidPresentation)?;
-    let (ids, size) = presentation(&text).ok_or(ExtractError::InvalidPresentation)?;
+    let (ids, masters, size) = presentation(&text).ok_or(ExtractError::InvalidPresentation)?;
     let relationships = package.relationships(&main)?;
     let slides: Vec<Option<&str>> = ids.iter().map(|id| relationships.target(id)).collect();
+    let sole_master: Vec<String> = match masters.as_slice() {
+        [id] => relationships
+            .target(id)
+            .map(String::from)
+            .into_iter()
+            .collect(),
+        _ => Vec::new(),
+    };
     let total_pages = slides.len();
     if let Some(range) = &pages
         && *range.end() > total_pages
@@ -51,23 +65,41 @@ pub(super) fn extract(
         });
     }
 
-    let loaded = pages
-        .unwrap_or(1..=total_pages)
-        .into_par_iter()
-        .map_init(
-            || package.clone(),
-            |package, number| {
-                let name = slides[number - 1].ok_or(ExtractError::PageFailed { page: number })?;
-                load(package, name, number)
-            },
-        )
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut templates = HashMap::new();
-    for slide in loaded.iter().flatten() {
-        if let Some(layout) = &slide.layout {
-            template(&mut package, &mut templates, layout, true)?;
-        }
-    }
+    let (loaded, masters) = rayon::join(
+        || {
+            pages
+                .unwrap_or(1..=total_pages)
+                .into_par_iter()
+                .map_init(
+                    || package.clone(),
+                    |package, number| {
+                        let name =
+                            slides[number - 1].ok_or(ExtractError::PageFailed { page: number })?;
+                        load(package, name, number)
+                    },
+                )
+                .collect::<Result<Vec<_>, _>>()
+        },
+        || load_templates(&package, sole_master, false),
+    );
+    let loaded = loaded?;
+    let mut templates: HashMap<String, Template> = masters?.into_iter().collect();
+    let mut layouts: Vec<String> = loaded
+        .iter()
+        .flatten()
+        .filter_map(|slide| slide.layout.clone())
+        .collect();
+    layouts.sort_unstable();
+    layouts.dedup();
+    templates.extend(load_templates(&package, layouts, true)?);
+    let mut missing: Vec<String> = templates
+        .values()
+        .filter_map(|template| template.master.clone())
+        .filter(|master| !templates.contains_key(master))
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    templates.extend(load_templates(&package, missing, false)?);
     let pages = loaded
         .into_par_iter()
         .flatten()
@@ -79,10 +111,12 @@ pub(super) fn extract(
     Ok(ExtractedDocument { total_pages, pages })
 }
 
-/// The slide relationship IDs in presentation order, and the slide size.
-fn presentation(text: &str) -> Option<(Vec<String>, Rect)> {
+/// The slide relationship IDs in presentation order, the master relationship
+/// IDs, and the slide size.
+fn presentation(text: &str) -> Option<(Vec<String>, Vec<String>, Rect)> {
     let mut xml = Xml::new(text);
     let mut ids = Vec::new();
+    let mut masters = Vec::new();
     let mut size = Rect::default();
     loop {
         match xml.next().ok()? {
@@ -91,13 +125,14 @@ fn presentation(text: &str) -> Option<(Vec<String>, Rect)> {
             }
             Node::Open(element) | Node::Leaf(element) => match local(&element) {
                 "sldId" => ids.extend(prefixed_attr(&element, "id").map(String::from)),
+                "sldMasterId" => masters.extend(prefixed_attr(&element, "id").map(String::from)),
                 "sldSz" => {
                     size.width = number(&element, "cx").unwrap_or(0) as f64;
                     size.height = number(&element, "cy").unwrap_or(0) as f64;
                 }
                 _ => {}
             },
-            Node::Eof => return Some((ids, size)),
+            Node::Eof => return Some((ids, masters, size)),
             _ => {}
         }
     }
@@ -116,6 +151,8 @@ struct Loaded {
     number: usize,
     part: Part,
     layout: Option<String>,
+    /// The slide's relationships, for its hyperlinks.
+    links: Relationships,
     /// Blocks for charts and diagrams, by relationship ID.
     graphics: HashMap<String, Vec<Block>>,
     notes: Vec<Block>,
@@ -162,6 +199,7 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
         number,
         part,
         layout,
+        links: relationships,
         graphics,
         notes,
     }))
@@ -176,24 +214,34 @@ fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, Extract
         Err(slide::Error::TooManyShapes) => return Err(ExtractError::TooLarge),
         Err(slide::Error::Malformed) => return Ok(Vec::new()),
     };
+    let bodies: Vec<&[Paragraph]> = part
+        .shapes
+        .iter()
+        .filter_map(|shape| match (&shape.placeholder, &shape.content) {
+            (Some(placeholder), Content::Text(paragraphs)) if placeholder.kind == "body" => {
+                Some(paragraphs.as_slice())
+            }
+            _ => None,
+        })
+        .collect();
+    let linked = bodies
+        .iter()
+        .flat_map(|paragraphs| paragraphs.iter().flat_map(|paragraph| &paragraph.runs))
+        .any(|run| run.style.link.is_some());
+    let links = if linked {
+        package.relationships(name)?
+    } else {
+        Relationships::default()
+    };
     let mut blocks = Vec::new();
-    for shape in &part.shapes {
-        if let (Some(placeholder), Content::Text(paragraphs)) = (&shape.placeholder, &shape.content)
-            && placeholder.kind == "body"
-        {
-            text_blocks(paragraphs, |paragraph| paragraph.bullet, &mut blocks);
-        }
+    for paragraphs in bodies {
+        text_blocks(paragraphs, own, &links, &mut blocks);
     }
-    if !blocks.is_empty() {
-        blocks.insert(
-            0,
-            Block::Heading {
-                level: 2,
-                text: "Notes".to_owned(),
-            },
-        );
+    if blocks.is_empty() {
+        return Ok(blocks);
     }
-    Ok(blocks)
+    blocks.insert(0, Block::Paragraph("Speaker notes:".to_owned()));
+    Ok(vec![Block::Quote(blocks)])
 }
 
 /// A parsed layout or master, and the master a layout inherits from.
@@ -202,15 +250,22 @@ struct Template {
     master: Option<String>,
 }
 
-fn template(
-    package: &mut Package,
-    templates: &mut HashMap<String, Template>,
-    name: &str,
-    layout: bool,
-) -> Result<(), ExtractError> {
-    if templates.contains_key(name) {
-        return Ok(());
-    }
+/// Parses layouts, or masters, in parallel.
+fn load_templates(
+    package: &Package,
+    names: Vec<String>,
+    layouts: bool,
+) -> Result<Vec<(String, Template)>, ExtractError> {
+    names
+        .into_par_iter()
+        .map_init(
+            || package.clone(),
+            |package, name| Ok((name.clone(), template(package, &name, layouts)?)),
+        )
+        .collect()
+}
+
+fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, ExtractError> {
     let part = match read(package, name)?.map(|text| slide::parse(&text)) {
         Some(Ok(part)) => part,
         Some(Err(slide::Error::TooManyShapes)) => return Err(ExtractError::TooLarge),
@@ -224,11 +279,7 @@ fn template(
     } else {
         None
     };
-    if let Some(master) = &master {
-        template(package, templates, master, false)?;
-    }
-    templates.insert(name.to_owned(), Template { part, master });
-    Ok(())
+    Ok(Template { part, master })
 }
 
 /// What a slide placeholder inherits from its layout and master.
@@ -260,12 +311,29 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
         shape.placeholder.as_ref().is_some_and(|placeholder| category(&placeholder.kind) == "title")
             && matches!(&shape.content, Content::Text(paragraphs) if !slide::join(paragraphs).is_empty())
     });
+    let inherited: Vec<Option<Inherited>> = shapes
+        .iter()
+        .map(|shape| shape.placeholder.as_ref().map(inherit))
+        .collect();
+    let rects: Vec<Option<Rect>> = shapes
+        .iter()
+        .zip(&inherited)
+        .map(|(shape, inherited)| {
+            shape
+                .rect
+                .or_else(|| inherited.as_ref()?.layout?.rect)
+                .or_else(|| inherited.as_ref()?.master?.rect)
+        })
+        .collect();
     let fallback = if titled {
         None
     } else {
-        fallback_title(shapes, size)
+        fallback_title(shapes, &rects, size, |index, paragraph| {
+            resolve(&shapes[index], inherited[index].as_ref(), paragraph)
+        })
     };
     let mut titles = Vec::new();
+    let mut footers = Vec::new();
     let mut groups: [Vec<(Rect, Vec<Block>)>; 3] = Default::default();
     for (index, shape) in shapes.iter().enumerate() {
         let mut from = 0;
@@ -275,15 +343,12 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
         {
             titles.push(Block::Heading {
                 level: 1,
-                text: slide::join(&paragraphs[..count]),
+                text: heading(&paragraphs[..count], &slide.links),
             });
             from = count;
         }
-        let inherited = shape.placeholder.as_ref().map(inherit);
-        let rect = shape
-            .rect
-            .or_else(|| inherited.as_ref()?.layout?.rect)
-            .or_else(|| inherited.as_ref()?.master?.rect);
+        let inherited = inherited[index].as_ref();
+        let rect = rects[index];
         if rect.is_some_and(|rect| off_slide(rect, size)) {
             continue;
         }
@@ -293,16 +358,21 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
             .as_ref()
             .map(|placeholder| placeholder.kind.as_str());
         match (kind, &shape.content) {
+            (Some("ftr"), Content::Text(paragraphs)) => {
+                text_blocks(paragraphs, own, &slide.links, &mut footers);
+            }
             (Some("dt" | "ftr" | "sldNum" | "hdr" | "sldImg"), _) => {}
             (Some("title" | "ctrTitle"), Content::Text(paragraphs)) => {
-                let text = slide::join(paragraphs);
+                let (title, rest) = paragraphs.split_at(title_span(paragraphs));
+                let text = heading(title, &slide.links);
                 if !text.is_empty() {
                     titles.push(Block::Heading { level: 1, text });
                 }
+                text_blocks(rest, own, &slide.links, &mut titles);
             }
             (kind, content) => {
                 let mut blocks = Vec::new();
-                content_blocks(shape, content, from, inherited.as_ref(), slide, &mut blocks);
+                content_blocks(shape, content, from, inherited, slide, &mut blocks);
                 if !blocks.is_empty() {
                     let group = match kind {
                         Some("subTitle") => 0,
@@ -316,6 +386,7 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
     }
     let mut blocks = titles;
     for group in groups {
+        let group = headed(group);
         let rects: Vec<Rect> = group.iter().map(|(rect, _)| *rect).collect();
         let mut group: Vec<Option<Vec<Block>>> =
             group.into_iter().map(|(_, blocks)| Some(blocks)).collect();
@@ -323,8 +394,37 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
             blocks.extend(group[index].take().into_iter().flatten());
         }
     }
+    blocks.extend(footers);
     blocks.extend(slide.notes.iter().cloned());
     blocks
+}
+
+/// Shapes with each short label joined to the list or longer text it heads.
+fn headed(group: Vec<(Rect, Vec<Block>)>) -> Vec<(Rect, Vec<Block>)> {
+    let rects: Vec<Rect> = group.iter().map(|(rect, _)| *rect).collect();
+    let labels: Vec<bool> = group
+        .iter()
+        .map(|(_, blocks)| {
+            matches!(blocks.as_slice(), [Block::Paragraph(text)]
+                if !text.contains('\n') && text.chars().count() <= 80)
+        })
+        .collect();
+    let bodies: Vec<bool> = group
+        .iter()
+        .map(|(_, blocks)| {
+            blocks.len() > 1 || matches!(blocks.as_slice(), [Block::List(_) | Block::Table(_)])
+        })
+        .collect();
+    let mut group: Vec<Option<(Rect, Vec<Block>)>> = group.into_iter().map(Some).collect();
+    for (label, body) in order::heads(&rects, &labels, &bodies) {
+        if let (Some((head, mut joined)), Some((rect, rest))) =
+            (group[label].take(), group[body].take())
+        {
+            joined.extend(rest);
+            group[label] = Some((order::union(head, rect), joined));
+        }
+    }
+    group.into_iter().flatten().collect()
 }
 
 fn content_blocks(
@@ -337,28 +437,26 @@ fn content_blocks(
 ) {
     match content {
         Content::Text(paragraphs) => {
-            let bullet = |paragraph: &slide::Paragraph| {
-                let level = usize::from(paragraph.level);
-                paragraph.bullet.or(shape.levels[level]).or_else(|| {
-                    let inherited = inherited?;
-                    inherited
-                        .layout
-                        .and_then(|shape| shape.levels[level])
-                        .or_else(|| inherited.master.and_then(|shape| shape.levels[level]))
-                        .or_else(|| inherited.styles.and_then(|styles| styles[level]))
-                })
-            };
-            text_blocks(&paragraphs[from..], bullet, blocks);
+            let resolve = |paragraph: &Paragraph| resolve(shape, inherited, paragraph);
+            text_blocks(&paragraphs[from..], resolve, &slide.links, blocks);
         }
         Content::Table(rows) => {
-            let rows = compact(rows);
+            let rows: Vec<Vec<String>> = rows
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| cell_text(cell, &slide.links))
+                        .collect()
+                })
+                .collect();
+            let rows = compact(&rows);
             if !rows.is_empty() {
                 blocks.push(Block::Table(rows));
             }
         }
         Content::Image(alt) => {
             if !alt.is_empty() {
-                blocks.push(Block::Image { alt: alt.clone() });
+                blocks.push(Block::Paragraph(escape(alt)));
             }
         }
         Content::Chart(id) | Content::Diagram(id) => {
@@ -368,59 +466,19 @@ fn content_blocks(
     }
 }
 
-/// Bullet characters typed into the text instead of set as bullets. Symbol
-/// and Wingdings bullets fall in the private use range U+F000 to U+F0FF.
-const GLYPHS: [char; 13] = [
-    '•', '◦', '▪', '●', '■', '‣', '⁃', '►', '➢', '➤', '✓', '✔', '❖',
-];
-
-fn text_blocks(
-    paragraphs: &[slide::Paragraph],
-    bullet: impl Fn(&slide::Paragraph) -> Option<Bullet>,
-    blocks: &mut Vec<Block>,
-) {
-    let mut items = Vec::new();
-    for paragraph in paragraphs {
-        let text = paragraph
-            .text
-            .lines()
-            .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-            .filter(|line| !line.is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let glyph = text
-            .strip_prefix(|first: char| {
-                GLYPHS.contains(&first) || ('\u{f000}'..='\u{f0ff}').contains(&first)
-            })
-            .map(|rest| rest.trim_start().to_owned());
-        let text = glyph.clone().unwrap_or(text);
-        if text.is_empty() {
-            continue;
-        }
-        match bullet(paragraph).unwrap_or(Bullet::None) {
-            Bullet::None if glyph.is_some() => items.push(ListItem {
-                depth: paragraph.level,
-                ordered: false,
-                label: None,
-                text,
-            }),
-            Bullet::None => {
-                if !items.is_empty() {
-                    blocks.push(Block::List(std::mem::take(&mut items)));
-                }
-                blocks.push(Block::Paragraph(text));
-            }
-            kind => items.push(ListItem {
-                depth: paragraph.level,
-                ordered: kind == Bullet::Ordered,
-                label: None,
-                text,
-            }),
+/// What a paragraph sets or inherits from its shape's list style and, for a
+/// placeholder, its layout, master, and master text style.
+fn resolve(shape: &Shape, inherited: Option<&Inherited>, paragraph: &Paragraph) -> Level {
+    let index = usize::from(paragraph.level);
+    let mut level = own(paragraph).or(shape.levels[index]);
+    if let Some(inherited) = inherited {
+        let layout = inherited.layout.map(|shape| &shape.levels);
+        let master = inherited.master.map(|shape| &shape.levels);
+        for levels in [layout, master, inherited.styles].into_iter().flatten() {
+            level = level.or(levels[index]);
         }
     }
-    if !items.is_empty() {
-        blocks.push(Block::List(items));
-    }
+    level
 }
 
 /// A table without the rows and columns that hold no text, such as the
@@ -443,81 +501,6 @@ fn compact(rows: &[Vec<String>]) -> Vec<Vec<String>> {
                 .collect()
         })
         .collect()
-}
-
-/// For a slide without a title placeholder, the text shape that holds its
-/// title and how many of its leading paragraphs the title spans: a shape
-/// named as a title, or else the opening paragraphs of the one shape with
-/// text in the slide's largest font, when that shape starts near the top or
-/// is the slide's only text.
-fn fallback_title(shapes: &[Shape], size: Rect) -> Option<(usize, usize)> {
-    let short = |paragraphs: &[slide::Paragraph]| {
-        let text = slide::join(paragraphs);
-        let lines = paragraphs
-            .iter()
-            .filter(|paragraph| !blank(paragraph))
-            .count();
-        lines <= 3 && text.chars().count() <= 150 && text.chars().any(char::is_alphabetic)
-    };
-    if let Some(title) = shapes.iter().enumerate().find_map(|(index, shape)| {
-        let paragraphs = free_text(shape)?;
-        (shape.name.to_lowercase().starts_with("tit") && short(paragraphs))
-            .then_some((index, paragraphs.len()))
-    }) {
-        return Some(title);
-    }
-    let texts: Vec<(usize, &[slide::Paragraph])> = shapes
-        .iter()
-        .enumerate()
-        .filter_map(|(index, shape)| match &shape.content {
-            Content::Text(paragraphs) if !paragraphs.iter().all(blank) => {
-                Some((index, paragraphs.as_slice()))
-            }
-            _ => None,
-        })
-        .collect();
-    let largest = texts
-        .iter()
-        .flat_map(|(_, paragraphs)| paragraphs.iter())
-        .filter(|paragraph| !blank(paragraph))
-        .filter_map(|paragraph| paragraph.size)
-        .max()
-        .filter(|largest| *largest >= 2400)?;
-    let in_largest =
-        |paragraph: &slide::Paragraph| paragraph.size == Some(largest) && !blank(paragraph);
-    let mut holders = texts
-        .iter()
-        .filter(|(_, paragraphs)| paragraphs.iter().any(in_largest));
-    let (index, _) = holders.next()?;
-    if holders.next().is_some() {
-        return None;
-    }
-    let paragraphs = free_text(&shapes[*index])?;
-    let start = paragraphs.iter().position(|paragraph| !blank(paragraph))?;
-    let end = start
-        + paragraphs[start..]
-            .iter()
-            .take_while(|paragraph| in_largest(paragraph) || blank(paragraph))
-            .count();
-    let top = shapes[*index]
-        .rect
-        .is_some_and(|rect| rect.y < size.height * 0.3);
-    (start < end
-        && !paragraphs[end..].iter().any(in_largest)
-        && short(&paragraphs[..end])
-        && (top || texts.len() == 1))
-        .then_some((*index, end))
-}
-
-fn free_text(shape: &Shape) -> Option<&[slide::Paragraph]> {
-    match &shape.content {
-        Content::Text(paragraphs) if shape.placeholder.is_none() => Some(paragraphs),
-        _ => None,
-    }
-}
-
-fn blank(paragraph: &slide::Paragraph) -> bool {
-    paragraph.text.trim().is_empty()
 }
 
 /// The layout or master placeholder a placeholder inherits from: by index

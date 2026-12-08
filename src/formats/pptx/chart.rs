@@ -1,3 +1,4 @@
+use super::text::escape;
 use super::xml::{Node, Result, Xml, local, number};
 use crate::model::Block;
 
@@ -39,7 +40,7 @@ pub(super) fn blocks(text: &str) -> Result<Vec<Block>> {
     }
     let mut blocks = Vec::new();
     if !title.is_empty() {
-        blocks.push(Block::Paragraph(title));
+        blocks.push(Block::Paragraph(escape(&title)));
     }
     if let Some(table) = table(&series) {
         blocks.push(Block::Table(table));
@@ -205,13 +206,13 @@ fn table(series: &[Series]) -> Option<Vec<Vec<String>>> {
         points
             .iter()
             .find(|(existing, _)| *existing == index)
-            .map_or_else(String::new, |(_, value)| value.clone())
+            .map_or_else(String::new, |(_, value)| escape(value))
     };
     let mut header = vec![String::new()];
     header.extend(
         series
             .iter()
-            .map(|series| series.name.clone().unwrap_or_default()),
+            .map(|series| escape(series.name.as_deref().unwrap_or_default())),
     );
     let mut rows = vec![header];
     for index in indices {

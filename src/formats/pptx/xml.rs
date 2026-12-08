@@ -134,12 +134,37 @@ fn find<'e>(element: &'e BytesStart, matches: impl Fn(&str) -> bool) -> Option<C
         .and_then(|attribute| attribute.normalized_value(XmlVersion::Implicit1_0).ok())
 }
 
+/// The values of several attributes without a namespace prefix, read in one pass.
+pub(super) fn attrs<'e, const N: usize>(
+    element: &'e BytesStart,
+    keys: [&str; N],
+) -> [Option<Cow<'e, str>>; N] {
+    let mut values = [const { None }; N];
+    for attribute in element.attributes().with_checks(false).flatten() {
+        if let Some(index) = keys
+            .iter()
+            .position(|key| *key == attribute.key.into_inner())
+        {
+            values[index] = attribute.normalized_value(XmlVersion::Implicit1_0).ok();
+        }
+    }
+    values
+}
+
 /// An integer attribute, if present and valid.
 pub(super) fn number(element: &BytesStart, key: &str) -> Option<i64> {
-    attr(element, key)?.trim().parse().ok()
+    integer(attr(element, key))
 }
 
 /// Whether an attribute holds a true boolean.
 pub(super) fn flag(element: &BytesStart, key: &str) -> bool {
-    attr(element, key).is_some_and(|value| matches!(value.trim(), "1" | "true" | "on"))
+    attr(element, key).is_some_and(|value| truthy(&value))
+}
+
+pub(super) fn integer(value: Option<Cow<str>>) -> Option<i64> {
+    value?.trim().parse().ok()
+}
+
+pub(super) fn truthy(value: &str) -> bool {
+    matches!(value.trim(), "1" | "true" | "on")
 }
