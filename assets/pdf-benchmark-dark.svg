@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="482" viewBox="0 0 760 482" role="img" aria-labelledby="t d">
+<title id="t">Overall score on opendataloader-bench, 200 PDFs</title>
+<desc id="d">parser scores 0.924, the highest of 14 engines. Next: opendataloader hybrid 0.907, nutrient 0.885, docling 0.882, pdf-inspector 0.870.</desc>
+<style>text{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}</style>
+<text x="0" y="22" font-size="16" font-weight="600" fill="#f0f6fc">Overall score, opendataloader-bench (200 PDFs)</text>
+<text x="0" y="42" font-size="12" fill="#9198a1">Higher is better. Reading order, tables and headings, scored by the benchmark's own evaluator.</text>
+<line x1="200.0" y1="50" x2="200.0" y2="448" stroke="#3d444d" stroke-width="1"/>
+<text x="200.0" y="466" font-size="11" fill="#9198a1" text-anchor="middle">0</text>
+<line x1="322.5" y1="50" x2="322.5" y2="448" stroke="#3d444d" stroke-width="1"/>
+<text x="322.5" y="466" font-size="11" fill="#9198a1" text-anchor="middle">0.25</text>
+<line x1="445.0" y1="50" x2="445.0" y2="448" stroke="#3d444d" stroke-width="1"/>
+<text x="445.0" y="466" font-size="11" fill="#9198a1" text-anchor="middle">0.5</text>
+<line x1="567.5" y1="50" x2="567.5" y2="448" stroke="#3d444d" stroke-width="1"/>
+<text x="567.5" y="466" font-size="11" fill="#9198a1" text-anchor="middle">0.75</text>
+<line x1="690.0" y1="50" x2="690.0" y2="448" stroke="#3d444d" stroke-width="1"/>
+<text x="690.0" y="466" font-size="11" fill="#9198a1" text-anchor="middle">1</text>
+<path d="M200,61.0 h448.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-448.8 z" fill="#338ced"><title>parser: 0.924</title></path>
+<text x="190" y="74.0" font-size="13" fill="#f0f6fc" text-anchor="end" font-weight="700">parser</text>
+<text x="658.8" y="74.0" font-size="12" fill="#f0f6fc" font-weight="700">0.924</text>
+<path d="M200,89.0 h440.4 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-440.4 z" fill="#7d7d7d"><title>opendataloader hybrid: 0.907</title></path>
+<text x="190" y="102.0" font-size="13" fill="#f0f6fc" text-anchor="end">opendataloader hybrid</text>
+<text x="650.4" y="102.0" font-size="12" fill="#f0f6fc">0.907</text>
+<path d="M200,117.0 h429.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-429.6 z" fill="#7d7d7d"><title>nutrient: 0.885</title></path>
+<text x="190" y="130.0" font-size="13" fill="#f0f6fc" text-anchor="end">nutrient</text>
+<text x="639.6" y="130.0" font-size="12" fill="#f0f6fc">0.885</text>
+<path d="M200,145.0 h428.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-428.2 z" fill="#7d7d7d"><title>docling: 0.882</title></path>
+<text x="190" y="158.0" font-size="13" fill="#f0f6fc" text-anchor="end">docling</text>
+<text x="638.2" y="158.0" font-size="12" fill="#f0f6fc">0.882</text>
+<path d="M200,173.0 h422.3 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-422.3 z" fill="#7d7d7d"><title>pdf-inspector: 0.870</title></path>
+<text x="190" y="186.0" font-size="13" fill="#f0f6fc" text-anchor="end">pdf-inspector</text>
+<text x="632.3" y="186.0" font-size="12" fill="#f0f6fc">0.870</text>
+<path d="M200,201.0 h420.8 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-420.8 z" fill="#7d7d7d"><title>marker: 0.867</title></path>
+<text x="190" y="214.0" font-size="13" fill="#f0f6fc" text-anchor="end">marker</text>
+<text x="630.8" y="214.0" font-size="12" fill="#f0f6fc">0.867</text>
+<path d="M200,229.0 h408.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-408.1 z" fill="#7d7d7d"><title>unstructured hi_res: 0.841</title></path>
+<text x="190" y="242.0" font-size="13" fill="#f0f6fc" text-anchor="end">unstructured hi_res</text>
+<text x="618.1" y="242.0" font-size="12" fill="#f0f6fc">0.841</text>
+<path d="M200,257.0 h406.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-406.1 z" fill="#7d7d7d"><title>edgeparse: 0.837</title></path>
+<text x="190" y="270.0" font-size="13" fill="#f0f6fc" text-anchor="end">edgeparse</text>
+<text x="616.1" y="270.0" font-size="12" fill="#f0f6fc">0.837</text>
+<path d="M200,285.0 h405.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-405.1 z" fill="#7d7d7d"><title>mineru: 0.835</title></path>
+<text x="190" y="298.0" font-size="13" fill="#f0f6fc" text-anchor="end">mineru</text>
+<text x="615.1" y="298.0" font-size="12" fill="#f0f6fc">0.835</text>
+<path d="M200,313.0 h403.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-403.2 z" fill="#7d7d7d"><title>opendataloader: 0.831</title></path>
+<text x="190" y="326.0" font-size="13" fill="#f0f6fc" text-anchor="end">opendataloader</text>
+<text x="613.2" y="326.0" font-size="12" fill="#f0f6fc">0.831</text>
+<path d="M200,341.0 h356.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-356.1 z" fill="#7d7d7d"><title>pymupdf4llm: 0.735</title></path>
+<text x="190" y="354.0" font-size="13" fill="#f0f6fc" text-anchor="end">pymupdf4llm</text>
+<text x="566.1" y="354.0" font-size="12" fill="#f0f6fc">0.735</text>
+<path d="M200,369.0 h332.1 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-332.1 z" fill="#7d7d7d"><title>unstructured: 0.686</title></path>
+<text x="190" y="382.0" font-size="13" fill="#f0f6fc" text-anchor="end">unstructured</text>
+<text x="542.1" y="382.0" font-size="12" fill="#f0f6fc">0.686</text>
+<path d="M200,397.0 h284.6 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-284.6 z" fill="#7d7d7d"><title>markitdown: 0.589</title></path>
+<text x="190" y="410.0" font-size="13" fill="#f0f6fc" text-anchor="end">markitdown</text>
+<text x="494.6" y="410.0" font-size="12" fill="#f0f6fc">0.589</text>
+<path d="M200,425.0 h278.2 a4,4 0 0 1 4,4 v10 a4,4 0 0 1 -4,4 h-278.2 z" fill="#7d7d7d"><title>liteparse: 0.576</title></path>
+<text x="190" y="438.0" font-size="13" fill="#f0f6fc" text-anchor="end">liteparse</text>
+<text x="488.2" y="438.0" font-size="12" fill="#f0f6fc">0.576</text>
+</svg>

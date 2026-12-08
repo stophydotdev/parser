@@ -1,0 +1,28 @@
+name: Bug report
+description: parser returns an error, or does something other than what its docs say.
+title: "bug: "
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest code or command that shows the bug.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: parser version, how you call it (Rust, WebAssembly, Node, Python), and operating system.
+      render: text
+    validations:
+      required: true
