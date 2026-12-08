@@ -4,7 +4,8 @@
   python3 -I corpus.py pin <candidate urls file> [--per-format 25]
 
 The documents are untrusted input. They are downloaded and hashed, never opened or run here:
-the only parsing is a zip directory listing to check that a file is the format its name claims.
+the only parsing is a zip directory listing (and the few bytes of an OpenDocument `mimetype` entry), or
+the first bytes of an RTF file, to check that a file is the format its name claims.
 `pin` keeps nothing on disk and appends the documents it accepts to manifest.tsv.
 """
 
@@ -19,8 +20,13 @@ import zipfile
 from pathlib import Path
 
 MANIFEST = Path(__file__).with_name("manifest.tsv")
-FORMATS = ("docx", "xlsx", "pptx")
+FORMATS = ("docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf")
 ROOTS = {"docx": "word/document.xml", "xlsx": "xl/workbook.xml", "pptx": "ppt/presentation.xml"}
+MIMETYPES = {
+    "odt": b"application/vnd.oasis.opendocument.text",
+    "ods": b"application/vnd.oasis.opendocument.spreadsheet",
+    "odp": b"application/vnd.oasis.opendocument.presentation",
+}
 MAX_BYTES = 25 * 1024 * 1024
 HEADERS = {"User-Agent": "office-corpus-fetch/1.0"}
 
@@ -36,9 +42,15 @@ def download(url):
 
 
 def is_format(body, fmt):
+    if fmt == "rtf":
+        return body.startswith(b"{\\rtf")
     try:
-        return ROOTS[fmt] in zipfile.ZipFile(io.BytesIO(body)).namelist()
-    except zipfile.BadZipFile:
+        package = zipfile.ZipFile(io.BytesIO(body))
+        if fmt in MIMETYPES:
+            entry = package.getinfo("mimetype")
+            return entry.file_size == len(MIMETYPES[fmt]) and package.read(entry) == MIMETYPES[fmt]
+        return ROOTS[fmt] in package.namelist()
+    except (zipfile.BadZipFile, KeyError):
         return False
 
 
