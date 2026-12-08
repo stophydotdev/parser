@@ -196,3 +196,104 @@ fn survives_truncated_and_malformed_markup() {
     let page = markdown(&deep, ExtractOptions::default());
     assert_eq!(page, "text");
 }
+
+#[test]
+fn reports_metadata_links_and_images_of_the_converted_content() {
+    let page = ARTICLE.replace(
+        "<title>Rain returns</title>",
+        "<title>Rain returns</title><meta name=\"description\" content=\"Rain ends a dry winter.\">\
+         <link rel=\"canonical\" href=\"/2024/03/rain\">",
+    );
+    let options = ExtractOptions {
+        base_url: Some("https://news.example/2024/03/rain".into()),
+        ..ExtractOptions::default()
+    };
+    let document = extract(page.as_bytes(), options).unwrap();
+    assert_eq!(document.metadata.title.as_deref(), Some("Rain returns"));
+    assert_eq!(
+        document.metadata.description.as_deref(),
+        Some("Rain ends a dry winter.")
+    );
+    assert_eq!(
+        document.metadata.canonical_url.as_deref(),
+        Some("https://news.example/2024/03/rain")
+    );
+    let links: Vec<_> = document
+        .links
+        .iter()
+        .map(|link| link.url.as_str())
+        .collect();
+    assert_eq!(links, ["https://news.example/rules"]);
+    assert_eq!(document.links[0].text, "watering limits");
+    assert_eq!(document.images.len(), 1);
+    assert_eq!(document.images[0].url, "https://news.example/img/rain.jpg");
+    assert_eq!(document.images[0].alt, "Rain over the hills");
+    assert_eq!(document.pages[0].html, None);
+}
+
+#[test]
+fn include_and_exclude_selectors_choose_what_converts() {
+    let options = ExtractOptions {
+        include: vec!["aside.related, #comments".into()],
+        exclude: vec!["h2, h3".into()],
+        ..ExtractOptions::default()
+    };
+    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    assert_eq!(
+        document.pages[0].markdown,
+        "- [Snow in the hills](/a)\n- [Dry winter ends](/b)\n- [Reservoir levels](/c)\n\n\
+         First! This is the best article I have read about the weather all week long."
+    );
+    assert_eq!(document.links.len(), 3);
+
+    let options = ExtractOptions {
+        exclude: vec![".article-body > figure".into()],
+        ..ExtractOptions::default()
+    };
+    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    assert!(!document.pages[0].markdown.contains("rain.jpg"));
+    assert!(document.images.is_empty());
+
+    let options = ExtractOptions {
+        include: vec!["div:first-child".into()],
+        ..ExtractOptions::default()
+    };
+    assert_eq!(
+        extract(ARTICLE.as_bytes(), options),
+        Err(ExtractError::InvalidSelector {
+            selector: "div:first-child".into()
+        })
+    );
+}
+
+#[test]
+fn cleaned_html_holds_the_same_content_as_the_markdown() {
+    let options = ExtractOptions {
+        include: vec!["figure".into()],
+        cleaned_html: true,
+        base_url: Some("https://news.example/".into()),
+        ..ExtractOptions::default()
+    };
+    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    assert_eq!(
+        document.pages[0].html.as_deref(),
+        Some(
+            "<figure><img src=\"https://news.example/img/rain.jpg\" alt=\"Rain over the hills\">\
+             <figcaption>Photo: Staff</figcaption></figure>"
+        )
+    );
+}
+
+#[test]
+fn other_formats_leave_the_web_fields_empty() {
+    let document = extract(
+        b"a,b\n1,2\n",
+        ExtractOptions {
+            format: Some(Format::Csv),
+            ..ExtractOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(document.metadata, parser::Metadata::default());
+    assert!(document.links.is_empty() && document.images.is_empty());
+}
