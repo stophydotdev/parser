@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use stophy_parser::{ExtractOptions, Format, extract};
+use stophy_parser::{Format, ParseOptions, parse};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: Vec<String>) -> Result<(), String> {
-    let mut options = ExtractOptions::default();
+    let mut options = ParseOptions::default();
     let mut output = Output::Markdown;
     let mut path = None;
     let mut arguments = arguments.into_iter();
@@ -83,7 +83,7 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
     } else {
         fs::read(&path).map_err(|error| format!("{path}: {error}"))?
     };
-    let document = extract(&bytes, options).map_err(|error| format!("{path}: {error}"))?;
+    let document = parse(&bytes, options).map_err(|error| format!("{path}: {error}"))?;
     let text = match output {
         Output::Json => {
             serde_json::to_string_pretty(&document).map_err(|error| error.to_string())?

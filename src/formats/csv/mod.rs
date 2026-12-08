@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use memchr::{memchr, memchr3};
 
 use super::{Format, text};
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
@@ -39,9 +39,9 @@ pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
 /// The first nonblank row is the header.
 pub(super) fn extract(
     bytes: &[u8],
-    options: ExtractOptions,
+    options: ParseOptions,
     format: Format,
-) -> Result<ExtractedDocument, ParseError> {
+) -> Result<Document, ParseError> {
     let bytes = text::without_bom(bytes);
     let text = text::decode(&bytes);
     let delimiter = match format {
@@ -58,7 +58,7 @@ pub(super) fn extract(
         records(&text, delimiter).filter(|row| row.iter().any(|field| !field.is_empty()));
     let Some(header) = rows.next() else {
         super::wanted(options.pages, 0)?;
-        return Ok(ExtractedDocument::new(0, Vec::new()));
+        return Ok(Document::new(0, Vec::new()));
     };
     let (mut pages, mut page_rows, mut total) = (Vec::new(), Vec::new(), 1);
     for (index, row) in rows.enumerate() {
@@ -75,10 +75,10 @@ pub(super) fn extract(
         pages.push(page(total, &header, &mut page_rows));
     }
     super::wanted(options.pages, total)?;
-    Ok(ExtractedDocument::new(total, pages))
+    Ok(Document::new(total, pages))
 }
 
-fn page(number: usize, header: &[Cow<'_, str>], rows: &mut Vec<Row<'_>>) -> ExtractedPage {
+fn page(number: usize, header: &[Cow<'_, str>], rows: &mut Vec<Row<'_>>) -> Page {
     let columns = rows.iter().map(Vec::len).fold(header.len(), usize::max);
     let table = std::iter::once(header).chain(rows.iter().map(Vec::as_slice));
     let mut markdown = String::new();
@@ -88,7 +88,7 @@ fn page(number: usize, header: &[Cow<'_, str>], rows: &mut Vec<Row<'_>>) -> Extr
         columns,
     );
     rows.clear();
-    ExtractedPage::new(number, markdown)
+    Page::new(number, markdown)
 }
 
 struct Fit {
@@ -252,7 +252,7 @@ mod tests {
     }
 
     fn markdown(bytes: &[u8]) -> String {
-        let document = extract(bytes, ExtractOptions::default(), Format::Csv).unwrap();
+        let document = extract(bytes, ParseOptions::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 1);
         document.pages[0].markdown.clone()
     }
@@ -279,7 +279,7 @@ mod tests {
         assert_eq!(markdown(b"a;b\n1,5;2\n"), expected);
         assert_eq!(markdown(b"a|b\n1,5|2\n"), expected);
         assert_eq!(markdown(b"a\tb\n1,5\t2\n"), expected);
-        let tsv = extract(b"a,b\tc\n1\t2\n", ExtractOptions::default(), Format::Tsv).unwrap();
+        let tsv = extract(b"a,b\tc\n1\t2\n", ParseOptions::default(), Format::Tsv).unwrap();
         assert_eq!(
             tsv.pages[0].markdown,
             "| a,b | c |\n| --- | --- |\n| 1 | 2 |"
@@ -328,7 +328,7 @@ mod tests {
         for row in 0..ROWS_PER_PAGE * 2 + 1 {
             csv.push_str(&format!("{row},x\n"));
         }
-        let document = extract(csv.as_bytes(), ExtractOptions::default(), Format::Csv).unwrap();
+        let document = extract(csv.as_bytes(), ParseOptions::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 3);
         let rows: Vec<usize> = document
             .pages
@@ -349,7 +349,7 @@ mod tests {
         for row in 0..ROWS_PER_PAGE {
             csv.push_str(&format!("{row},x\n"));
         }
-        let document = extract(csv.as_bytes(), ExtractOptions::default(), Format::Csv).unwrap();
+        let document = extract(csv.as_bytes(), ParseOptions::default(), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 1);
     }
 
@@ -359,9 +359,9 @@ mod tests {
         for row in 0..ROWS_PER_PAGE * 2 + 1 {
             csv.push_str(&format!("{row},x\n"));
         }
-        let options = |pages| ExtractOptions {
+        let options = |pages| ParseOptions {
             pages: Some(pages),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         };
         let document = extract(csv.as_bytes(), options(2..=2), Format::Csv).unwrap();
         assert_eq!(document.total_pages, 3);
@@ -375,9 +375,9 @@ mod tests {
             })
         );
         assert_eq!(
-            crate::extract(
+            crate::parse(
                 csv.as_bytes(),
-                ExtractOptions {
+                ParseOptions {
                     format: Some(Format::Csv),
                     ..options(0..=1)
                 }
@@ -388,7 +388,7 @@ mod tests {
 
     #[test]
     fn empty_input_has_no_pages() {
-        let document = extract(b"\n \n", ExtractOptions::default(), Format::Csv).unwrap();
+        let document = extract(b"\n \n", ParseOptions::default(), Format::Csv).unwrap();
         assert_eq!((document.total_pages, document.pages.len()), (0, 0));
     }
 

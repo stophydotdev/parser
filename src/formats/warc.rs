@@ -1,6 +1,6 @@
 use super::archive::{Gathered, MAX_FILES};
 use super::mime::{self, Fields};
-use crate::{ExtractOptions, ExtractedDocument, ParseError, decode};
+use crate::{Document, ParseError, ParseOptions, decode};
 
 /// Recognizes a WARC file by the version line that opens its first record.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -11,10 +11,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 /// first page opens with its address as a heading, and its links resolve against that address.
 /// Requests, metadata, redirects and errors are left out, and so are the stylesheets, scripts
 /// and images a page loads, which the response's `Content-Type` names.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut gathered = Gathered::default();
     let mut responses = 0;
     let mut records = Records(bytes).peekable();
@@ -49,13 +46,13 @@ pub(super) fn extract(
             .unwrap_or_default()
             .trim_start_matches('<')
             .trim_end_matches('>');
-        let page_options = ExtractOptions {
+        let page_options = ParseOptions {
             base_url: Some(address.to_owned()),
             whole_page: options.whole_page,
             include: options.include.clone(),
             exclude: options.exclude.clone(),
             cleaned_html: options.cleaned_html,
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         };
         gathered.add(address, &body, page_options)?;
     }

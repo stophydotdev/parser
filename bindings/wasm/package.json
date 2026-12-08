@@ -40,7 +40,7 @@
     "dist/index.d.ts",
     "dist/node.js",
     "dist/types.d.ts",
-    "dist/extract.js",
+    "dist/parse.js",
     "dist/engine.js",
     "dist/engine_bg.wasm"
   ],

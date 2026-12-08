@@ -1,5 +1,5 @@
 use super::archive::{Gathered, MAX_FILES};
-use crate::{ExtractOptions, ExtractedDocument, ParseError, decode};
+use crate::{Document, ParseError, ParseOptions, decode};
 
 const BLOCK: usize = 512;
 
@@ -12,10 +12,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 /// Converts each document in a tar archive, in archive order, as [`Gathered`] describes. GNU
 /// long names and POSIX extended `path` records name the file that follows them. Reading stops
 /// at a damaged header, and a file cut short by the end of the archive is left out.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut gathered = Gathered::default();
     let mut long_name = None;
     let mut files = 0;
@@ -48,7 +45,7 @@ pub(super) fn extract(
                 }
                 let name = long_name.take().unwrap_or_else(|| name(header));
                 if let Ok(body) = decode::body(data) {
-                    gathered.add(&name, &body, ExtractOptions::default())?;
+                    gathered.add(&name, &body, ParseOptions::default())?;
                 }
             }
             _ => long_name = None,

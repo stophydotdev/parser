@@ -16,7 +16,7 @@ const MAX_XML_BYTES: u64 = 512 << 20;
 const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 
 /// An OpenDocument file: a ZIP package, or a single flat XML document.
-pub(super) enum Document<'a> {
+pub(super) enum OdfFile<'a> {
     Package {
         archive: ZipArchive<Cursor<&'a [u8]>>,
         remaining: AtomicU64,
@@ -120,7 +120,7 @@ fn flat_format(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-impl<'a> Document<'a> {
+impl<'a> OdfFile<'a> {
     pub(super) fn open(bytes: &'a [u8]) -> Option<Self> {
         if bytes.starts_with(b"PK\x03\x04") {
             return Some(Self::Package {
@@ -223,8 +223,8 @@ mod tests {
             .unwrap();
         std::io::Write::write_all(&mut zip, &[b' '; 600]).unwrap();
         let bytes = zip.finish().unwrap().into_inner();
-        let mut document = Document::open(&bytes).unwrap();
-        if let Document::Package { remaining, .. } = &document {
+        let mut document = OdfFile::open(&bytes).unwrap();
+        if let OdfFile::Package { remaining, .. } = &document {
             remaining.store(100, std::sync::atomic::Ordering::Relaxed);
         }
         let mut flow = super::super::flow::Flow::new(false);

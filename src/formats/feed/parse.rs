@@ -4,7 +4,7 @@ use quick_xml::reader::Reader;
 
 use super::super::html;
 
-pub(super) enum Document {
+pub(super) enum FeedFile {
     Feed(Feed),
     Sitemap(Sitemap),
 }
@@ -82,15 +82,15 @@ pub(super) fn open(reader: &mut Reader<&[u8]>) -> Option<Kind> {
 
 /// Parses a feed or sitemap. A document that breaks after its root element keeps
 /// whatever was read before the break.
-pub(super) fn parse(text: &str) -> Option<Document> {
+pub(super) fn parse(text: &str) -> Option<FeedFile> {
     let mut reader = Reader::from_str(text);
     let kind = open(&mut reader)?;
     Some(match kind {
-        Kind::Rss => Document::Feed(feed(&mut reader, "rss", false)),
-        Kind::Rdf => Document::Feed(feed(&mut reader, "RDF", false)),
-        Kind::Atom => Document::Feed(feed(&mut reader, "feed", true)),
-        Kind::Urlset => Document::Sitemap(sitemap(&mut reader, false)),
-        Kind::SitemapIndex => Document::Sitemap(sitemap(&mut reader, true)),
+        Kind::Rss => FeedFile::Feed(feed(&mut reader, "rss", false)),
+        Kind::Rdf => FeedFile::Feed(feed(&mut reader, "RDF", false)),
+        Kind::Atom => FeedFile::Feed(feed(&mut reader, "feed", true)),
+        Kind::Urlset => FeedFile::Sitemap(sitemap(&mut reader, false)),
+        Kind::SitemapIndex => FeedFile::Sitemap(sitemap(&mut reader, true)),
     })
 }
 

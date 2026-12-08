@@ -13,7 +13,7 @@ pub(super) use references::is_followable;
 use selector::Selectors;
 
 use crate::model::Block;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, decode, render};
+use crate::{Document, Page, ParseError, ParseOptions, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -50,9 +50,9 @@ pub(super) fn detect(bytes: &[u8], content_type: Option<&str>) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     content_type: Option<&str>,
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions {
+    options: ParseOptions,
+) -> Result<Document, ParseError> {
+    let ParseOptions {
         pages,
         base_url,
         whole_page,
@@ -88,11 +88,11 @@ pub(super) fn extract(
         base,
         markdown::Headings::DropEmpty,
     ));
-    let mut page = ExtractedPage::new(1, markdown);
+    let mut page = Page::new(1, markdown);
     if cleaned_html {
         page.html = Some(clean::html(&document, &selection, base));
     }
-    let mut extracted = ExtractedDocument::new(1, vec![page]);
+    let mut extracted = Document::new(1, vec![page]);
     extracted.metadata = metadata::metadata(&document, base);
     Ok(extracted)
 }

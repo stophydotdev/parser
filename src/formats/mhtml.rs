@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::html;
 use super::mime::{self, Fields};
-use crate::{ExtractOptions, ExtractedDocument, ParseError};
+use crate::{Document, ParseError, ParseOptions};
 
 const SNIFF_BYTES: usize = 8 << 10;
 /// Multiparts opened inside one another before the search for the page gives up.
@@ -26,10 +26,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 
 /// Converts the page of an MHTML file as a web page, resolving its links against the address
 /// it was saved from. Frames and other parts are left out.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let (fields, body) = Fields::split(bytes).ok_or(ParseError::InvalidMhtml)?;
     let saved_from = fields
         .get("snapshot-content-location")
@@ -53,7 +50,7 @@ pub(super) fn extract(
     html::extract(
         &html,
         page.fields.get("content-type"),
-        ExtractOptions {
+        ParseOptions {
             base_url,
             ..options
         },

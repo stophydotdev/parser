@@ -6,13 +6,13 @@ use std::error::Error;
 use std::time::Instant;
 use std::{env, fs};
 
-use stophy_parser::{ExtractOptions, extract};
+use stophy_parser::{ParseOptions, parse};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let path = env::args_os().nth(1).ok_or("usage: convert <file>")?;
     let bytes = fs::read(&path)?;
     let start = Instant::now();
-    let document = extract(&bytes, ExtractOptions::default())?;
+    let document = parse(&bytes, ParseOptions::default())?;
     let pages: Vec<&str> = document
         .pages
         .iter()

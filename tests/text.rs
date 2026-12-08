@@ -1,10 +1,10 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractOptions, Format, extract};
+use stophy_parser::{Format, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
-    let document = extract(bytes, ExtractOptions::default()).expect("document should convert");
+    let document = parse(bytes, ParseOptions::default()).expect("document should convert");
     document
         .pages
         .into_iter()

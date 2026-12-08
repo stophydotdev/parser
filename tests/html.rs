@@ -1,7 +1,7 @@
-use stophy_parser::{ExtractOptions, Format, ParseError, extract};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 
-fn markdown(html: &str, options: ExtractOptions) -> String {
-    let document = extract(html.as_bytes(), options).expect("page should convert");
+fn markdown(html: &str, options: ParseOptions) -> String {
+    let document = parse(html.as_bytes(), options).expect("page should convert");
     assert_eq!(document.total_pages, 1);
     document
         .pages
@@ -37,9 +37,9 @@ const ARTICLE: &str = r#"<!doctype html>
 
 #[test]
 fn keeps_the_article_and_drops_page_furniture() {
-    let options = ExtractOptions {
+    let options = ParseOptions {
         base_url: Some("https://news.example/2024/03/rain".into()),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
     assert_eq!(
         markdown(ARTICLE, options),
@@ -57,9 +57,9 @@ fn keeps_the_article_and_drops_page_furniture() {
 
 #[test]
 fn whole_page_keeps_navigation_and_footer() {
-    let options = ExtractOptions {
+    let options = ParseOptions {
         whole_page: true,
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
     let page = markdown(ARTICLE, options);
     assert!(page.starts_with("- [Home](/)\n- [News](/news)"), "{page}");
@@ -74,16 +74,16 @@ fn renders_markdown_structure() {
 <p>Install the <code>parser</code> crate, then call it with <strong>raw bytes</strong> or text.
 Pages can be large, so the conversion streams through them once.</p>
 <ol><li>Fetch the page</li><li>Convert it<ul><li>with a base URL</li></ul></li></ol>
-<pre><code class="language-rust">let page = extract(&amp;bytes, options)?;
+<pre><code class="language-rust">let page = parse(&amp;bytes, options)?;
 println!("{}", page.pages[0].markdown);</code></pre>
 <blockquote><p>Fast and simple, which is what we needed for every scrape.</p></blockquote>
 <table><thead><tr><th>Format</th><th>Pages</th></tr></thead>
 <tbody><tr><td>HTML</td><td>1</td></tr><tr><td>PDF | XPS</td><td>many</td></tr></tbody></table>
 <p>Read the <a href="docs/guide.html">guide</a> or <a href="javascript:void(0)">nothing</a>.</p>
 </div></body></html>"#;
-    let options = ExtractOptions {
+    let options = ParseOptions {
         base_url: Some("https://example.com/blog/post".into()),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
     assert_eq!(
         markdown(html, options),
@@ -94,7 +94,7 @@ println!("{}", page.pages[0].markdown);</code></pre>
          2. Convert it\n   \
          - with a base URL\n\n\
          ```rust\n\
-         let page = extract(&bytes, options)?;\n\
+         let page = parse(&bytes, options)?;\n\
          println!(\"{}\", page.pages[0].markdown);\n\
          ```\n\n\
          > Fast and simple, which is what we needed for every scrape.\n\n\
@@ -123,7 +123,7 @@ fn decodes_raw_http_responses() {
     response.extend_from_slice(&body);
 
     assert_eq!(Format::detect(&response), Some(Format::Html));
-    let document = extract(&response, ExtractOptions::default()).unwrap();
+    let document = parse(&response, ParseOptions::default()).unwrap();
     assert_eq!(
         document.pages[0].markdown,
         "Caf\u{e9} cr\u{e8}me, na\u{ef}ve fa\u{e7}ade: the menu changes every single day."
@@ -133,15 +133,15 @@ fn decodes_raw_http_responses() {
 #[test]
 fn a_web_page_is_one_page() {
     let html = "<!DOCTYPE html><p>Hello there, this is a short page.</p>";
-    let document = extract(html.as_bytes(), ExtractOptions::default()).unwrap();
+    let document = parse(html.as_bytes(), ParseOptions::default()).unwrap();
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 1);
     assert_eq!(
-        extract(
+        parse(
             html.as_bytes(),
-            ExtractOptions {
+            ParseOptions {
                 pages: Some(1..=2),
-                ..ExtractOptions::default()
+                ..ParseOptions::default()
             }
         ),
         Err(ParseError::PageOutOfRange {
@@ -165,7 +165,7 @@ fn the_headline_that_repeats_the_title_is_metadata() {
         about it in the market, at the station and on the long walk home.</p>\
         <h2>What comes next</h2><p>Nobody knows yet, but the council meets again on Friday to \
         decide whether the plan goes ahead or waits for another year.</p></article></body></html>";
-    let page = markdown(html, ExtractOptions::default());
+    let page = markdown(html, ParseOptions::default());
     assert!(page.starts_with("Something happened today"), "{page}");
     assert!(page.contains("\n\n## What comes next\n\n"), "{page}");
 }
@@ -173,11 +173,11 @@ fn the_headline_that_repeats_the_title_is_metadata() {
 #[test]
 fn survives_truncated_and_malformed_markup() {
     for end in (0..ARTICLE.len()).filter(|&end| ARTICLE.is_char_boundary(end)) {
-        let options = ExtractOptions {
+        let options = ParseOptions {
             whole_page: end % 2 == 0,
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         };
-        extract(format!("<html>{}", &ARTICLE[..end]).as_bytes(), options).unwrap();
+        parse(format!("<html>{}", &ARTICLE[..end]).as_bytes(), options).unwrap();
     }
     for html in [
         "<html><!-- unclosed",
@@ -188,10 +188,10 @@ fn survives_truncated_and_malformed_markup() {
         "<html></></x y=1 =2><a href='javascript:alert(1)'>x</a><img src=data:,>",
         "<html><table><td>a<tr><th>b</table></td></tr>",
     ] {
-        extract(html.as_bytes(), ExtractOptions::default()).unwrap();
+        parse(html.as_bytes(), ParseOptions::default()).unwrap();
     }
     let deep = format!("<html>{}text", "<div><span>".repeat(50_000));
-    let page = markdown(&deep, ExtractOptions::default());
+    let page = markdown(&deep, ParseOptions::default());
     assert_eq!(page, "text");
 }
 
@@ -202,11 +202,11 @@ fn reports_metadata_links_and_images_of_the_converted_content() {
         "<title>Rain returns</title><meta name=\"description\" content=\"Rain ends a dry winter.\">\
          <link rel=\"canonical\" href=\"/2024/03/rain\">",
     );
-    let options = ExtractOptions {
+    let options = ParseOptions {
         base_url: Some("https://news.example/2024/03/rain".into()),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    let document = extract(page.as_bytes(), options).unwrap();
+    let document = parse(page.as_bytes(), options).unwrap();
     assert_eq!(document.metadata.title.as_deref(), Some("Rain returns"));
     assert_eq!(
         document.metadata.description.as_deref(),
@@ -231,12 +231,12 @@ fn reports_metadata_links_and_images_of_the_converted_content() {
 
 #[test]
 fn include_and_exclude_selectors_choose_what_converts() {
-    let options = ExtractOptions {
+    let options = ParseOptions {
         include: vec!["aside.related, #comments".into()],
         exclude: vec!["h2, h3".into()],
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    let document = parse(ARTICLE.as_bytes(), options).unwrap();
     assert_eq!(
         document.pages[0].markdown,
         "- [Snow in the hills](/a)\n- [Dry winter ends](/b)\n- [Reservoir levels](/c)\n\n\
@@ -244,20 +244,20 @@ fn include_and_exclude_selectors_choose_what_converts() {
     );
     assert_eq!(document.links.len(), 3);
 
-    let options = ExtractOptions {
+    let options = ParseOptions {
         exclude: vec![".article-body > figure".into()],
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    let document = parse(ARTICLE.as_bytes(), options).unwrap();
     assert!(!document.pages[0].markdown.contains("rain.jpg"));
     assert!(document.images.is_empty());
 
-    let options = ExtractOptions {
+    let options = ParseOptions {
         include: vec!["div:first-child".into()],
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
     assert_eq!(
-        extract(ARTICLE.as_bytes(), options),
+        parse(ARTICLE.as_bytes(), options),
         Err(ParseError::InvalidSelector {
             selector: "div:first-child".into()
         })
@@ -266,13 +266,13 @@ fn include_and_exclude_selectors_choose_what_converts() {
 
 #[test]
 fn cleaned_html_holds_the_same_content_as_the_markdown() {
-    let options = ExtractOptions {
+    let options = ParseOptions {
         include: vec!["figure".into()],
         cleaned_html: true,
         base_url: Some("https://news.example/".into()),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    let document = extract(ARTICLE.as_bytes(), options).unwrap();
+    let document = parse(ARTICLE.as_bytes(), options).unwrap();
     assert_eq!(
         document.pages[0].html.as_deref(),
         Some(
@@ -284,11 +284,11 @@ fn cleaned_html_holds_the_same_content_as_the_markdown() {
 
 #[test]
 fn other_formats_leave_the_web_fields_empty() {
-    let document = extract(
+    let document = parse(
         b"a,b\n1,2\n",
-        ExtractOptions {
+        ParseOptions {
             format: Some(Format::Csv),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         },
     )
     .unwrap();

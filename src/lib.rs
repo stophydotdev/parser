@@ -1,6 +1,6 @@
 //! Documents into page-cited Markdown for AI tools.
 //!
-//! [`extract`] reads PDF, web pages and raw HTTP responses, Word, PowerPoint, Excel,
+//! [`parse`] reads PDF, web pages and raw HTTP responses, Word, PowerPoint, Excel,
 //! OpenDocument, RTF, CSV, feeds and sitemaps, EPUB, text, Markdown, JSON, XML, subtitles,
 //! Jupyter notebooks, and ZIP, tar and gzip archives and web archives of them. The format comes
 //! from the bytes. Every page comes back with the number a reader sees, alongside the document's
@@ -9,7 +9,7 @@
 //! ```no_run
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let bytes = std::fs::read("report.pdf")?;
-//! let document = stophy_parser::extract(&bytes, stophy_parser::ExtractOptions::default())?;
+//! let document = stophy_parser::parse(&bytes, stophy_parser::ParseOptions::default())?;
 //! for page in &document.pages {
 //!     println!("page {}\n{}", page.number, page.markdown);
 //! }
@@ -25,11 +25,11 @@ mod references;
 mod render;
 mod sections;
 
-pub use formats::{Format, extract};
+pub use formats::{Format, parse};
 pub use output::{Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct ExtractOptions {
+pub struct ParseOptions {
     pub pages: Option<std::ops::RangeInclusive<usize>>,
     /// Reads the bytes as this format instead of detecting it. CSV and TSV have no
     /// magic bytes, so callers that know the format should say so.
@@ -45,22 +45,22 @@ pub struct ExtractOptions {
     /// (space) and child (`>`) combinators, and separated by commas.
     pub include: Vec<String>,
     /// CSS selectors for parts of a web page to leave out, such as `.sidebar` or `nav`, in
-    /// the same syntax as [`ExtractOptions::include`].
+    /// the same syntax as [`ParseOptions::include`].
     pub exclude: Vec<String>,
     /// Also writes each web page's converted content as cleaned HTML in
-    /// [`ExtractedPage::html`]: semantic elements only, with links and images resolved.
+    /// [`Page::html`]: semantic elements only, with links and images resolved.
     pub cleaned_html: bool,
-    /// Also splits the Markdown into [`ExtractedDocument::chunks`] of at most about this many
+    /// Also splits the Markdown into [`Document::chunks`] of at most about this many
     /// characters, starting a new chunk at every heading.
     pub chunk_chars: Option<usize>,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
-pub struct ExtractedPage {
+pub struct Page {
     pub number: usize,
     pub markdown: String,
-    /// The page as cleaned HTML, when [`ExtractOptions::cleaned_html`] asks for it.
+    /// The page as cleaned HTML, when [`ParseOptions::cleaned_html`] asks for it.
     #[cfg_attr(
         feature = "serialization",
         serde(skip_serializing_if = "Option::is_none")
@@ -74,7 +74,7 @@ pub struct ExtractedPage {
     pub ocr: Ocr,
 }
 
-impl ExtractedPage {
+impl Page {
     pub(crate) fn new(number: usize, markdown: String) -> Self {
         Self {
             number,
@@ -88,9 +88,9 @@ impl ExtractedPage {
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
-pub struct ExtractedDocument {
+pub struct Document {
     pub total_pages: usize,
-    pub pages: Vec<ExtractedPage>,
+    pub pages: Vec<Page>,
     pub metadata: Metadata,
     /// Links in the converted content, each address once.
     pub links: Vec<Link>,
@@ -98,7 +98,7 @@ pub struct ExtractedDocument {
     pub images: Vec<Image>,
     /// Every heading of the Markdown with its page.
     pub outline: Vec<Heading>,
-    /// The Markdown in pieces, when [`ExtractOptions::chunk_chars`] asks for them.
+    /// The Markdown in pieces, when [`ParseOptions::chunk_chars`] asks for them.
     #[cfg_attr(
         feature = "serialization",
         serde(skip_serializing_if = "Vec::is_empty")
@@ -106,8 +106,8 @@ pub struct ExtractedDocument {
     pub chunks: Vec<Chunk>,
 }
 
-impl ExtractedDocument {
-    pub(crate) fn new(total_pages: usize, pages: Vec<ExtractedPage>) -> Self {
+impl Document {
+    pub(crate) fn new(total_pages: usize, pages: Vec<Page>) -> Self {
         Self {
             total_pages,
             pages,

@@ -24,7 +24,7 @@ export type Format =
   | "mhtml"
   | "tar";
 
-export type ExtractOptions = {
+export type ParseOptions = {
   /** A one-based, inclusive page range. */
   pages?: { start: number; end: number };
   /** Reads the bytes as this format instead of detecting it. */
@@ -86,7 +86,7 @@ export type Chunk = {
   headings: string[];
 };
 
-export type ExtractedDocument = {
+export type Document = {
   totalPages: number;
   pages: Page[];
   metadata: Metadata;

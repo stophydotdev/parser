@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use stophy_parser::{ExtractOptions, Format, ParseError, extract};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 
 const PAGE: &str = "<!doctype html><html><head><title>Guide</title></head><body><main><article>\
 <h1>Getting started</h1><p>Install the tool, then read the <a href=\"reference\">reference</a> \
@@ -49,7 +49,7 @@ fn crawl() -> Vec<String> {
 }
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
-    let document = extract(bytes, ExtractOptions::default()).expect("archive should convert");
+    let document = parse(bytes, ParseOptions::default()).expect("archive should convert");
     document
         .pages
         .into_iter()
@@ -85,9 +85,9 @@ fn a_truncated_web_archive_keeps_its_complete_records() {
     let cut = warc.find("https://docs.example/robots.txt").unwrap();
     assert_eq!(markdown(&warc.as_bytes()[..cut]).len(), 1);
     assert_eq!(
-        extract(
+        parse(
             b"WARC/1.0\r\nWARC-Type: response\r\n",
-            ExtractOptions::default()
+            ParseOptions::default()
         )
         .err(),
         Some(ParseError::InvalidWarc)
@@ -98,7 +98,7 @@ fn a_truncated_web_archive_keeps_its_complete_records() {
 fn saved_pages_convert_their_html_part_against_the_saved_address() {
     let mhtml = "From: <Saved by Blink>\r\nSnapshot-Content-Location: https://docs.example/guide/\r\nSubject: Guide\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\ttype=\"text/html\";\r\n\tboundary=\"----MultipartBoundary--abc----\"\r\n\r\n\r\n------MultipartBoundary--abc----\r\nContent-Type: text/html\r\nContent-ID: <frame-1@mhtml.blink>\r\nContent-Transfer-Encoding: quoted-printable\r\nContent-Location: https://docs.example/guide/\r\n\r\n<!DOCTYPE html><html><head><meta http-equiv=3D\"Content-Type\" content=3D\"t=\r\next/html; charset=3DUTF-8\"><title>Guide</title></head><body><main><article>=\r\n<h1>Caf=C3=A9 guide</h1><p>Install the tool, then read the <a href=3D\"referen=\r\nce\">reference</a> for every option it takes and the defaults it uses.</p></a=\r\nrticle></main></body></html>\r\n------MultipartBoundary--abc----\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\nContent-Location: https://docs.example/logo.png\r\n\r\niVBORw0KGgo=\r\n------MultipartBoundary--abc------\r\n";
     assert_eq!(Format::detect(mhtml.as_bytes()), Some(Format::Mhtml));
-    let document = extract(mhtml.as_bytes(), ExtractOptions::default()).unwrap();
+    let document = parse(mhtml.as_bytes(), ParseOptions::default()).unwrap();
     assert_eq!(document.metadata.title.as_deref(), Some("Guide"));
     assert_eq!(
         document.pages[0].markdown,

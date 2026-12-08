@@ -83,7 +83,7 @@ cargo add stophy-parser
 
 ```rust
 let bytes = std::fs::read("report.pdf")?;
-let document = stophy_parser::extract(&bytes, stophy_parser::ExtractOptions::default())?;
+let document = stophy_parser::parse(&bytes, stophy_parser::ParseOptions::default())?;
 for page in &document.pages {
     println!("page {}\n{}", page.number, page.markdown);
 }
@@ -99,9 +99,9 @@ npm install @stophy/parser
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extract } from "@stophy/parser";
+import { parse } from "@stophy/parser";
 
-const { pages, outline } = await extract(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+const { pages, outline } = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
 > Node.js, Bun and browsers, every option and type: [`bindings/wasm/README.md`](bindings/wasm/README.md)
@@ -113,9 +113,9 @@ pip install stophy-parser
 ```
 
 ```python
-from stophy_parser import extract
+from stophy_parser import parse
 
-document = extract("report.pdf", pages=(2, 4))
+document = parse("report.pdf", pages=(2, 4))
 for page in document.pages:
     print(page.number, page.markdown)
 ```
@@ -128,7 +128,7 @@ The format comes from the bytes, not the file name, so every call above reads an
 
 Every option is optional, with the same meaning in each language.
 
-| Option | CLI | Rust (`ExtractOptions`) | TypeScript | Python | What it does |
+| Option | CLI | Rust (`ParseOptions`) | TypeScript | Python | What it does |
 |---|---|---|---|---|---|
 | Pages | `--pages 2-4` | `pages: Some(2..=4)` | `pages: { start: 2, end: 4 }` | `pages=(2, 4)` or `pages=3` | Converts only this one-based, inclusive range. `total_pages` still counts every page. |
 | Format | `--format csv` | `format: Some(Format::Csv)` | `format: "csv"` | `format="csv"` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
@@ -168,7 +168,7 @@ Every document is treated as untrusted. Memory, nesting and decompressed size ar
 | Invalid selector | a selector in `include` or `exclude` is not supported |
 | Unreadable | the bytes are not a readable document of their format |
 
-Rust returns `ParseError`, with one unreadable variant per format. Python raises `ParserError` with these as its `kind`. TypeScript rejects with an `Error` whose message says which. The CLI prints the message and exits with status 1.
+Rust returns `ParseError`, with one unreadable variant per format. Python raises `ParseError` with these as its `kind`. TypeScript rejects with an `Error` whose message says which. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

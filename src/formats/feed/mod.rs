@@ -1,11 +1,11 @@
 mod parse;
 
-use parse::{Document, Entry, Feed, Sitemap};
+use parse::{Entry, Feed, FeedFile, Sitemap};
 use quick_xml::reader::Reader;
 
 use super::{html, text};
 use crate::model::Block;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, Metadata, ParseError, render};
+use crate::{Document, Metadata, Page, ParseError, ParseOptions, render};
 
 /// Bytes at the start of a document that may hold the root element.
 const SNIFF_BYTES: usize = 16 << 10;
@@ -18,20 +18,16 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Converts an RSS, Atom or sitemap document to one page of Markdown.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages, .. } = options;
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages, .. } = options;
     super::wanted(pages, 1)?;
     let bytes = text::without_bom(bytes);
     let document = parse::parse(&text::decode(&bytes)).ok_or(ParseError::InvalidFeed)?;
     let (blocks, metadata) = match document {
-        Document::Feed(feed) => (feed_blocks(&feed), feed_metadata(&feed)),
-        Document::Sitemap(sitemap) => (sitemap_blocks(&sitemap), Metadata::default()),
+        FeedFile::Feed(feed) => (feed_blocks(&feed), feed_metadata(&feed)),
+        FeedFile::Sitemap(sitemap) => (sitemap_blocks(&sitemap), Metadata::default()),
     };
-    let mut extracted =
-        ExtractedDocument::new(1, vec![ExtractedPage::new(1, render::markdown(&blocks))]);
+    let mut extracted = Document::new(1, vec![Page::new(1, render::markdown(&blocks))]);
     extracted.metadata = metadata;
     Ok(extracted)
 }

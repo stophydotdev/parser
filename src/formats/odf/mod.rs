@@ -8,13 +8,13 @@ mod xml;
 use std::ops::RangeInclusive;
 
 use flow::{Flow, charts};
-use package::Document;
+use package::OdfFile;
 use styles::Styles;
 
 use super::Format;
 use super::xlsx::{Budget, MAX_CELLS, MAX_TEXT_BYTES};
 use crate::model::Block;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(in crate::formats) use package::detect;
 
@@ -24,10 +24,10 @@ pub(in crate::formats) use package::detect;
 pub(super) fn extract(
     bytes: &[u8],
     format: Format,
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages: range, .. } = options;
-    let mut document = Document::open(bytes).ok_or(ParseError::InvalidOpenDocument)?;
+    options: ParseOptions,
+) -> Result<Document, ParseError> {
+    let ParseOptions { pages: range, .. } = options;
+    let mut document = OdfFile::open(bytes).ok_or(ParseError::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
     let Paged { total, pages } = match format {
@@ -39,13 +39,13 @@ pub(super) fn extract(
     let pages = pages
         .into_iter()
         .filter(|(number, _)| range.contains(number))
-        .map(|(number, blocks)| ExtractedPage::new(number, render::markdown(&blocks)))
+        .map(|(number, blocks)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument::new(total, pages))
+    Ok(Document::new(total, pages))
 }
 
 /// Converts a text document, splitting pages at explicit page breaks only.
-fn text(document: &mut Document<'_>, styles: &mut Styles) -> Result<Paged, ParseError> {
+fn text(document: &mut OdfFile<'_>, styles: &mut Styles) -> Result<Paged, ParseError> {
     let mut flow = Flow::new(true);
     flow.charts = charts(document)?;
     document.read(styles, &mut flow)?;

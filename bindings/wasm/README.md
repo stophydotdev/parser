@@ -1,6 +1,6 @@
 # @stophy/parser
 
-Documents into page-cited Markdown for AI tools, in Node.js, Bun and browsers. The Rust [parser](https://github.com/stophydotdev/parser) compiled to WebAssembly: one `extract` call reads PDF, HTML, Office, OpenDocument, EPUB, archives and more, in-process, with no native build, no models and no network.
+Documents into page-cited Markdown for AI tools, in Node.js, Bun and browsers. The Rust [parser](https://github.com/stophydotdev/parser) compiled to WebAssembly: one `parse` call reads PDF, HTML, Office, OpenDocument, EPUB, archives and more, in-process, with no native build, no models and no network.
 
 ## Features
 
@@ -32,15 +32,15 @@ No native build and no postinstall step: the engine is a WebAssembly file inside
 
 ## API
 
-### `extract(input: Uint8Array | ArrayBuffer | Blob, options?: ExtractOptions): Promise<ExtractedDocument>`
+### `parse(input: Uint8Array | ArrayBuffer | Blob, options?: ParseOptions): Promise<Document>`
 
 Converts a document to Markdown, one page at a time. The first call loads the engine; later calls reuse it.
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extract } from "@stophy/parser";
+import { parse } from "@stophy/parser";
 
-const document = await extract(await readFile("report.pdf"));
+const document = await parse(await readFile("report.pdf"));
 console.log(document.totalPages);            // 14
 console.log(document.pages[0].number);       // 1
 console.log(document.pages[0].markdown);     // "# Annual report\n\nRevenue grew…"
@@ -53,7 +53,7 @@ An HTML page, with its address and retrieval chunks:
 
 ```ts
 const html = await (await fetch("https://news.example/a")).arrayBuffer();
-const article = await extract(html, {
+const article = await parse(html, {
   baseUrl: "https://news.example/a", // resolves relative links and images
   exclude: [".newsletter", "aside"], // leaves these out
   chunkChars: 1500,                  // also returns cited chunks
@@ -66,8 +66,8 @@ console.log(article.chunks?.[0].headings); // ["Rain returns to the valley"]
 A page range, or a format the bytes cannot show:
 
 ```ts
-const slides = await extract(deck, { pages: { start: 2, end: 4 } });
-const table = await extract(bytes, { format: "csv" });
+const slides = await parse(deck, { pages: { start: 2, end: 4 } });
+const table = await parse(bytes, { format: "csv" });
 ```
 
 ### Options
@@ -87,11 +87,11 @@ Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`;
 
 ### Errors
 
-`extract` rejects with an `Error` whose message says why: a document that cannot be read, a page range outside the document, a document over the size, nesting or decompression limits, an unknown option or format, or an unsupported selector.
+`parse` rejects with an `Error` whose message says why: a document that cannot be read, a page range outside the document, a document over the size, nesting or decompression limits, an unknown option or format, or an unsupported selector.
 
 ```ts
 try {
-  await extract(deck, { pages: { start: 9, end: 9 } });
+  await parse(deck, { pages: { start: 9, end: 9 } });
 } catch (error) {
   console.log((error as Error).message); // "page 9 is outside a document with 6 pages"
 }
@@ -106,7 +106,7 @@ type Format =
   | "pdf" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "csv" | "tsv" | "feed" | "html"
   | "epub" | "text" | "markdown" | "json" | "xml" | "subtitles" | "notebook" | "zip" | "tar" | "warc" | "mhtml";
 
-interface ExtractedDocument {
+interface Document {
   totalPages: number;   // every page, including those outside `pages`
   pages: Page[];
   metadata: Metadata;

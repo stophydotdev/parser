@@ -8,16 +8,13 @@ use zip::ZipArchive;
 use super::Format;
 use super::ooxml::{Limited, MAX_INFLATED, MAX_PART};
 use crate::decode::{self, Body};
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError};
+use crate::{Document, Page, ParseError, ParseOptions};
 
 /// Files read from one archive, so a listing of millions of entries stays cheap.
 pub(super) const MAX_FILES: usize = 10_000;
 
 /// Converts each document in a ZIP archive, in archive order, as [`Gathered`] describes.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut archive =
         ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidArchive)?;
     let mut gathered = Gathered::default();
@@ -41,7 +38,7 @@ pub(super) fn extract(
             return Err(ParseError::TooLarge);
         }
         if let Ok(body) = decode::body(&inner) {
-            gathered.add(&name, &body, ExtractOptions::default())?;
+            gathered.add(&name, &body, ParseOptions::default())?;
         }
     }
     gathered.finish(options.pages)
@@ -51,7 +48,7 @@ pub(super) fn extract(
 /// from the previous file's, and the file's first page opens with its name as a heading.
 /// Archives inside the archive, and files no reader recognizes, add nothing.
 pub(super) struct Gathered {
-    pages: Vec<ExtractedPage>,
+    pages: Vec<Page>,
     /// What is left of the archive's budget for decompressed bytes, which compressed files
     /// inside it also draw on.
     pub(super) remaining: AtomicU64,
@@ -73,7 +70,7 @@ impl Gathered {
         &mut self,
         name: &str,
         body: &Body<'_>,
-        options: ExtractOptions,
+        options: ParseOptions,
     ) -> Result<(), ParseError> {
         if let Cow::Owned(expanded) = &body.bytes {
             let remaining = self.remaining.get_mut();
@@ -85,7 +82,7 @@ impl Gathered {
             None | Some(Format::Zip | Format::Tar | Format::Warc) => return Ok(()),
             Some(format) => format,
         };
-        let options = ExtractOptions {
+        let options = ParseOptions {
             format: Some(format),
             ..options
         };
@@ -109,11 +106,11 @@ impl Gathered {
     pub(super) fn finish(
         mut self,
         pages: Option<RangeInclusive<usize>>,
-    ) -> Result<ExtractedDocument, ParseError> {
+    ) -> Result<Document, ParseError> {
         let total = self.pages.len();
         let wanted = super::wanted(pages, total)?;
         self.pages.retain(|page| wanted.contains(&page.number));
-        Ok(ExtractedDocument::new(total, self.pages))
+        Ok(Document::new(total, self.pages))
     }
 }
 
@@ -138,7 +135,7 @@ mod tests {
             content_type: None,
             status: None,
         };
-        let options = ExtractOptions::default;
+        let options = ParseOptions::default;
         assert_eq!(gathered.add("a.txt", &body(b"hello"), options()), Ok(()));
         assert_eq!(
             gathered.add("b.txt", &body(b"world!"), options()),

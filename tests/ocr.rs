@@ -1,4 +1,4 @@
-use stophy_parser::{ExtractOptions, Ocr, extract};
+use stophy_parser::{Ocr, ParseOptions, parse};
 
 fn pdf(objects: &[String]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();
@@ -54,7 +54,7 @@ fn pages_with_images_but_no_text_need_ocr() {
         stream("", ""),
         stream("", "q 10 0 0 10 0 0 cm /Im1 Do Q"),
     ]);
-    let pages = extract(&document, ExtractOptions::default())
+    let pages = parse(&document, ParseOptions::default())
         .expect("PDF should convert")
         .pages;
     let read: Vec<(&str, Ocr)> = pages

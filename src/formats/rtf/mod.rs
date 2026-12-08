@@ -5,7 +5,7 @@ pub(super) mod parser;
 mod table;
 mod text;
 
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 /// The document from its `{\rtf` header on, after an optional byte order mark and whitespace.
 fn header(bytes: &[u8]) -> Option<&[u8]> {
@@ -21,11 +21,8 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
     header(bytes).is_some()
 }
 
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages: range, .. } = options;
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages: range, .. } = options;
     let pages = parser::parse(header(bytes).ok_or(ParseError::InvalidRtf)?)?;
     let total_pages = pages.len();
     let range = super::wanted(range, total_pages)?;
@@ -33,7 +30,7 @@ pub(super) fn extract(
         .into_iter()
         .zip(1..)
         .filter(|(_, number)| range.contains(number))
-        .map(|(blocks, number)| ExtractedPage::new(number, render::markdown(&blocks)))
+        .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument::new(total_pages, pages))
+    Ok(Document::new(total_pages, pages))
 }

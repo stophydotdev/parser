@@ -16,7 +16,7 @@ use xml::{Tag, walk};
 
 use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
 pub(super) const MAX_CELLS: usize = 4_000_000;
@@ -30,11 +30,8 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Converts each visible worksheet, in workbook order, to one page.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages, .. } = options;
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages, .. } = options;
     let mut package = Package::open(bytes, Kind::Xlsx)?;
     let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
@@ -113,10 +110,10 @@ pub(super) fn extract(
                     },
                 );
             }
-            Ok(ExtractedPage::new(number, render::markdown(&blocks)))
+            Ok(Page::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<_, ParseError>>()?;
-    Ok(ExtractedDocument::new(total_pages, pages))
+    Ok(Document::new(total_pages, pages))
 }
 
 /// Resolves a sheet's hyperlinks to the URLs of their external relationships.

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use quick_xml::events::BytesStart;
 
-use super::package::Document;
+use super::package::OdfFile;
 use super::styles::{LIST_LEVELS, ListStyle, Marker, NumberFormat, Styles};
 use super::xml::{Body, attribute, count};
 use super::{Budget, budget};
@@ -971,7 +971,7 @@ fn ignored(name: &str) -> bool {
 
 /// The charts embedded in a document, each as its title and data table, by object name.
 pub(super) fn charts(
-    document: &mut Document<'_>,
+    document: &mut OdfFile<'_>,
 ) -> Result<HashMap<String, Vec<Block>>, ParseError> {
     let mut charts = HashMap::new();
     for object in document.objects() {

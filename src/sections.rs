@@ -1,12 +1,9 @@
-use crate::{Chunk, ExtractedPage, Heading};
+use crate::{Chunk, Heading, Page};
 
 /// Reads the headings of the pages' Markdown, and with `chunk_chars` splits it into chunks
 /// that start at headings and otherwise stay under that many characters. Chunks cut only
 /// between blocks, so a paragraph, table or code block longer than the limit is one chunk.
-pub(crate) fn sections(
-    pages: &[ExtractedPage],
-    chunk_chars: Option<usize>,
-) -> (Vec<Heading>, Vec<Chunk>) {
+pub(crate) fn sections(pages: &[Page], chunk_chars: Option<usize>) -> (Vec<Heading>, Vec<Chunk>) {
     let mut outline = Vec::new();
     let mut chunks = Vec::new();
     let mut path: Vec<(u8, String)> = Vec::new();
@@ -103,8 +100,8 @@ fn heading(block: &str) -> Option<(u8, String)> {
 mod tests {
     use super::*;
 
-    fn page(number: usize, markdown: &str) -> ExtractedPage {
-        ExtractedPage::new(number, markdown.to_owned())
+    fn page(number: usize, markdown: &str) -> Page {
+        Page::new(number, markdown.to_owned())
     }
 
     #[test]

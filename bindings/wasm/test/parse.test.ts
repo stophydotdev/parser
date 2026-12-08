@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
-  extract,
+  parse,
   type Chunk,
-  type ExtractedDocument,
-  type ExtractOptions,
+  type Document,
+  type ParseOptions,
   type Format,
   type Heading,
   type Image,
@@ -30,18 +30,18 @@ past the old mill. Read the <a href="../forecast">forecast</a> for the coming we
 </article></main>
 <aside>Most read: snow in April</aside></body></html>`);
 
-test("the package exports extract and nothing else", async () => {
-  assert.deepEqual(Object.keys(await import("@stophy/parser")), ["extract"]);
+test("the package exports parse and nothing else", async () => {
+  assert.deepEqual(Object.keys(await import("@stophy/parser")), ["parse"]);
 });
 
 test("a PDF converts every page under its number, or only the pages asked for", async () => {
-  const document: ExtractedDocument = await extract(pdf);
+  const document: Document = await parse(pdf);
   assert.equal(document.totalPages, 101);
   assert.equal(document.pages.length, 101);
   const first: Page | undefined = document.pages[0];
   assert.deepEqual(first, { number: 1, markdown: "First page" });
 
-  const range = await extract(pdf, { pages: { start: 2, end: 4 } });
+  const range = await parse(pdf, { pages: { start: 2, end: 4 } });
   assert.equal(range.totalPages, 101);
   assert.deepEqual(
     range.pages.map((page) => page.number),
@@ -50,14 +50,14 @@ test("a PDF converts every page under its number, or only the pages asked for", 
 });
 
 test("a Blob, an ArrayBuffer and a Uint8Array read the same", async () => {
-  const options: ExtractOptions = { pages: { start: 1, end: 1 } };
-  const bytes = await extract(pdf, options);
-  assert.deepEqual(await extract(new Blob([pdf]), options), bytes);
-  assert.deepEqual(await extract(await new Blob([pdf]).arrayBuffer(), options), bytes);
+  const options: ParseOptions = { pages: { start: 1, end: 1 } };
+  const bytes = await parse(pdf, options);
+  assert.deepEqual(await parse(new Blob([pdf]), options), bytes);
+  assert.deepEqual(await parse(await new Blob([pdf]).arrayBuffer(), options), bytes);
 });
 
 test("a web page resolves its links and images against baseUrl", async () => {
-  const document = await extract(article, { baseUrl: "https://news.example/2024/03/rain" });
+  const document = await parse(article, { baseUrl: "https://news.example/2024/03/rain" });
   const metadata: Metadata = document.metadata;
   assert.equal(metadata.title, "Rain in March");
   assert.equal(metadata.author, "Ada Lovelace");
@@ -73,18 +73,18 @@ test("a web page resolves its links and images against baseUrl", async () => {
 });
 
 test("wholePage, include and exclude choose what of a web page converts", async () => {
-  const whole = await extract(article, { baseUrl: "https://news.example/", wholePage: true });
+  const whole = await parse(article, { baseUrl: "https://news.example/", wholePage: true });
   assert.match(whole.pages[0]?.markdown ?? "", /Most read/);
   assert.ok(whole.links.some((link) => link.url === "https://news.example/weather"));
 
-  const chosen = await extract(article, { include: ["article"], exclude: [".newsletter", "h2"] });
+  const chosen = await parse(article, { include: ["article"], exclude: [".newsletter", "h2"] });
   const markdown = chosen.pages[0]?.markdown ?? "";
   assert.match(markdown, /^# Rain in March/);
   assert.doesNotMatch(markdown, /Subscribe|What comes next|Most read|Home/);
 });
 
 test("cleanedHtml and chunkChars add the page's HTML and cited chunks", async () => {
-  const document = await extract(article, {
+  const document = await parse(article, {
     baseUrl: "https://news.example/2024/03/rain",
     cleanedHtml: true,
     chunkChars: 200,
@@ -108,7 +108,7 @@ test("cleanedHtml and chunkChars add the page's HTML and cited chunks", async ()
 
 test("format reads bytes as a named format, such as CSV", async () => {
   const format: Format = "csv";
-  const document = await extract(encode("city,rain\nLeeds,31\nYork,27\n"), { format });
+  const document = await parse(encode("city,rain\nLeeds,31\nYork,27\n"), { format });
   assert.equal(document.pages[0]?.markdown, "| city | rain |\n| --- | --- |\n| Leeds | 31 |\n| York | 27 |");
 });
 
@@ -120,7 +120,7 @@ test("a web archive converts each successful response under its address", async 
     record("https://docs.example/guide/", html("<article><h1>Guide</h1><p>Read the <a href='ref'>reference</a>.</p></article>")) +
       record("https://docs.example/robots.txt", "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nUser-agent: *"),
   );
-  const document = await extract(warc);
+  const document = await parse(warc);
   assert.deepEqual(
     document.pages.map((page) => page.markdown),
     [
@@ -131,16 +131,16 @@ test("a web archive converts each successful response under its address", async 
 });
 
 test("bad options and unreadable documents reject with the reason", async () => {
-  await assert.rejects(extract(pdf, { pages: { start: 0, end: 2 } }), /page range must be nonempty/);
-  await assert.rejects(extract(pdf, { pages: { start: 3, end: 2 } }), /page range must be nonempty/);
+  await assert.rejects(parse(pdf, { pages: { start: 0, end: 2 } }), /page range must be nonempty/);
+  await assert.rejects(parse(pdf, { pages: { start: 3, end: 2 } }), /page range must be nonempty/);
   await assert.rejects(
-    extract(pdf, { pages: { start: 200, end: 201 } }),
+    parse(pdf, { pages: { start: 200, end: 201 } }),
     /page 201 is outside a document with 101 pages/,
   );
   // @ts-expect-error
-  await assert.rejects(extract(pdf, { format: "doc" }), /unknown variant `doc`/);
+  await assert.rejects(parse(pdf, { format: "doc" }), /unknown variant `doc`/);
   // @ts-expect-error
-  await assert.rejects(extract(pdf, { page: 1 }), /unknown field `page`/);
-  await assert.rejects(extract(article, { include: ["a:hover"] }), /selector `a:hover` is not supported/);
-  await assert.rejects(extract(encode("%PDF-1.7\nnot a pdf")), /PDF is unreadable/);
+  await assert.rejects(parse(pdf, { page: 1 }), /unknown field `page`/);
+  await assert.rejects(parse(article, { include: ["a:hover"] }), /selector `a:hover` is not supported/);
+  await assert.rejects(parse(encode("%PDF-1.7\nnot a pdf")), /PDF is unreadable/);
 });

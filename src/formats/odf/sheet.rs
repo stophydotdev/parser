@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use quick_xml::events::BytesStart;
 
-use super::package::Document;
+use super::package::OdfFile;
 use super::styles::Styles;
 use super::xml::{Body, attribute, attributes, count};
 use super::{Budget, Paged, Pages, budget};
@@ -15,7 +15,7 @@ const MAX_ROWS: u32 = 1 << 24;
 
 /// Converts each visible sheet, in document order, to one page.
 pub(super) fn read(
-    document: &mut Document<'_>,
+    document: &mut OdfFile<'_>,
     styles: &mut Styles,
     wanted: Pages,
 ) -> Result<Paged, ParseError> {

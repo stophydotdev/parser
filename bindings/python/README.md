@@ -1,6 +1,6 @@
 # stophy-parser
 
-Documents into page-cited Markdown for AI tools, from Python. The Rust [parser](https://github.com/stophydotdev/parser) compiled into the package with PyO3: one `extract` call reads PDF, HTML, Office, OpenDocument, EPUB, archives and more, with no models, no network and no Python dependencies.
+Documents into page-cited Markdown for AI tools, from Python. The Rust [parser](https://github.com/stophydotdev/parser) compiled into the package with PyO3: one `parse` call reads PDF, HTML, Office, OpenDocument, EPUB, archives and more, with no models, no network and no Python dependencies.
 
 ## Features
 
@@ -8,7 +8,7 @@ Documents into page-cited Markdown for AI tools, from Python. The Rust [parser](
 - **Cites its pages:** every page keeps the number a reader sees (PDF page, page break, slide, sheet), so an AI tool can quote page 14 and be right.
 - **Ready for retrieval:** metadata, links, images, a heading outline, and cited chunks that never split a paragraph, table or code block.
 - **Scanned pages flagged:** a PDF page with images but no text comes back with `page.ocr is Ocr.NEEDED`, so only that page goes to OCR.
-- **Parallel:** `extract` releases the GIL while it converts, so threads convert documents at the same time; PDF pages also convert in parallel within one call.
+- **Parallel:** `parse` releases the GIL while it converts, so threads convert documents at the same time; PDF pages also convert in parallel within one call.
 - **Typed and safe:** frozen dataclasses with type stubs (`py.typed`); memory, nesting and decompressed size are bounded, so a hostile file raises an error instead of exhausting the machine.
 
 ## Benchmark
@@ -40,10 +40,10 @@ Elsewhere pip builds from the source distribution, which needs a Rust toolchain.
 ## Usage
 
 ```python
-from stophy_parser import Format, Ocr, ParserError, extract
+from stophy_parser import Format, Ocr, ParseError, parse
 
 # A path, or the document's bytes (bytes, bytearray or memoryview).
-document = extract("report.pdf")
+document = parse("report.pdf")
 document.total_pages                  # 14
 document.pages[0].number              # 1
 document.pages[0].markdown            # "# Annual report\n\nRevenue grew…"
@@ -52,14 +52,14 @@ document.outline[1]                   # Heading(level=2, text='Results', page=3)
 [p.number for p in document.pages if p.ocr is Ocr.NEEDED]   # [9]: send these to OCR
 
 # Pages: a one-based, inclusive range, or one page.
-extract("slides.pptx", pages=(2, 4))
-extract("slides.pptx", pages=3)
+parse("slides.pptx", pages=(2, 4))
+parse("slides.pptx", pages=3)
 
 # A format the bytes cannot show. CSV and TSV have no magic bytes.
-extract("export.txt", format=Format.CSV)   # or format="csv"
+parse("export.txt", format=Format.CSV)   # or format="csv"
 
 # HTML: pass it as bytes, since a str is read as a path.
-article = extract(
+article = parse(
     html_bytes,
     base_url="https://news.example/a",   # resolves relative links and images
     exclude=[".newsletter", "aside"],    # leaves these out
@@ -71,8 +71,8 @@ article.chunks[0].headings               # ('Rain returns to the valley',)
 
 # Errors carry a kind to act on.
 try:
-    extract("slides.pptx", pages=9)
-except ParserError as error:
+    parse("slides.pptx", pages=9)
+except ParseError as error:
     error.kind                           # "page_out_of_range"
     str(error)                           # "page 9 is outside a document with 6 pages"
 ```
@@ -81,7 +81,7 @@ except ParserError as error:
 
 | Function | Description |
 |---|---|
-| `extract(data, *, pages=None, format=None, base_url=None, whole_page=False, include=(), exclude=(), cleaned_html=False, chunk_chars=None) -> Document` | Converts a document to Markdown, one page at a time. `data` is a path (`str` or `os.PathLike`) or the document's bytes. |
+| `parse(data, *, pages=None, format=None, base_url=None, whole_page=False, include=(), exclude=(), cleaned_html=False, chunk_chars=None) -> Document` | Converts a document to Markdown, one page at a time. `data` is a path (`str` or `os.PathLike`) or the document's bytes. |
 
 | Keyword | Type | What it does |
 |---|---|---|
@@ -98,7 +98,7 @@ Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`.
 
 ## Errors
 
-`extract` raises `ParserError`, a `ValueError`, when a document cannot be converted. Its message says what went wrong, and `kind` says which of these it is:
+`parse` raises `ParseError`, a `ValueError`, when a document cannot be converted. Its message says what went wrong, and `kind` says which of these it is:
 
 | `kind` | Meaning |
 |---|---|
