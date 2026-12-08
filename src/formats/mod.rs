@@ -6,6 +6,7 @@ mod odf;
 mod ooxml;
 mod pdf;
 mod pptx;
+mod properties;
 mod rtf;
 mod text;
 mod xlsx;
@@ -97,10 +98,10 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
     }
     let body = crate::decode::body(bytes)?;
     let (bytes, content_type) = (body.bytes.as_ref(), body.content_type);
-    match options
+    let format = options
         .format
-        .or_else(|| Format::sniff(bytes, content_type))
-    {
+        .or_else(|| Format::sniff(bytes, content_type));
+    let mut document = match format {
         Some(Format::Html) => html::extract(bytes, content_type, options),
         Some(Format::Pptx) => pptx::extract(bytes, options),
         Some(Format::Xlsx) => xlsx::extract(bytes, options),
@@ -112,7 +113,15 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
             odf::extract(bytes, format, options)
         }
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
+    }?;
+    if let Some(
+        Format::Docx | Format::Xlsx | Format::Pptx | Format::Odt | Format::Ods | Format::Odp,
+    ) = format
+    {
+        document.metadata = properties::package(bytes);
     }
+    (document.links, document.images) = crate::references::references(&document.pages);
+    Ok(document)
 }
 
 /// The pages to convert out of `total`: the requested range, or every page.

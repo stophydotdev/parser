@@ -1,5 +1,6 @@
-/// What a document says about itself. Web pages fill it from `<title>`, `<meta>` and `<link>`
-/// tags in the order the page gives them; other formats leave it empty for now.
+/// What a document says about itself: a web page's `<title>`, `<meta>` and `<link>` tags, the
+/// document properties of Office and OpenDocument files, a PDF's information dictionary, or a
+/// feed's title. RTF, CSV and sitemaps have none.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
