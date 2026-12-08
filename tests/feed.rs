@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use parser::{Error, ExtractOptions, Format, extract};
 
 fn markdown(xml: &str) -> String {
     let document = extract(xml.as_bytes(), ExtractOptions::default()).unwrap();
@@ -262,9 +262,9 @@ fn rejects_documents_that_are_not_feeds() {
     };
     assert_eq!(
         extract(b"<html></html>", hinted.clone()),
-        Err(ExtractError::InvalidFeed)
+        Err(Error::InvalidFeed)
     );
-    assert_eq!(extract(b"", hinted), Err(ExtractError::InvalidFeed));
+    assert_eq!(extract(b"", hinted), Err(Error::InvalidFeed));
 }
 
 #[test]
@@ -275,13 +275,10 @@ fn validates_page_ranges() {
         ..ExtractOptions::default()
     };
     assert_eq!(extract(rss, pages(1..=1)).unwrap().pages.len(), 1);
-    assert_eq!(
-        extract(rss, pages(0..=1)),
-        Err(ExtractError::InvalidPageRange)
-    );
+    assert_eq!(extract(rss, pages(0..=1)), Err(Error::InvalidPageRange));
     assert_eq!(
         extract(rss, pages(2..=2)),
-        Err(ExtractError::PageOutOfRange {
+        Err(Error::PageOutOfRange {
             page: 2,
             total_pages: 1
         })

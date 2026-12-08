@@ -13,7 +13,7 @@ use super::styles::{
 };
 use super::xml::{XmlReader, is_on, next, number, read_text, skip};
 use super::{links, math};
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::ooxml::{Relationships, attr};
 use crate::model::{Block, ListItem};
 use crate::render::{self, Emphasis, Inline};
@@ -81,12 +81,12 @@ pub(super) fn document(
     xml: &str,
     part: Part<'_>,
     notes: Notes,
-) -> Result<(Vec<Vec<Block>>, Section), ExtractError> {
+) -> Result<(Vec<Vec<Block>>, Section), Error> {
     let mut parser = Parser::new(xml, part, Some(notes));
     loop {
         match parser.next()? {
             Event::Start(element) if element.local_name().as_ref() == "body" => break,
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
@@ -101,7 +101,7 @@ pub(super) fn document(
 
 /// Parses a header or footer part into paragraphs, leaving out page numbers. Its headings
 /// and layout tables are page furniture, not document structure.
-pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractError> {
+pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, Error> {
     let mut parser = Parser::new(xml, part, None);
     let mut out = Stream::nested();
     loop {
@@ -134,7 +134,7 @@ pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractEr
 }
 
 /// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
-pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, ExtractError> {
+pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, Error> {
     let mut parser = Parser::new(xml, part, None);
     let mut notes = HashMap::new();
     loop {
@@ -326,11 +326,11 @@ impl<'x, 'a> Parser<'x, 'a> {
         }
     }
 
-    fn next(&mut self) -> Result<Event<'x>, ExtractError> {
+    fn next(&mut self) -> Result<Event<'x>, Error> {
         next(&mut self.reader)
     }
 
-    fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), ExtractError> {
+    fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), Error> {
         skip(&mut self.reader, start)
     }
 
@@ -339,10 +339,10 @@ impl<'x, 'a> Parser<'x, 'a> {
         self.first_section.get_or_insert(section);
     }
 
-    fn enter(&mut self) -> Result<(), ExtractError> {
+    fn enter(&mut self) -> Result<(), Error> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(ExtractError::TooLarge);
+            return Err(Error::TooLarge);
         }
         Ok(())
     }
@@ -362,7 +362,7 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 
     /// Reads block content until the end tag named `end`, returning any cell properties.
-    fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, ExtractError> {
+    fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, Error> {
         let mut cell = CellProperties::default();
         let mut alternates = Vec::new();
         loop {
@@ -397,13 +397,13 @@ impl<'x, 'a> Parser<'x, 'a> {
                     "AlternateContent" => drop(alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
     }
 
-    fn paragraph(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+    fn paragraph(&mut self, out: &mut Stream) -> Result<(), Error> {
         let mut properties = ParagraphProperties::default();
         let mut event = self.next()?;
         while matches!(event, Event::Text(_) | Event::Comment(_)) {
@@ -450,7 +450,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     "AlternateContent" => drop(paragraph.alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
             event = self.next()?;
@@ -588,7 +588,7 @@ impl<'x, 'a> Parser<'x, 'a> {
         out: &mut Stream,
         paragraph: &mut Paragraph,
         element: &BytesStart<'_>,
-    ) -> Result<(), ExtractError> {
+    ) -> Result<(), Error> {
         match element.local_name().as_ref() {
             "r" => paragraph.run = paragraph.base,
             "rPr" => {
@@ -808,7 +808,7 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 
     /// Reads the form field data inside a `fldChar` just opened, returning a checkbox's state.
-    fn form_checkbox(&mut self) -> Result<Option<bool>, ExtractError> {
+    fn form_checkbox(&mut self) -> Result<Option<bool>, Error> {
         let mut checkbox = false;
         let mut default = false;
         let mut checked = None;
@@ -825,13 +825,13 @@ impl<'x, 'a> Parser<'x, 'a> {
                 Event::End(element) if element.local_name().as_ref() == "fldChar" => {
                     return Ok(checkbox.then(|| checked.unwrap_or(default)));
                 }
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
     }
 
-    fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), ExtractError> {
+    fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), Error> {
         let mut description = String::new();
         let mut decorative = false;
         let mut picture = false;
@@ -858,7 +858,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     }
                 }
                 Event::End(element) if element.local_name().as_ref() == "drawing" => break,
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
@@ -869,7 +869,7 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 
     /// Reads legacy VML content, such as `w:pict`, through the end tag named `end`.
-    fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ExtractError> {
+    fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), Error> {
         let mut description = String::new();
         let mut picture = false;
         loop {
@@ -898,7 +898,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     }
                 }
                 Event::End(element) if element.local_name().as_ref() == end => break,
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
@@ -921,22 +921,22 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     /// Charges a relationship target against the budget that stops a file from citing one
     /// long target many times to inflate its output.
-    fn copy_target(&mut self, target: Option<&str>) -> Result<(), ExtractError> {
+    fn copy_target(&mut self, target: Option<&str>) -> Result<(), Error> {
         self.target_bytes += target.map_or(0, str::len);
         if self.target_bytes > MAX_TARGET_BYTES {
-            return Err(ExtractError::TooLarge);
+            return Err(Error::TooLarge);
         }
         Ok(())
     }
 
-    fn nested(&mut self, out: &mut Stream, end: &str) -> Result<(), ExtractError> {
+    fn nested(&mut self, out: &mut Stream, end: &str) -> Result<(), Error> {
         self.enter()?;
         self.content(out, end)?;
         self.depth -= 1;
         Ok(())
     }
 
-    fn cell_properties(&mut self) -> Result<CellProperties, ExtractError> {
+    fn cell_properties(&mut self) -> Result<CellProperties, Error> {
         let mut properties = CellProperties::default();
         loop {
             match self.next()? {
@@ -959,13 +959,13 @@ impl<'x, 'a> Parser<'x, 'a> {
                 Event::End(element) if element.local_name().as_ref() == "tcPr" => {
                     return Ok(properties);
                 }
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
     }
 
-    fn row_properties(&mut self, row: &mut Row) -> Result<(), ExtractError> {
+    fn row_properties(&mut self, row: &mut Row) -> Result<(), Error> {
         loop {
             match self.next()? {
                 Event::Start(element) if element.local_name().as_ref() == "trPrChange" => {
@@ -979,13 +979,13 @@ impl<'x, 'a> Parser<'x, 'a> {
                     }
                 }
                 Event::End(element) if element.local_name().as_ref() == "trPr" => return Ok(()),
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
     }
 
-    fn table(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+    fn table(&mut self, out: &mut Stream) -> Result<(), Error> {
         self.enter()?;
         let mut rows: Vec<Row> = Vec::new();
         let mut alternates = Vec::new();
@@ -1023,7 +1023,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     "AlternateContent" => drop(alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(Error::InvalidDocx),
                 _ => {}
             }
         }
@@ -1031,7 +1031,7 @@ impl<'x, 'a> Parser<'x, 'a> {
         self.emit_table(out, rows)
     }
 
-    fn emit_table(&mut self, out: &mut Stream, mut rows: Vec<Row>) -> Result<(), ExtractError> {
+    fn emit_table(&mut self, out: &mut Stream, mut rows: Vec<Row>) -> Result<(), Error> {
         if let [row] = rows.as_mut_slice()
             && let [(_, marks)] = row.cells.as_mut_slice()
         {
@@ -1049,7 +1049,7 @@ impl<'x, 'a> Parser<'x, 'a> {
             .unwrap_or(0);
         self.cells = self.cells.saturating_add(width.saturating_mul(rows.len()));
         if self.cells > MAX_TABLE_CELLS {
-            return Err(ExtractError::TooLarge);
+            return Err(Error::TooLarge);
         }
         let grid: Vec<Vec<Option<String>>> = rows
             .into_iter()

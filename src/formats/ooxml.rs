@@ -9,7 +9,7 @@ use quick_xml::{Reader, XmlVersion};
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
-use crate::ExtractError;
+use crate::Error;
 
 /// The most XML a package may inflate, across all parts.
 const MAX_INFLATED: u64 = 512 << 20;
@@ -27,11 +27,11 @@ pub(super) enum Kind {
 }
 
 impl Kind {
-    fn invalid(self) -> ExtractError {
+    fn invalid(self) -> Error {
         match self {
-            Self::Docx => ExtractError::InvalidDocx,
-            Self::Pptx => ExtractError::InvalidPresentation,
-            Self::Xlsx => ExtractError::InvalidWorkbook,
+            Self::Docx => Error::InvalidDocx,
+            Self::Pptx => Error::InvalidPresentation,
+            Self::Xlsx => Error::InvalidWorkbook,
         }
     }
 
@@ -124,7 +124,7 @@ impl Relationships {
 }
 
 impl<'a> Package<'a> {
-    pub(super) fn open(bytes: &'a [u8], kind: Kind) -> Result<Self, ExtractError> {
+    pub(super) fn open(bytes: &'a [u8], kind: Kind) -> Result<Self, Error> {
         if !bytes.starts_with(b"PK\x03\x04") {
             return Err(kind.invalid());
         }
@@ -138,7 +138,7 @@ impl<'a> Package<'a> {
 
     /// The part `[Content_Types].xml` declares as the package's main document, by name or,
     /// for the part the package relationships name, by extension.
-    pub(super) fn main_part(&mut self) -> Result<Option<String>, ExtractError> {
+    pub(super) fn main_part(&mut self) -> Result<Option<String>, Error> {
         let Some(types) = self.text("[Content_Types].xml")? else {
             return Ok(None);
         };
@@ -183,7 +183,7 @@ impl<'a> Package<'a> {
     }
 
     /// Reads a part as text, or `None` when the package has no such part.
-    pub(super) fn text(&mut self, name: &str) -> Result<Option<String>, ExtractError> {
+    pub(super) fn text(&mut self, name: &str) -> Result<Option<String>, Error> {
         let kind = self.kind;
         let Some(mut part) = self.part(name)? else {
             return Ok(None);
@@ -196,20 +196,20 @@ impl<'a> Package<'a> {
             .read_to_end(&mut bytes)
             .map_err(|error| io_error(&error, kind))?;
         if bytes.len() as u64 > MAX_PART {
-            return Err(ExtractError::TooLarge);
+            return Err(Error::TooLarge);
         }
         decode(bytes).map(Some).ok_or(kind.invalid())
     }
 
     /// Streams a part's XML, or `None` when the package has no such part.
-    pub(super) fn xml(&mut self, name: &str) -> Result<Option<Xml<'_, 'a>>, ExtractError> {
+    pub(super) fn xml(&mut self, name: &str) -> Result<Option<Xml<'_, 'a>>, Error> {
         Ok(self
             .part(name)?
             .map(|part| Reader::from_reader(BufReader::with_capacity(1 << 16, part))))
     }
 
     /// The relationships of `part`, or none when it has no relationships part.
-    pub(super) fn relationships(&mut self, part: &str) -> Result<Relationships, ExtractError> {
+    pub(super) fn relationships(&mut self, part: &str) -> Result<Relationships, Error> {
         let (directory, file) = part.rsplit_once('/').unwrap_or(("", part));
         let name = if directory.is_empty() {
             format!("_rels/{file}.rels")
@@ -246,7 +246,7 @@ impl<'a> Package<'a> {
         Ok(Relationships(relationships))
     }
 
-    fn part(&mut self, name: &str) -> Result<Option<Part<'_, 'a>>, ExtractError> {
+    fn part(&mut self, name: &str) -> Result<Option<Part<'_, 'a>>, Error> {
         let index = self.archive.index_for_name(name).or_else(|| {
             self.folded_names
                 .get_or_init(|| {
@@ -266,7 +266,7 @@ impl<'a> Package<'a> {
             .by_index(index)
             .map_err(|_| self.kind.invalid())?;
         if file.size() > self.remaining.load(Ordering::Relaxed) {
-            return Err(ExtractError::TooLarge);
+            return Err(Error::TooLarge);
         }
         Ok(Some(Limited {
             inner: file,
@@ -280,7 +280,7 @@ fn elements(
     xml: &str,
     kind: Kind,
     mut visit: impl FnMut(&BytesStart<'_>) -> bool,
-) -> Result<(), ExtractError> {
+) -> Result<(), Error> {
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event().map_err(|_| kind.invalid())? {
@@ -309,9 +309,9 @@ impl<R: Read> Read for Limited<'_, R> {
     }
 }
 
-fn io_error(error: &io::Error, kind: Kind) -> ExtractError {
+fn io_error(error: &io::Error, kind: Kind) -> Error {
     if error.kind() == io::ErrorKind::FileTooLarge {
-        ExtractError::TooLarge
+        Error::TooLarge
     } else {
         kind.invalid()
     }
@@ -401,7 +401,7 @@ mod tests {
         let mut package = Package::open(&bytes, Kind::Docx).unwrap();
         package.remaining.store(1000, Ordering::Relaxed);
         assert_eq!(package.text("a.xml"), Ok(Some(" ".repeat(600))));
-        assert_eq!(package.text("B.XML"), Err(ExtractError::TooLarge));
+        assert_eq!(package.text("B.XML"), Err(Error::TooLarge));
         assert_eq!(package.text("missing.xml"), Ok(None));
     }
 

@@ -4,14 +4,14 @@ use quick_xml::events::Event;
 
 use super::latex::{FUNCTIONS, delimiter, push_symbol};
 use super::xml::{XmlReader, next, read_text, skip};
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::ooxml::attr;
 
 /// The deepest nesting of equation structures the parser follows.
 const MAX_DEPTH: usize = 32;
 
 /// Reads Office Math just opened, through the end tag named `end`, as LaTeX.
-pub(super) fn latex(reader: &mut XmlReader<'_>, end: &str) -> Result<String, ExtractError> {
+pub(super) fn latex(reader: &mut XmlReader<'_>, end: &str) -> Result<String, Error> {
     let mut latex = String::new();
     content(reader, end, &mut latex, 0)?;
     Ok(latex.trim().to_owned())
@@ -39,9 +39,9 @@ fn content(
     end: &str,
     latex: &mut String,
     depth: usize,
-) -> Result<(), ExtractError> {
+) -> Result<(), Error> {
     if depth > MAX_DEPTH {
-        return Err(ExtractError::TooLarge);
+        return Err(Error::TooLarge);
     }
     loop {
         match next(reader)? {
@@ -66,13 +66,13 @@ fn content(
                 }
             }
             Event::End(element) if element.local_name().as_ref() == end => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
 }
 
-fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractError> {
+fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), Error> {
     loop {
         match next(reader)? {
             Event::Start(element) if element.local_name().as_ref() == "t" => {
@@ -82,13 +82,13 @@ fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractErro
             }
             Event::Start(element) => skip(reader, &element)?,
             Event::End(element) if element.local_name().as_ref() == "r" => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
 }
 
-fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, ExtractError> {
+fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, Error> {
     let mut parts = Parts::default();
     loop {
         match next(reader)? {
@@ -125,17 +125,13 @@ fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Par
                 }
             }
             Event::End(element) if element.local_name().as_ref() == end => return Ok(parts),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
 }
 
-fn properties(
-    reader: &mut XmlReader<'_>,
-    end: &str,
-    parts: &mut Parts,
-) -> Result<(), ExtractError> {
+fn properties(reader: &mut XmlReader<'_>, end: &str, parts: &mut Parts) -> Result<(), Error> {
     loop {
         match next(reader)? {
             Event::Start(element) | Event::Empty(element) => {
@@ -151,7 +147,7 @@ fn properties(
                 }
             }
             Event::End(element) if element.local_name().as_ref() == end => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }

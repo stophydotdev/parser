@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use parser::{Error, ExtractOptions, Format, extract};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -257,7 +257,7 @@ fn numbers_visible_slides_in_presentation_order() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(Error::PageOutOfRange {
             page: 4,
             total_pages: 3
         })
@@ -632,6 +632,6 @@ fn rejects_slides_with_too_many_shapes() {
     let presentation = deck(&[slide(text_box(0, 0, "x").repeat(10_001))]);
     assert_eq!(
         extract(&presentation, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(Error::TooLarge)
     );
 }

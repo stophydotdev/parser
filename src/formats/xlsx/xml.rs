@@ -2,15 +2,15 @@ use std::io;
 
 use quick_xml::events::{BytesStart, Event};
 
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::ooxml::Xml;
 
-pub(super) fn xml_error(error: &quick_xml::Error) -> ExtractError {
+pub(super) fn xml_error(error: &quick_xml::Error) -> Error {
     match error {
         quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge => {
-            ExtractError::TooLarge
+            Error::TooLarge
         }
-        _ => ExtractError::InvalidWorkbook,
+        _ => Error::InvalidWorkbook,
     }
 }
 
@@ -20,10 +20,7 @@ pub(super) enum Tag<'e> {
 }
 
 /// Visits every element of a part that holds no text we need.
-pub(super) fn walk(
-    xml: &mut Xml<'_, '_>,
-    mut visit: impl FnMut(Tag<'_>),
-) -> Result<(), ExtractError> {
+pub(super) fn walk(xml: &mut Xml<'_, '_>, mut visit: impl FnMut(Tag<'_>)) -> Result<(), Error> {
     let mut buffer = Vec::new();
     loop {
         match xml

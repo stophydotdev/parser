@@ -1,6 +1,6 @@
 #![cfg(feature = "html")]
 
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use parser::{Error, ExtractOptions, Format, extract};
 
 fn markdown(html: &str, options: ExtractOptions) -> String {
     let document = extract(html.as_bytes(), options).expect("page should convert");
@@ -146,7 +146,7 @@ fn a_web_page_is_one_page() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(Error::PageOutOfRange {
             page: 2,
             total_pages: 1
         })

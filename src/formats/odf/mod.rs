@@ -13,7 +13,7 @@ use styles::Styles;
 
 use super::Format;
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 pub(in crate::formats) use package::detect;
 
@@ -29,15 +29,15 @@ pub(super) fn extract(
     bytes: &[u8],
     format: Format,
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, Error> {
     let ExtractOptions { pages: range, .. } = options;
     if range
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(Error::InvalidPageRange);
     }
-    let mut document = Document::open(bytes).ok_or(ExtractError::InvalidOpenDocument)?;
+    let mut document = Document::open(bytes).ok_or(Error::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
     let Paged { total, pages } = match format {
@@ -48,7 +48,7 @@ pub(super) fn extract(
     if let Some(range) = &range
         && *range.end() > total
     {
-        return Err(ExtractError::PageOutOfRange {
+        return Err(Error::PageOutOfRange {
             page: *range.end(),
             total_pages: total,
         });
@@ -98,16 +98,13 @@ impl Default for Budget {
 }
 
 impl Budget {
-    pub(super) fn cells(&mut self, count: usize) -> Result<(), ExtractError> {
-        self.cells = self
-            .cells
-            .checked_sub(count)
-            .ok_or(ExtractError::TooLarge)?;
+    pub(super) fn cells(&mut self, count: usize) -> Result<(), Error> {
+        self.cells = self.cells.checked_sub(count).ok_or(Error::TooLarge)?;
         Ok(())
     }
 
-    pub(super) fn text(&mut self, bytes: usize) -> Result<(), ExtractError> {
-        self.text = self.text.checked_sub(bytes).ok_or(ExtractError::TooLarge)?;
+    pub(super) fn text(&mut self, bytes: usize) -> Result<(), Error> {
+        self.text = self.text.checked_sub(bytes).ok_or(Error::TooLarge)?;
         Ok(())
     }
 }

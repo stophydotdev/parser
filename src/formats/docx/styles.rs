@@ -5,7 +5,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use super::xml::{XmlReader, is_on, next, number, skip};
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::ooxml::attr;
 use crate::render::Emphasis;
 
@@ -109,7 +109,7 @@ pub(super) struct Styles {
 }
 
 impl Styles {
-    pub(super) fn parse(xml: &str) -> Result<Self, ExtractError> {
+    pub(super) fn parse(xml: &str) -> Result<Self, Error> {
         let mut reader = Reader::from_str(xml);
         let mut declared: HashMap<String, (Option<String>, Style)> = HashMap::new();
         let mut current: Option<(String, Option<String>, Style)> = None;
@@ -224,7 +224,7 @@ impl Styles {
 pub(super) fn read_paragraph_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut ParagraphProperties,
-) -> Result<(), ExtractError> {
+) -> Result<(), Error> {
     loop {
         match next(reader)? {
             Event::Start(element) if element.local_name().as_ref() == "sectPr" => {
@@ -250,7 +250,7 @@ pub(super) fn read_paragraph_properties(
                 _ => {}
             },
             Event::End(element) if element.local_name().as_ref() == "pPr" => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
@@ -260,7 +260,7 @@ pub(super) fn read_paragraph_properties(
 pub(super) fn read_run_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut RunProperties,
-) -> Result<Option<String>, ExtractError> {
+) -> Result<Option<String>, Error> {
     let mut style = None;
     loop {
         match next(reader)? {
@@ -278,14 +278,14 @@ pub(super) fn read_run_properties(
                 _ => {}
             },
             Event::End(element) if element.local_name().as_ref() == "rPr" => return Ok(style),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }
 }
 
 /// Reads a `sectPr` element just opened, through its end tag.
-pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, ExtractError> {
+pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, Error> {
     let mut section = Section {
         new_page: true,
         ..Section::default()
@@ -331,7 +331,7 @@ pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, Extrac
                 return Ok(section);
             }
             Event::End(_) => depth -= 1,
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }

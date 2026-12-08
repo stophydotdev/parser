@@ -2,13 +2,10 @@ use super::flow::{Flow, charts};
 use super::package::Document;
 use super::styles::Styles;
 use super::{Budget, Paged};
-use crate::ExtractError;
+use crate::Error;
 
 /// Converts a text document, splitting pages at explicit page breaks only.
-pub(super) fn read(
-    document: &mut Document<'_>,
-    styles: &mut Styles,
-) -> Result<Paged, ExtractError> {
+pub(super) fn read(document: &mut Document<'_>, styles: &mut Styles) -> Result<Paged, Error> {
     let mut flow = Flow::new(true, Budget::default());
     flow.charts = charts(document)?;
     document.read(styles, &mut flow)?;

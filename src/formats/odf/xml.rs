@@ -6,7 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use super::styles::Styles;
-use crate::ExtractError;
+use crate::Error;
 
 /// Element nesting a document may use before it is refused.
 const MAX_DEPTH: usize = 256;
@@ -17,8 +17,8 @@ pub(super) type Xml<'p> = Reader<Box<dyn BufRead + 'p>>;
 pub(super) trait Body {
     /// Opens an element and returns whether to visit its content. Every element that returns
     /// `true` is later closed with [`Body::close`]; the others are skipped whole.
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError>;
-    fn close(&mut self, styles: &Styles) -> Result<(), ExtractError>;
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, Error>;
+    fn close(&mut self, styles: &Styles) -> Result<(), Error>;
     fn text(&mut self, text: &str);
 }
 
@@ -34,7 +34,7 @@ pub(super) fn read(
     xml: &mut Xml<'_>,
     styles: &mut Styles,
     body: &mut impl Body,
-) -> Result<(), ExtractError> {
+) -> Result<(), Error> {
     let mut buffer = Vec::new();
     let mut depth = 0usize;
     let mut skip = 0usize;
@@ -43,9 +43,9 @@ pub(super) fn read(
         let event = xml.read_event_into(&mut buffer).map_err(|error| {
             if matches!(&error, quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge)
             {
-                ExtractError::TooLarge
+                Error::TooLarge
             } else {
-                ExtractError::InvalidOpenDocument
+                Error::InvalidOpenDocument
             }
         })?;
         let (element, empty) = match event {
@@ -86,7 +86,7 @@ pub(super) fn read(
                 continue;
             }
             Event::Eof if depth == 0 => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidOpenDocument),
+            Event::Eof => return Err(Error::InvalidOpenDocument),
             _ => {
                 buffer.clear();
                 continue;
@@ -128,7 +128,7 @@ pub(super) fn read(
         } else {
             depth += 1;
             if depth > MAX_DEPTH {
-                return Err(ExtractError::TooLarge);
+                return Err(Error::TooLarge);
             }
         }
         buffer.clear();

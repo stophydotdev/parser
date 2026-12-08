@@ -4,21 +4,18 @@ mod lines;
 mod page;
 mod tables;
 
-use pdf_oxide::{Error, PdfDocument};
+use pdf_oxide::PdfDocument;
 use rayon::prelude::*;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
-pub(super) fn extract(
-    pdf: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+pub(super) fn extract(pdf: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
     let ExtractOptions { pages, .. } = options;
     if pages
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(Error::InvalidPageRange);
     }
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
@@ -27,13 +24,13 @@ pub(super) fn extract(
                 .permissions()
                 .is_some_and(|permissions| !permissions.copy))
     {
-        return Err(ExtractError::Protected);
+        return Err(Error::Protected);
     }
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
     if let Some(range) = &pages
         && *range.end() > total_pages
     {
-        return Err(ExtractError::PageOutOfRange {
+        return Err(Error::PageOutOfRange {
             page: *range.end(),
             total_pages,
         });
@@ -43,9 +40,9 @@ pub(super) fn extract(
         .unwrap_or(1..=total_pages)
         .into_par_iter()
         .map(|number| {
-            let failed = |error: Error| match error {
-                Error::EncryptedPdf => ExtractError::Protected,
-                _ => ExtractError::PageFailed { page: number },
+            let failed = |error: pdf_oxide::Error| match error {
+                pdf_oxide::Error::EncryptedPdf => Error::Protected,
+                _ => Error::PageFailed { page: number },
             };
             let spans = page::spans(&document, number - 1).map_err(failed)?;
             let drawing = tables::drawing(&document, number - 1).map_err(failed)?;
@@ -71,9 +68,9 @@ pub(super) fn extract(
     Ok(ExtractedDocument { total_pages, pages })
 }
 
-fn open_error(error: &Error) -> ExtractError {
+fn open_error(error: &pdf_oxide::Error) -> Error {
     match error {
-        Error::EncryptedPdf => ExtractError::Protected,
-        _ => ExtractError::InvalidPdf,
+        pdf_oxide::Error::EncryptedPdf => Error::Protected,
+        _ => Error::InvalidPdf,
     }
 }

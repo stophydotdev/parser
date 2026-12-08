@@ -1,4 +1,4 @@
-use super::ExtractError;
+use super::Error;
 use super::xml::{Tag, truthy, walk};
 use crate::formats::ooxml::{Xml, attr};
 
@@ -13,7 +13,7 @@ pub(super) struct Sheet {
     pub visible: bool,
 }
 
-pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Workbook, ExtractError> {
+pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Workbook, Error> {
     let mut workbook = Workbook {
         sheets: Vec::new(),
         date1904: false,

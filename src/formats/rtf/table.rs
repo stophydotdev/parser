@@ -1,5 +1,5 @@
 use super::pages::{Mark, flatten};
-use crate::ExtractError;
+use crate::Error;
 use crate::model::Block;
 
 /// Word tables have at most 63 cells in a row, so longer row definitions are corrupt.
@@ -83,7 +83,7 @@ impl Table {
     /// several columns keeps the cells below it aligned. Empty columns and rows are dropped,
     /// and a table with one filled cell, such as a box around text, becomes that cell's content. `budget` counts the grid cells
     /// left for the document.
-    pub(super) fn finish(mut self, budget: &mut usize) -> Result<Vec<Mark>, ExtractError> {
+    pub(super) fn finish(mut self, budget: &mut usize) -> Result<Vec<Mark>, Error> {
         if !self.cells.is_empty() || !self.cell.is_empty() {
             self.end_row(RowDefinition::default());
         }
@@ -114,7 +114,7 @@ impl Table {
             .unwrap_or(0);
         *budget = budget
             .checked_sub(width.saturating_mul(spans.len()))
-            .ok_or(ExtractError::TooLarge)?;
+            .ok_or(Error::TooLarge)?;
         let grid = self
             .rows
             .into_iter()

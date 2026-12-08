@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, extract};
+use parser::{Error, ExtractOptions, extract};
 
 #[test]
 fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
@@ -32,7 +32,7 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
 
     assert_eq!(
         extract(b"invalid PDF", ExtractOptions::default()),
-        Err(ExtractError::InvalidPdf)
+        Err(Error::InvalidPdf)
     );
     assert_eq!(
         extract(
@@ -42,7 +42,7 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(Error::PageOutOfRange {
             page: 102,
             total_pages: 101
         })

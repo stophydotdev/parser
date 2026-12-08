@@ -11,7 +11,7 @@ mod rtf;
 mod text;
 mod xlsx;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument};
+use crate::{Error, ExtractOptions, ExtractedDocument};
 
 /// A document format the parser reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -97,7 +97,7 @@ impl Format {
 
 /// Converts a document to Markdown, one page at a time. Reads the format named in
 /// `options`, or detects it, and treats unrecognized bytes as a PDF.
-pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
+pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
     #[cfg(feature = "html")]
     let body = crate::decode::body(bytes)?;
     #[cfg(feature = "html")]

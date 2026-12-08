@@ -18,7 +18,7 @@ use self::xml::{Node, Xml, local, number, prefixed_attr};
 use super::ooxml::{Kind, Package, Relationships};
 use crate::model::Block;
 use crate::render;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
@@ -26,25 +26,18 @@ pub(super) fn is_presentation(bytes: &[u8]) -> bool {
         .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
 }
 
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
     let ExtractOptions { pages, .. } = options;
     if pages
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(Error::InvalidPageRange);
     }
     let mut package = Package::open(bytes, Kind::Pptx)?;
-    let main = package
-        .main_part()?
-        .ok_or(ExtractError::InvalidPresentation)?;
-    let text = package
-        .text(&main)?
-        .ok_or(ExtractError::InvalidPresentation)?;
-    let (ids, masters, size) = presentation(&text).ok_or(ExtractError::InvalidPresentation)?;
+    let main = package.main_part()?.ok_or(Error::InvalidPresentation)?;
+    let text = package.text(&main)?.ok_or(Error::InvalidPresentation)?;
+    let (ids, masters, size) = presentation(&text).ok_or(Error::InvalidPresentation)?;
     let relationships = package.relationships(&main)?;
     let slides: Vec<Option<&str>> = ids.iter().map(|id| relationships.target(id)).collect();
     let sole_master: Vec<String> = match masters.as_slice() {
@@ -59,7 +52,7 @@ pub(super) fn extract(
     if let Some(range) = &pages
         && *range.end() > total_pages
     {
-        return Err(ExtractError::PageOutOfRange {
+        return Err(Error::PageOutOfRange {
             page: *range.end(),
             total_pages,
         });
@@ -73,8 +66,7 @@ pub(super) fn extract(
                 .map_init(
                     || package.clone(),
                     |package, number| {
-                        let name =
-                            slides[number - 1].ok_or(ExtractError::PageFailed { page: number })?;
+                        let name = slides[number - 1].ok_or(Error::PageFailed { page: number })?;
                         load(package, name, number)
                     },
                 )
@@ -139,9 +131,9 @@ fn presentation(text: &str) -> Option<(Vec<String>, Vec<String>, Rect)> {
 }
 
 /// Reads a part, treating one that cannot be read as missing so a damaged part does not fail the deck.
-fn read(package: &mut Package, name: &str) -> Result<Option<String>, ExtractError> {
+fn read(package: &mut Package, name: &str) -> Result<Option<String>, Error> {
     match package.text(name) {
-        Err(ExtractError::InvalidPresentation) => Ok(None),
+        Err(Error::InvalidPresentation) => Ok(None),
         result => result,
     }
 }
@@ -158,11 +150,11 @@ struct Loaded {
     notes: Vec<Block>,
 }
 
-fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, ExtractError> {
-    let failed = || ExtractError::PageFailed { page: number };
+fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, Error> {
+    let failed = || Error::PageFailed { page: number };
     let text = read(package, name)?.ok_or_else(failed)?;
     let part = slide::parse(&text).map_err(|error| match error {
-        slide::Error::TooManyShapes => ExtractError::TooLarge,
+        slide::Error::TooManyShapes => Error::TooLarge,
         slide::Error::Malformed => failed(),
     })?;
     if part.hidden {
@@ -205,13 +197,13 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
     }))
 }
 
-fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, ExtractError> {
+fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, Error> {
     let Some(text) = read(package, name)? else {
         return Ok(Vec::new());
     };
     let part = match slide::parse(&text) {
         Ok(part) => part,
-        Err(slide::Error::TooManyShapes) => return Err(ExtractError::TooLarge),
+        Err(slide::Error::TooManyShapes) => return Err(Error::TooLarge),
         Err(slide::Error::Malformed) => return Ok(Vec::new()),
     };
     let bodies: Vec<&[Paragraph]> = part
@@ -255,7 +247,7 @@ fn load_templates(
     package: &Package,
     names: Vec<String>,
     layouts: bool,
-) -> Result<Vec<(String, Template)>, ExtractError> {
+) -> Result<Vec<(String, Template)>, Error> {
     names
         .into_par_iter()
         .map_init(
@@ -265,10 +257,10 @@ fn load_templates(
         .collect()
 }
 
-fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, ExtractError> {
+fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, Error> {
     let part = match read(package, name)?.map(|text| slide::parse(&text)) {
         Some(Ok(part)) => part,
-        Some(Err(slide::Error::TooManyShapes)) => return Err(ExtractError::TooLarge),
+        Some(Err(slide::Error::TooManyShapes)) => return Err(Error::TooLarge),
         Some(Err(slide::Error::Malformed)) | None => Part::default(),
     };
     let master = if layout {

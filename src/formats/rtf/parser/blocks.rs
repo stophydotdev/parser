@@ -1,7 +1,7 @@
 use super::super::pages::{Mark, flatten, is_heading_like};
 use super::super::table::Table;
 use super::{Destination, Kind, Paragraph, ParagraphFormat, Parser, Style};
-use crate::ExtractError;
+use crate::Error;
 use crate::model::{Block, ListItem};
 use crate::render::{Emphasis, Inline};
 
@@ -9,7 +9,7 @@ const BULLET: i32 = 23;
 const NO_NUMBER: i32 = 255;
 
 impl Parser<'_> {
-    pub(super) fn page_break(&mut self) -> Result<(), ExtractError> {
+    pub(super) fn page_break(&mut self) -> Result<(), Error> {
         if !self.nested.is_empty() || self.state.paragraph.depth > 0 {
             return Ok(());
         }
@@ -42,7 +42,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_field(&mut self) -> Result<(), ExtractError> {
+    pub(super) fn end_field(&mut self) -> Result<(), Error> {
         let Some(field) = self.fields.pop() else {
             return Ok(());
         };
@@ -62,7 +62,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_note(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_note(&mut self, format: ParagraphFormat) -> Result<(), Error> {
         self.end_paragraph(ParagraphFormat { depth: 0, ..format })?;
         let Some(context) = self.nested.pop() else {
             return Ok(());
@@ -91,7 +91,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn end_text_box(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_text_box(&mut self, format: ParagraphFormat) -> Result<(), Error> {
         self.end_paragraph(ParagraphFormat { depth: 0, ..format })?;
         if let Some(context) = self.nested.pop() {
             let floating = &mut self.current().floating;
@@ -145,7 +145,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_cell(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn end_cell(&mut self, depth: usize) -> Result<(), Error> {
         let depth_u8 = u8::try_from(depth).unwrap_or(u8::MAX);
         self.end_paragraph(ParagraphFormat {
             depth: depth_u8,
@@ -155,7 +155,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    pub(super) fn end_row(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn end_row(&mut self, depth: usize) -> Result<(), Error> {
         let depth_u8 = u8::try_from(depth).unwrap_or(u8::MAX);
         self.end_paragraph(ParagraphFormat {
             depth: depth_u8,
@@ -165,7 +165,7 @@ impl Parser<'_> {
         self.cell_budget = self
             .cell_budget
             .checked_sub(definition.len().max(1))
-            .ok_or(ExtractError::TooLarge)?;
+            .ok_or(Error::TooLarge)?;
         self.table(depth).end_row(definition);
         Ok(())
     }
@@ -179,7 +179,7 @@ impl Parser<'_> {
     }
 
     /// Finishes tables nested deeper than `depth`, placing each in its parent.
-    pub(super) fn close_tables(&mut self, depth: usize) -> Result<(), ExtractError> {
+    pub(super) fn close_tables(&mut self, depth: usize) -> Result<(), Error> {
         while self.current().tables.len() > depth {
             let Some(table) = self.current().tables.pop() else {
                 break;
@@ -212,7 +212,7 @@ impl Parser<'_> {
         }
     }
 
-    pub(super) fn end_paragraph(&mut self, format: ParagraphFormat) -> Result<(), ExtractError> {
+    pub(super) fn end_paragraph(&mut self, format: ParagraphFormat) -> Result<(), Error> {
         let depth = usize::from(format.depth);
         self.close_tables(depth)?;
         let context = self.current();

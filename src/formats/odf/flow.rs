@@ -7,7 +7,7 @@ use super::Budget;
 use super::package::Document;
 use super::styles::{LIST_LEVELS, ListStyle, Marker, NumberFormat, Styles};
 use super::xml::{Body, attribute, count};
-use crate::ExtractError;
+use crate::Error;
 use crate::model::{Block, ListItem};
 use crate::render::{self, Emphasis, Inline};
 
@@ -353,7 +353,7 @@ impl Flow {
         }
     }
 
-    fn close_paragraph(&mut self, paragraph: Paragraph) -> Result<(), ExtractError> {
+    fn close_paragraph(&mut self, paragraph: Paragraph) -> Result<(), Error> {
         let Paragraph {
             inline,
             bare,
@@ -725,7 +725,7 @@ impl Body for Flow {
         }
     }
 
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError> {
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, Error> {
         let name = element.name();
         let frame = match name.as_ref() {
             "text:p" | "text:h" => self.open_paragraph(element, styles),
@@ -799,7 +799,7 @@ impl Body for Flow {
         Ok(descend)
     }
 
-    fn close(&mut self, _: &Styles) -> Result<(), ExtractError> {
+    fn close(&mut self, _: &Styles) -> Result<(), Error> {
         let Some(frame) = self.stack.pop() else {
             return Ok(());
         };
@@ -1010,16 +1010,14 @@ fn ignored(name: &str) -> bool {
 }
 
 /// The charts embedded in a document, each as its title and data table, by object name.
-pub(super) fn charts(
-    document: &mut Document<'_>,
-) -> Result<HashMap<String, Vec<Block>>, ExtractError> {
+pub(super) fn charts(document: &mut Document<'_>) -> Result<HashMap<String, Vec<Block>>, Error> {
     let mut charts = HashMap::new();
     for object in document.objects() {
         let mut chart = Chart(Flow::new(false, Budget::default()));
         let path = format!("{object}/content.xml");
         match document.part(&path, &mut Styles::default(), &mut chart) {
             Ok(_) => {}
-            Err(ExtractError::TooLarge) => return Err(ExtractError::TooLarge),
+            Err(Error::TooLarge) => return Err(Error::TooLarge),
             Err(_) => continue,
         }
         let blocks = chart.0.take();
@@ -1034,7 +1032,7 @@ pub(super) fn charts(
 struct Chart(Flow);
 
 impl Body for Chart {
-    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ExtractError> {
+    fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, Error> {
         match element.name().as_ref() {
             "office:text" | "office:spreadsheet" | "office:presentation" | "office:drawing" => {
                 Ok(false)
@@ -1043,7 +1041,7 @@ impl Body for Chart {
         }
     }
 
-    fn close(&mut self, styles: &Styles) -> Result<(), ExtractError> {
+    fn close(&mut self, styles: &Styles) -> Result<(), Error> {
         self.0.close(styles)
     }
 

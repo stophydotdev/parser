@@ -3,20 +3,20 @@ use std::str::FromStr;
 use quick_xml::Reader;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::ooxml::attr;
 
 pub(super) type XmlReader<'x> = Reader<&'x [u8]>;
 
-pub(super) fn next<'x>(reader: &mut XmlReader<'x>) -> Result<Event<'x>, ExtractError> {
-    reader.read_event().map_err(|_| ExtractError::InvalidDocx)
+pub(super) fn next<'x>(reader: &mut XmlReader<'x>) -> Result<Event<'x>, Error> {
+    reader.read_event().map_err(|_| Error::InvalidDocx)
 }
 
-pub(super) fn skip(reader: &mut XmlReader<'_>, start: &BytesStart<'_>) -> Result<(), ExtractError> {
+pub(super) fn skip(reader: &mut XmlReader<'_>, start: &BytesStart<'_>) -> Result<(), Error> {
     reader
         .read_to_end(start.name())
         .map(drop)
-        .map_err(|_| ExtractError::InvalidDocx)
+        .map_err(|_| Error::InvalidDocx)
 }
 
 pub(super) fn number<T: FromStr>(element: &BytesStart<'_>) -> Option<T> {
@@ -44,7 +44,7 @@ pub(super) fn reference(reference: &BytesRef<'_>) -> Option<char> {
 }
 
 /// Reads the text content of the element just opened, through its end tag.
-pub(super) fn read_text(reader: &mut XmlReader<'_>) -> Result<String, ExtractError> {
+pub(super) fn read_text(reader: &mut XmlReader<'_>) -> Result<String, Error> {
     let mut text = String::new();
     let mut depth = 0_usize;
     loop {
@@ -55,7 +55,7 @@ pub(super) fn read_text(reader: &mut XmlReader<'_>) -> Result<String, ExtractErr
             Event::Start(_) => depth += 1,
             Event::End(_) if depth == 0 => return Ok(text),
             Event::End(_) => depth -= 1,
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(Error::InvalidDocx),
             _ => {}
         }
     }

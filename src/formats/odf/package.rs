@@ -7,7 +7,7 @@ use zip::ZipArchive;
 
 use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
-use crate::ExtractError;
+use crate::Error;
 use crate::formats::Format;
 
 /// Decompressed XML a package may contain, across all parts.
@@ -132,11 +132,7 @@ impl<'a> Document<'a> {
     }
 
     /// Streams the document's styles and then its content through `styles` and `body`.
-    pub(super) fn read(
-        &mut self,
-        styles: &mut Styles,
-        body: &mut impl Body,
-    ) -> Result<(), ExtractError> {
+    pub(super) fn read(&mut self, styles: &mut Styles, body: &mut impl Body) -> Result<(), Error> {
         match self {
             Self::Flat(bytes) => {
                 let mut xml: Xml<'_> = Reader::from_reader(Box::new(*bytes));
@@ -149,7 +145,7 @@ impl<'a> Document<'a> {
                 if self.part("content.xml", styles, body)? {
                     Ok(())
                 } else {
-                    Err(ExtractError::InvalidOpenDocument)
+                    Err(Error::InvalidOpenDocument)
                 }
             }
         }
@@ -161,7 +157,7 @@ impl<'a> Document<'a> {
         name: &str,
         styles: &mut Styles,
         body: &mut impl Body,
-    ) -> Result<bool, ExtractError> {
+    ) -> Result<bool, Error> {
         let Self::Package { archive, remaining } = self else {
             return Ok(false);
         };
@@ -170,7 +166,7 @@ impl<'a> Document<'a> {
         };
         let file = archive
             .by_index(index)
-            .map_err(|_| ExtractError::InvalidOpenDocument)?;
+            .map_err(|_| Error::InvalidOpenDocument)?;
         let limited = Limited {
             inner: file,
             remaining,

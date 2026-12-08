@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use parser::{Error, ExtractOptions, Format, extract};
 
 const FONTS: &str = r"{\fonttbl{\f0\froman\fcharset0 Times New Roman;}{\f1\fswiss\fcharset204 Arial;}{\f2\fnil\fcharset128 MS Mincho;}{\f3\fnil\fcharset2 Symbol;}{\f4\fmodern\fcharset0 Courier New;}}";
 
@@ -337,7 +337,7 @@ fn splits_pages_at_explicit_breaks_and_selects_ranges() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(Error::PageOutOfRange {
             page: 4,
             total_pages: 3
         })
@@ -360,7 +360,7 @@ fn rejects_documents_beyond_the_safety_limits() {
     let deep = format!("{{\\rtf1 {}", "{".repeat(5000));
     assert_eq!(
         extract(deep.as_bytes(), ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(Error::TooLarge)
     );
     let mut wide = String::from(r"{\rtf1 \trowd");
     for edge in 1..=63 {
@@ -370,6 +370,6 @@ fn rejects_documents_beyond_the_safety_limits() {
     wide.push('}');
     assert_eq!(
         extract(wide.as_bytes(), ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(Error::TooLarge)
     );
 }

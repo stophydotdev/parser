@@ -5,7 +5,7 @@ mod parse;
 mod tag;
 mod url;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -43,7 +43,7 @@ pub(super) fn extract(
     bytes: &[u8],
     content_type: Option<&str>,
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, Error> {
     let ExtractOptions {
         pages,
         base_url,
@@ -52,10 +52,10 @@ pub(super) fn extract(
     } = options;
     if let Some(range) = pages {
         if *range.start() == 0 || range.is_empty() {
-            return Err(ExtractError::InvalidPageRange);
+            return Err(Error::InvalidPageRange);
         }
         if *range.end() > 1 {
-            return Err(ExtractError::PageOutOfRange {
+            return Err(Error::PageOutOfRange {
                 page: *range.end(),
                 total_pages: 1,
             });

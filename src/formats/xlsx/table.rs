@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::sheet::{Cell, Range, Sheet, Text};
 use super::strings::SharedStrings;
-use super::{Budget, ExtractError};
+use super::{Budget, Error};
 use crate::model::{Block, ListItem};
 use crate::render::{Emphasis, Inline};
 
@@ -17,7 +17,7 @@ pub(super) fn blocks(
     links: &Links,
     headers: &[Range],
     budget: &mut Budget,
-) -> Result<Vec<Block>, ExtractError> {
+) -> Result<Vec<Block>, Error> {
     let (grid, indents) = grid(sheet, strings, links, headers, budget)?;
     let titles = grid
         .iter()
@@ -114,7 +114,7 @@ fn grid(
     links: &Links,
     headers: &[Range],
     budget: &mut Budget,
-) -> Result<(Vec<Vec<String>>, Vec<bool>), ExtractError> {
+) -> Result<(Vec<Vec<String>>, Vec<bool>), Error> {
     let Sheet {
         mut cells, merges, ..
     } = sheet;

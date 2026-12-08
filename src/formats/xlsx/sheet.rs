@@ -6,7 +6,7 @@ use super::numfmt;
 use super::strings::{SharedStrings, push_clean, push_reference};
 use super::styles::Styles;
 use super::xml::{truthy, xml_error};
-use super::{Budget, ExtractError};
+use super::{Budget, Error};
 use crate::formats::ooxml::{Xml, attr};
 use crate::render::Emphasis;
 
@@ -92,7 +92,7 @@ pub(super) fn read(
     xml: &mut Xml<'_, '_>,
     context: &Context<'_>,
     budget: &mut Budget,
-) -> Result<Sheet, ExtractError> {
+) -> Result<Sheet, Error> {
     let mut state = State::default();
     let mut buffer = Vec::new();
     loop {
@@ -208,11 +208,7 @@ impl State {
         });
     }
 
-    fn close_cell(
-        &mut self,
-        context: &Context<'_>,
-        budget: &mut Budget,
-    ) -> Result<(), ExtractError> {
+    fn close_cell(&mut self, context: &Context<'_>, budget: &mut Budget) -> Result<(), Error> {
         self.capture = false;
         let Some(cell) = self.pending.take() else {
             return Ok(());

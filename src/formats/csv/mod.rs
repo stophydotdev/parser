@@ -7,7 +7,7 @@ use std::ops::Deref;
 use reader::Records;
 
 use super::{Format, text};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
@@ -29,13 +29,13 @@ pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
     format: Format,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, Error> {
     let pages = options.pages;
     if pages
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(Error::InvalidPageRange);
     }
     let bytes = text::without_bom(bytes);
     let text = text::decode(&bytes);
@@ -82,7 +82,7 @@ pub(super) fn extract(
     if let Some(range) = &pages
         && *range.end() > total_pages
     {
-        return Err(ExtractError::PageOutOfRange {
+        return Err(Error::PageOutOfRange {
             page: *range.end(),
             total_pages,
         });
@@ -134,7 +134,7 @@ impl<'a> Rows<'a> {
 #[cfg(test)]
 mod tests {
     use super::{ROWS_PER_PAGE, extract};
-    use crate::{ExtractError, ExtractOptions, Format};
+    use crate::{Error, ExtractOptions, Format};
 
     fn markdown(bytes: &[u8]) -> String {
         let document = extract(bytes, ExtractOptions::default(), Format::Csv).unwrap();
@@ -254,14 +254,14 @@ mod tests {
         assert_eq!(document.pages[0].number, 2);
         assert_eq!(
             extract(csv.as_bytes(), options(4..=4), Format::Csv),
-            Err(ExtractError::PageOutOfRange {
+            Err(Error::PageOutOfRange {
                 page: 4,
                 total_pages: 3
             })
         );
         assert_eq!(
             extract(csv.as_bytes(), options(0..=1), Format::Csv),
-            Err(ExtractError::InvalidPageRange)
+            Err(Error::InvalidPageRange)
         );
     }
 

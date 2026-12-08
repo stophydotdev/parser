@@ -19,7 +19,7 @@ use self::styles::Styles;
 use self::xml::next;
 use super::ooxml::{Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{Error, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -28,19 +28,16 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
         .is_ok_and(|main| main.is_some())
 }
 
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+pub(super) fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, Error> {
     let ExtractOptions { pages: range, .. } = options;
     if range
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(Error::InvalidPageRange);
     }
     let mut package = Package::open(bytes, Kind::Docx)?;
-    let main = package.main_part()?.ok_or(ExtractError::InvalidDocx)?;
+    let main = package.main_part()?.ok_or(Error::InvalidDocx)?;
     let relationships = package.relationships(&main)?;
     let styles = match read(&mut package, &relationships, "styles")? {
         Some(xml) => Styles::parse(&xml)?,
@@ -76,7 +73,7 @@ pub(super) fn extract(
             endnote_format,
         ),
     };
-    let xml = package.text(&main)?.ok_or(ExtractError::InvalidDocx)?;
+    let xml = package.text(&main)?.ok_or(Error::InvalidDocx)?;
     let part = Part {
         styles: &styles,
         numbering: &numbering,
@@ -93,7 +90,7 @@ pub(super) fn extract(
     if let Some(range) = &range
         && *range.end() > total_pages
     {
-        return Err(ExtractError::PageOutOfRange {
+        return Err(Error::PageOutOfRange {
             page: *range.end(),
             total_pages,
         });
@@ -115,7 +112,7 @@ fn read(
     package: &mut Package<'_>,
     relationships: &Relationships,
     kind: &str,
-) -> Result<Option<String>, ExtractError> {
+) -> Result<Option<String>, Error> {
     match relationships.part(kind) {
         Some(name) => package.text(name),
         None => Ok(None),
@@ -129,7 +126,7 @@ fn running(
     relationships: &Relationships,
     ids: &[Option<String>; 2],
     part: Part<'_>,
-) -> Result<Vec<Block>, ExtractError> {
+) -> Result<Vec<Block>, Error> {
     for id in ids.iter().flatten() {
         let Some(name) = relationships.target(id) else {
             continue;
@@ -158,7 +155,7 @@ fn notes(
     kind: &str,
     styles: &Styles,
     numbering: &Numbering,
-) -> Result<HashMap<String, String>, ExtractError> {
+) -> Result<HashMap<String, String>, Error> {
     let Some(name) = relationships.part(kind) else {
         return Ok(HashMap::new());
     };
@@ -174,7 +171,7 @@ fn notes(
     body::notes(&xml, part)
 }
 
-fn note_formats(xml: &str) -> Result<(NumberFormat, NumberFormat), ExtractError> {
+fn note_formats(xml: &str) -> Result<(NumberFormat, NumberFormat), Error> {
     let mut formats = (NumberFormat::Decimal, NumberFormat::LowerRoman);
     let mut endnotes = None;
     let mut reader = Reader::from_str(xml);
