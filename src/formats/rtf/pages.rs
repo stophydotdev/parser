@@ -169,6 +169,13 @@ pub(super) fn flatten(marks: Vec<Mark>) -> String {
                     .collect::<Vec<_>>()
                     .join(" ")
             })),
+            Mark::Block(Block::Grid(rows)) => parts.extend(rows.into_iter().map(|row| {
+                row.into_iter()
+                    .map(|cell| cell.text)
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })),
             Mark::Block(Block::List(items)) => {
                 parts.extend(items.iter().map(item_line));
             }
