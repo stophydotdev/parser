@@ -889,6 +889,7 @@ dependencies = [
  "rayon",
  "ruzstd",
  "serde",
+ "serde_json",
  "thiserror",
  "zip",
 ]

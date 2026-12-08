@@ -151,7 +151,7 @@ fn a_web_page_is_one_page() {
     );
     assert_eq!(Format::detect(b"%PDF-1.7 <html>"), Some(Format::Pdf));
     assert_eq!(Format::detect(b"  <HTML lang=en>"), Some(Format::Html));
-    assert_eq!(Format::detect(b"plain text"), None);
+    assert_eq!(Format::detect(b"plain text"), Some(Format::Text));
     assert_eq!(
         Format::detect(b"HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n<p>Hi</p>"),
         Some(Format::Html)

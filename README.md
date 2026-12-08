@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Documents into page-cited Markdown for AI tools.</strong><br>
-  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds and EPUB. Rust, no models, no network.
+  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks and ZIP archives. Rust, no models, no network.
 </p>
 
 <p align="center">
@@ -34,6 +34,12 @@
 | CSV | `.csv` `.tsv` | 1,000 rows | tables, header repeated on each page |
 | Feeds | RSS, Atom, sitemaps | document | items with titles, links and dates; URL tables |
 | EPUB | `.epub` | chapter | each document of the reading order, as web pages convert |
+| Text and Markdown | `.txt`, `.md`, `robots.txt`, any other text | document | text as paragraphs with its lines; Markdown as written |
+| JSON | `.json`, JSON Lines, API responses | document | a code block, laid out one member per line when it came on one line |
+| XML | any XML no other reader claims | document | its text in order, each piece labelled with its element |
+| Subtitles | `.srt`, `.vtt` | document | one paragraph per cue, opening with its start time |
+| Notebooks | `.ipynb` | document | Markdown cells as written, code cells and their text output as code |
+| ZIP | `.zip` | each file's pages | every document inside, converted in order under its path |
 
 The format comes from the bytes, not the file name.
 
@@ -63,7 +69,7 @@ Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`.
 
 Every document also comes back with what it says about itself and what it points to:
 
-- `document.metadata`: title, description, author, language, published and modified dates, keywords, from web page tags, Office and OpenDocument properties, PDF document info or a feed's channel. Web pages add site name, canonical URL, preview image, favicon and every `<meta>` tag.
+- `document.metadata`: title, description, author, language, published and modified dates, keywords, from web page tags, Office and OpenDocument properties, PDF document info or a feed's channel. Web pages add site name, canonical URL, preview image, favicon and every `<meta>` tag, and fill gaps from their JSON-LD.
 - `document.links` and `document.images`: each address in the Markdown once, with its link text or alternative text. Embedded office images have no address, so they are not listed.
 - `document.outline`: every heading with its level and page.
 - `document.chunks`, with `chunk_chars: Some(1500)`: the Markdown in pieces for search and retrieval. Each starts at a heading or before the size limit, never splits a paragraph, table or code block, and names its first and last page and the headings it sits under.

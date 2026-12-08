@@ -29,7 +29,7 @@ fn detects_rtf_after_whitespace_and_byte_order_mark() {
         Format::detect(b"\xEF\xBB\xBF\r\n {\\rtf1 x}"),
         Some(Format::Rtf)
     );
-    assert_eq!(Format::detect(b"{\\rt x}"), None);
+    assert_eq!(Format::detect(b"{\\rt x}"), Some(Format::Text));
     assert_eq!(
         pages("\u{feff}\n{\\rtf1\\ansi Plain text.\\par}"),
         ["Plain text."]
