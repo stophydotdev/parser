@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::text::escape;
 use super::xml::{Node, Result, Xml, attr, local, number};
@@ -106,11 +106,10 @@ fn list(points: &[Point], children: &HashMap<String, Vec<(i64, String)>>) -> Vec
             .collect();
     };
     let mut stack = vec![(root.id.as_str(), 0u8, true)];
-    let mut visited = 0usize;
+    let mut expanded = HashSet::new();
     while let Some((id, depth, is_root)) = stack.pop() {
-        visited += 1;
-        if visited > points.len() {
-            break;
+        if !expanded.insert(id) {
+            continue;
         }
         let mut child_depth = depth;
         if !is_root && let Some(point) = by_id.get(id).filter(|point| !point.text.is_empty()) {

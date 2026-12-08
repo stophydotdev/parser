@@ -485,12 +485,12 @@ fn resolve(shape: &Shape, inherited: Option<&Inherited>, paragraph: &Paragraph) 
 /// columns that merged cells cover.
 fn compact(rows: &[Vec<String>]) -> Vec<Vec<String>> {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let used: Vec<bool> = (0..columns)
-        .map(|column| {
-            rows.iter()
-                .any(|row| row.get(column).is_some_and(|cell| !cell.is_empty()))
-        })
-        .collect();
+    let mut used = vec![false; columns];
+    for row in rows {
+        for (used, cell) in used.iter_mut().zip(row) {
+            *used |= !cell.is_empty();
+        }
+    }
     rows.iter()
         .filter(|row| row.iter().any(|cell| !cell.is_empty()))
         .map(|row| {

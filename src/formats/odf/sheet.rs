@@ -117,7 +117,10 @@ impl Body for Sheets {
             ("table:table-column", Some(sheet)) => {
                 let repeat = count(element, "table:number-columns-repeated");
                 let end = sheet.columns.saturating_add(repeat).min(MAX_COLUMNS);
-                if attribute(element, "table:visibility").is_some_and(|value| value != "visible") {
+                if end > sheet.columns
+                    && attribute(element, "table:visibility")
+                        .is_some_and(|value| value != "visible")
+                {
                     sheet.hidden.push((sheet.columns, end));
                 }
                 sheet.columns = end;
@@ -229,10 +232,11 @@ impl Body for Sheets {
                 };
                 let end = cell.column.saturating_add(cell.repeat).min(MAX_COLUMNS);
                 for column in cell.column..end {
-                    if !sheet
+                    let range = sheet.hidden.partition_point(|&(_, end)| end <= column);
+                    if sheet
                         .hidden
-                        .iter()
-                        .any(|&(start, end)| (start..end).contains(&column))
+                        .get(range)
+                        .is_none_or(|&(start, _)| column < start)
                     {
                         self.budget.cells(1)?;
                         self.budget.text(text.len())?;
@@ -244,8 +248,10 @@ impl Body for Sheets {
                 let first = sheet.rows;
                 sheet.rows = sheet.rows.saturating_add(sheet.row_repeat).min(MAX_ROWS);
                 if !sheet.row_hidden && !sheet.row.is_empty() {
+                    let text = sheet.row.iter().map(|(_, text)| text.len()).sum();
                     for row in first..sheet.rows {
                         self.budget.cells(sheet.row.len())?;
+                        self.budget.text(text)?;
                         sheet.cells.extend(
                             sheet
                                 .row

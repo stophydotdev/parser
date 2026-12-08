@@ -556,9 +556,13 @@ impl Flow {
         }
     }
 
-    fn open_table(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Option<Frame> {
+    fn open_table(
+        &mut self,
+        element: &BytesStart<'_>,
+        styles: &Styles,
+    ) -> Result<Option<Frame>, ExtractError> {
         let repeat = |name| count(element, name).min(MAX_REPEAT);
-        match element.name().as_ref() {
+        Ok(match element.name().as_ref() {
             "table:table" => {
                 let (before, after, _) =
                     styles.table(attribute(element, "table:style-name").as_deref());
@@ -579,11 +583,12 @@ impl Flow {
             _ => {
                 if let Some(Frame::Row(row)) = self.stack.last_mut() {
                     let covered = repeat("table:number-columns-repeated");
+                    self.budget.cells(covered as usize)?;
                     row.cells.extend((0..covered).map(|_| Vec::new()));
                 }
                 None
             }
-        }
+        })
     }
 
     fn open_list(&mut self, element: &BytesStart<'_>) -> Frame {
@@ -733,7 +738,7 @@ impl Body for Flow {
                 self.open_inline(element, styles)
             }
             "table:table" | "table:table-row" | "table:table-cell" | "table:covered-table-cell" => {
-                self.open_table(element, styles)
+                self.open_table(element, styles)?
             }
             "text:note" => Some(Frame::Note(Note {
                 endnote: attribute(element, "text:note-class").as_deref() == Some("endnote"),
@@ -847,8 +852,10 @@ impl Body for Flow {
                     .rev()
                     .find(|frame| matches!(frame, Frame::Table(_)))
                 {
+                    let text = row.cells.iter().map(|cell| text_bytes(cell)).sum();
                     for _ in 0..row.repeat {
                         self.budget.cells(row.cells.len())?;
+                        self.budget.text(text)?;
                         table.rows.push(row.cells.clone());
                     }
                 }
@@ -857,13 +864,14 @@ impl Body for Flow {
                 if let Some(Frame::Row(row)) = self.stack.last_mut() {
                     let blocks = cell.sink.finish();
                     for _ in 1..cell.repeat {
+                        self.budget.text(text_bytes(&blocks))?;
                         row.cells.push(blocks.clone());
                     }
                     row.cells.push(blocks);
                 }
             }
             Frame::Table(table) => {
-                for block in table_blocks(table.rows) {
+                for block in table_blocks(table.rows, &mut self.budget)? {
                     self.place(block);
                 }
                 if table.break_after && self.at_root() {
@@ -1093,17 +1101,23 @@ fn number(
 /// A table as Markdown, without its empty rows and columns. A table that uses one column gives
 /// its cells' blocks instead, as for a box around a note, unless it is a form: short labels in
 /// several rows beside empty fields, which keeps its columns.
-fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
+fn table_blocks(
+    rows: Vec<Vec<Vec<Block>>>,
+    budget: &mut Budget,
+) -> Result<Vec<Block>, ExtractError> {
     let grid: Vec<Vec<String>> = rows
         .iter()
         .map(|row| row.iter().map(|cell| flatten(cell)).collect())
         .collect();
     let columns = grid.iter().map(Vec::len).max().unwrap_or(0);
+    let mut filled_columns = vec![false; columns];
+    for row in &grid {
+        for (filled, text) in filled_columns.iter_mut().zip(row) {
+            *filled |= !text.is_empty();
+        }
+    }
     let mut used: Vec<usize> = (0..columns)
-        .filter(|&column| {
-            grid.iter()
-                .any(|row| row.get(column).is_some_and(|text| !text.is_empty()))
-        })
+        .filter(|&column| filled_columns[column])
         .collect();
     let filled: Vec<&Vec<String>> = grid
         .iter()
@@ -1115,12 +1129,13 @@ fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
             .flat_map(|row| row.iter())
             .all(|text| text.chars().count() <= 100);
     match used.len() {
-        0 => return Vec::new(),
-        1 if columns < 2 || !form => return rows.into_iter().flatten().flatten().collect(),
+        0 => return Ok(Vec::new()),
+        1 if columns < 2 || !form => return Ok(rows.into_iter().flatten().flatten().collect()),
         1 => used = (0..columns).collect(),
         _ => {}
     }
-    vec![Block::Table(
+    budget.cells(filled.len().saturating_mul(used.len()))?;
+    Ok(vec![Block::Table(
         filled
             .into_iter()
             .map(|row| {
@@ -1129,7 +1144,22 @@ fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
                     .collect()
             })
             .collect(),
-    )]
+    )])
+}
+
+/// The text in blocks, which each copy a repeated cell or row makes counts against the budget.
+fn text_bytes(blocks: &[Block]) -> usize {
+    blocks
+        .iter()
+        .map(|block| match block {
+            Block::Heading { text, .. } | Block::Paragraph(text) | Block::Image { alt: text } => {
+                text.len()
+            }
+            Block::List(items) => items.iter().map(|item| item.text.len()).sum(),
+            Block::Table(rows) => rows.iter().flatten().map(String::len).sum(),
+            Block::Grid(rows) => rows.iter().flatten().map(|cell| cell.text.len()).sum(),
+        })
+        .sum()
 }
 
 /// Blocks on one line, for a table cell or a note.

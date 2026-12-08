@@ -11,6 +11,8 @@ use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, rend
 
 /// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
+/// Bytes that repeating the header row may add across pages, beyond the input's own size.
+const MAX_HEADER_REPEATS: usize = 64 << 20;
 
 /// Identifies delimited text that is clearly a table.
 pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
@@ -50,6 +52,7 @@ pub(super) fn extract(
     let mut fields = Vec::new();
     let mut header: Vec<Cow<str>> = Vec::new();
     let mut rows = Rows::default();
+    let mut repeats = bytes.len().saturating_add(MAX_HEADER_REPEATS);
     let mut taken = Vec::new();
     let (mut number, mut in_page) = (1, 0);
     while records.read(&mut fields) {
@@ -62,7 +65,7 @@ pub(super) fn extract(
         }
         if in_page == ROWS_PER_PAGE {
             if wanted(number) {
-                taken.push(rows.page(number, &header));
+                taken.push(rows.page(number, &header, &mut repeats)?);
             }
             (number, in_page) = (number + 1, 0);
         }
@@ -75,7 +78,7 @@ pub(super) fn extract(
         0
     } else {
         if wanted(number) {
-            taken.push(rows.page(number, &header));
+            taken.push(rows.page(number, &header, &mut repeats)?);
         }
         number
     };
@@ -107,9 +110,19 @@ impl<'a> Rows<'a> {
         self.cells.append(row);
     }
 
-    /// Renders the header and the stored rows as a table, and empties the rows.
-    fn page(&mut self, number: usize, header: &[Cow<'_, str>]) -> ExtractedPage {
+    /// Renders the header and the stored rows as a table, and empties the rows. The
+    /// header row and its delimiter row are charged against `repeats`.
+    fn page(
+        &mut self,
+        number: usize,
+        header: &[Cow<'_, str>],
+        repeats: &mut usize,
+    ) -> Result<ExtractedPage, ExtractError> {
         let columns = self.lengths.iter().copied().fold(header.len(), usize::max);
+        let header_text: usize = header.iter().map(|cell| cell.len()).sum();
+        *repeats = repeats
+            .checked_sub(header_text + 9 * columns)
+            .ok_or(ExtractError::TooLarge)?;
         let text: usize = self.cells.iter().chain(header).map(|cell| cell.len()).sum();
         let cells = self.cells.len() + header.len();
         let mut markdown =
@@ -127,7 +140,7 @@ impl<'a> Rows<'a> {
         );
         self.cells.clear();
         self.lengths.clear();
-        ExtractedPage { number, markdown }
+        Ok(ExtractedPage { number, markdown })
     }
 }
 
@@ -200,10 +213,10 @@ mod tests {
     }
 
     #[test]
-    fn pads_ragged_rows_and_skips_blank_lines() {
+    fn pads_the_header_of_ragged_rows_and_skips_blank_lines() {
         assert_eq!(
             markdown(b"\n\na,b,c\n\n1\n,,\n1,2,3,4\n"),
-            "| a | b | c |  |\n| --- | --- | --- | --- |\n| 1 |  |  |  |\n| 1 | 2 | 3 | 4 |"
+            "| a | b | c |  |\n| --- | --- | --- | --- |\n| 1 |\n| 1 | 2 | 3 | 4 |"
         );
     }
 

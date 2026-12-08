@@ -35,8 +35,9 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
     output
 }
 
-/// Writes rows of cells as a Markdown table whose first row is the header. Rows
-/// shorter than `columns` are padded with empty cells.
+/// Writes rows of cells as a Markdown table whose first row is the header. A header
+/// shorter than `columns` is padded with empty cells; shorter rows below it are left
+/// short, as Markdown fills them in, so one wide row cannot multiply the output.
 pub(crate) fn table<'a, Row>(
     output: &mut String,
     rows: impl IntoIterator<Item = Row>,
@@ -51,8 +52,12 @@ pub(crate) fn table<'a, Row>(
         output.push('|');
         let mut cells = row.into_iter();
         for _ in 0..columns {
+            let cell = match cells.next() {
+                Some(cell) => cell,
+                None if index == 0 => "",
+                None => break,
+            };
             output.push(' ');
-            let cell = cells.next().unwrap_or("");
             if memchr::memchr2(b'|', b'\n', cell.as_bytes()).is_some() {
                 for character in cell.chars() {
                     match character {

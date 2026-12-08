@@ -1,17 +1,22 @@
+use std::collections::BTreeMap;
+
 use super::text::escape;
 use super::xml::{Node, Result, Xml, local, number};
 use crate::model::Block;
 
+/// The most cells a chart's data table may have, so sparse point indices cannot blow it up.
+const MAX_CELLS: usize = 1 << 20;
+
 #[derive(Default)]
 struct Series {
     name: Option<String>,
-    categories: Vec<(i64, String)>,
-    values: Vec<(i64, String)>,
+    categories: BTreeMap<i64, String>,
+    values: BTreeMap<i64, String>,
 }
 
 #[derive(Default)]
 struct Points {
-    points: Vec<(i64, String)>,
+    points: BTreeMap<i64, String>,
     format: Option<String>,
 }
 
@@ -104,9 +109,7 @@ fn points(xml: &mut Xml) -> Result<Points> {
             "pt" if open => {
                 let index = number(element, "idx").unwrap_or(0);
                 let value = rich_text(xml)?;
-                if !points.points.iter().any(|(existing, _)| *existing == index) {
-                    points.points.push((index, value));
-                }
+                points.points.entry(index).or_insert(value);
                 true
             }
             "formatCode" if open => {
@@ -120,7 +123,7 @@ fn points(xml: &mut Xml) -> Result<Points> {
     Ok(points)
 }
 
-fn formatted(points: Vec<(i64, String)>, code: Option<&str>) -> Vec<(i64, String)> {
+fn formatted(points: BTreeMap<i64, String>, code: Option<&str>) -> BTreeMap<i64, String> {
     points
         .into_iter()
         .map(|(index, value)| (index, format(&value, code)))
@@ -194,19 +197,19 @@ fn format(value: &str, code: Option<&str>) -> String {
 fn table(series: &[Series]) -> Option<Vec<Vec<String>>> {
     let mut indices: Vec<i64> = series
         .iter()
-        .flat_map(|series| series.values.iter().chain(&series.categories))
-        .map(|(index, _)| *index)
+        .flat_map(|series| series.values.keys().chain(series.categories.keys()))
+        .copied()
         .collect();
     indices.sort_unstable();
     indices.dedup();
-    if indices.is_empty() || series.iter().all(|series| series.values.is_empty()) {
+    if indices.is_empty()
+        || series.iter().all(|series| series.values.is_empty())
+        || indices.len().saturating_mul(series.len() + 1) > MAX_CELLS
+    {
         return None;
     }
-    let lookup = |points: &[(i64, String)], index: i64| {
-        points
-            .iter()
-            .find(|(existing, _)| *existing == index)
-            .map_or_else(String::new, |(_, value)| escape(value))
+    let lookup = |points: &BTreeMap<i64, String>, index: i64| {
+        points.get(&index).map_or_else(String::new, |value| escape(value))
     };
     let mut header = vec![String::new()];
     header.extend(

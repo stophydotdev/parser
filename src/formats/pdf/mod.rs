@@ -1,6 +1,7 @@
 mod blocks;
 mod headings;
 mod lines;
+mod nesting;
 mod page;
 mod tables;
 
@@ -19,6 +20,9 @@ pub(super) fn extract(
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
         return Err(ExtractError::InvalidPageRange);
+    }
+    if nesting::too_deep(pdf) {
+        return Err(ExtractError::TooLarge);
     }
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
@@ -47,6 +51,12 @@ pub(super) fn extract(
                 Error::EncryptedPdf => ExtractError::Protected,
                 _ => ExtractError::PageFailed { page: number },
             };
+            if document
+                .get_page_content_data(number - 1)
+                .is_ok_and(|content| nesting::too_deep(&content))
+            {
+                return Err(ExtractError::TooLarge);
+            }
             let spans = page::spans(&document, number - 1).map_err(failed)?;
             let drawing = tables::drawing(&document, number - 1).map_err(failed)?;
             let bounds = document
