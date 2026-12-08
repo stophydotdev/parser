@@ -1,9 +1,15 @@
 mod classify;
+mod clean;
 mod content;
 mod markdown;
+mod metadata;
 mod parse;
+mod references;
+mod selector;
 mod tag;
 mod url;
+
+use selector::Selectors;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
 
@@ -48,43 +54,43 @@ pub(super) fn extract(
         pages,
         base_url,
         whole_page,
+        include,
+        exclude,
+        cleaned_html,
         ..
     } = options;
-    if let Some(range) = pages {
-        if *range.start() == 0 || range.is_empty() {
-            return Err(ExtractError::InvalidPageRange);
-        }
-        if *range.end() > 1 {
-            return Err(ExtractError::PageOutOfRange {
-                page: *range.end(),
-                total_pages: 1,
-            });
-        }
-    }
+    super::wanted(pages, 1)?;
+    let include = Selectors::parse(&include)?;
+    let exclude = Selectors::parse(&exclude)?;
     let html = decode::html_text(bytes, content_type);
-    Ok(ExtractedDocument {
-        total_pages: 1,
-        pages: vec![ExtractedPage {
-            number: 1,
-            markdown: markdown(&html, base_url.as_deref(), whole_page),
-        }],
-    })
-}
-
-fn markdown(html: &str, base_url: Option<&str>, whole_page: bool) -> String {
-    let document = parse::parse(html);
+    let document = parse::parse(&html, !include.is_empty() || !exclude.is_empty());
     let declared = document.str(document.base).trim();
-    let base = (!declared.is_empty()).then(|| url::resolve(base_url, declared));
-    let base = base.as_deref().or(base_url);
-    let selection = if whole_page {
+    let base = (!declared.is_empty()).then(|| url::resolve(base_url.as_deref(), declared));
+    let base = base.as_deref().or(base_url.as_deref());
+    let mut selection = if !include.is_empty() {
+        selector::selection(&document, &include.matches(&document))
+    } else if whole_page {
         content::Selection::whole(&document)
     } else {
         content::select(&document, &content::stats(&document))
     };
-    render::markdown(&markdown::blocks(
+    if !exclude.is_empty() {
+        for (removed, excluded) in selection.removed.iter_mut().zip(exclude.matches(&document)) {
+            *removed |= excluded;
+        }
+    }
+    let markdown = render::markdown(&markdown::blocks(
         &document,
         &selection.roots,
         &selection.removed,
         base,
-    ))
+    ));
+    let mut page = ExtractedPage::new(1, markdown);
+    if cleaned_html {
+        page.html = Some(clean::html(&document, &selection, base));
+    }
+    let mut extracted = ExtractedDocument::new(1, vec![page]);
+    extracted.metadata = metadata::metadata(&document, base);
+    (extracted.links, extracted.images) = references::references(&document, &selection, base);
+    Ok(extracted)
 }

@@ -45,12 +45,28 @@ pub(super) struct Node {
     name: u32,
 }
 
+impl Node {
+    /// Whether the element has this tag name, compared without case.
+    pub(super) fn has_name(&self, name: &[u8]) -> bool {
+        let tag = Tag::from_name(name);
+        tag == self.tag && (tag != Tag::Other || self.name == name_hash(name))
+    }
+}
+
 /// A parsed page: nodes in document order, so every subtree is a contiguous range.
 pub(super) struct Document {
     pub nodes: Vec<Node>,
     pub text: String,
     pub title: Span,
     pub base: Span,
+    /// `lang` of the `<html>` element.
+    pub language: Span,
+    /// `<meta>` tags as key and content, in document order.
+    pub meta: Vec<(Span, Span)>,
+    /// `<link>` tags as `rel` and `href`, in document order.
+    pub head_links: Vec<(Span, Span)>,
+    /// `class` and `id` of each node, recorded only when selectors need them.
+    pub names: Vec<(Span, Span)>,
 }
 
 impl Document {
@@ -62,8 +78,12 @@ impl Document {
 }
 
 const MAX_DEPTH: usize = 400;
+/// `<meta>` and `<link>` tags kept per page, so a page of tags cannot grow the metadata.
+const MAX_HEAD_TAGS: usize = 512;
 
-pub(super) fn parse(html: &str) -> Document {
+/// Parses a page. With `record_names`, keeps each element's `class` and `id` in
+/// [`Document::names`] for selector matching.
+pub(super) fn parse(html: &str, record_names: bool) -> Document {
     let mut parser = Parser {
         html,
         src: html.as_bytes(),
@@ -72,7 +92,12 @@ pub(super) fn parse(html: &str) -> Document {
             text: String::with_capacity(html.len() / 4),
             title: Span::default(),
             base: Span::default(),
+            language: Span::default(),
+            meta: Vec::new(),
+            head_links: Vec::new(),
+            names: Vec::new(),
         },
+        record_names,
         stack: vec![0],
         dropped: 0,
         preformatted: 0,
@@ -88,6 +113,12 @@ pub(super) fn parse(html: &str) -> Document {
         label: Span::default(),
         name: 0,
     });
+    if record_names {
+        parser
+            .document
+            .names
+            .push((Span::default(), Span::default()));
+    }
     parser.run();
     while parser.stack.len() > 1 {
         parser.pop();
@@ -101,6 +132,7 @@ struct Parser<'a> {
     html: &'a str,
     src: &'a [u8],
     document: Document,
+    record_names: bool,
     stack: Vec<u32>,
     dropped: usize,
     preformatted: usize,
@@ -122,6 +154,12 @@ struct Attributes {
     srcset: Option<(usize, usize)>,
     alt: Option<(usize, usize)>,
     aria_hidden: Option<(usize, usize)>,
+    name: Option<(usize, usize)>,
+    property: Option<(usize, usize)>,
+    http_equiv: Option<(usize, usize)>,
+    content: Option<(usize, usize)>,
+    rel: Option<(usize, usize)>,
+    lang: Option<(usize, usize)>,
     hidden: bool,
 }
 
@@ -261,14 +299,11 @@ impl Parser<'_> {
             }
             Tag::Plaintext => len,
             Tag::Svg | Tag::Math | Tag::Template if !self_closing => self.skip_nested(at, name),
-            Tag::Svg
-            | Tag::Math
-            | Tag::Template
-            | Tag::Html
-            | Tag::Head
-            | Tag::Body
-            | Tag::Meta
-            | Tag::Link => at,
+            Tag::Svg | Tag::Math | Tag::Template | Tag::Head | Tag::Body => at,
+            Tag::Html | Tag::Meta | Tag::Link => {
+                self.head_tag(tag, &attributes);
+                at
+            }
             Tag::Base => {
                 if let Some((start, end)) = attributes.href
                     && self.document.base.is_empty()
@@ -281,6 +316,43 @@ impl Parser<'_> {
                 self.open(tag, name, &attributes, self_closing);
                 at
             }
+        }
+    }
+
+    /// Keeps what `<html>`, `<meta>` and `<link>` say about the page.
+    fn head_tag(&mut self, tag: Tag, attributes: &Attributes) {
+        match tag {
+            Tag::Html => {
+                if let Some((start, end)) = attributes.lang
+                    && self.document.language.is_empty()
+                {
+                    self.document.language = self.decoded(start, end, true);
+                }
+            }
+            Tag::Meta => {
+                let key = attributes
+                    .name
+                    .or(attributes.property)
+                    .or(attributes.itemprop)
+                    .or(attributes.http_equiv);
+                if let (Some(key), Some(content)) = (key, attributes.content)
+                    && self.document.meta.len() < MAX_HEAD_TAGS
+                {
+                    let key = self.decoded(key.0, key.1, true);
+                    let content = self.decoded(content.0, content.1, true);
+                    self.document.meta.push((key, content));
+                }
+            }
+            Tag::Link => {
+                if let (Some(rel), Some(href)) = (attributes.rel, attributes.href)
+                    && self.document.head_links.len() < MAX_HEAD_TAGS
+                {
+                    let rel = self.decoded(rel.0, rel.1, true);
+                    let href = self.decoded(href.0, href.1, true);
+                    self.document.head_links.push((rel, href));
+                }
+            }
+            _ => {}
         }
     }
 
@@ -402,6 +474,9 @@ impl Parser<'_> {
             label: Span::default(),
             name: 0,
         });
+        if self.record_names {
+            self.document.names.push((Span::default(), Span::default()));
+        }
     }
 
     fn top(&self) -> u32 {
@@ -518,6 +593,13 @@ impl Parser<'_> {
             flags |= DROPPED;
         }
         let (value, label) = self.values(tag, attributes);
+        if self.record_names {
+            let mut decode = |range: Option<(usize, usize)>| {
+                range.map_or_else(Span::default, |(start, end)| self.decoded(start, end, true))
+            };
+            let names = (decode(attributes.class), decode(attributes.id));
+            self.document.names.push(names);
+        }
         let index = self.document.nodes.len() as u32;
         self.document.nodes.push(Node {
             tag,
@@ -664,6 +746,12 @@ impl Attributes {
                 return;
             }
             b"aria-hidden" => &mut self.aria_hidden,
+            b"name" => &mut self.name,
+            b"property" => &mut self.property,
+            b"http-equiv" => &mut self.http_equiv,
+            b"content" => &mut self.content,
+            b"rel" => &mut self.rel,
+            b"lang" => &mut self.lang,
             _ => return,
         };
         if slot.is_none() {
@@ -969,7 +1057,7 @@ mod tests {
     }
 
     fn outline(html: &str) -> String {
-        let document = parse(html);
+        let document = parse(html, false);
         let mut out = String::new();
         let mut open: Vec<u32> = Vec::new();
         for (index, node) in document.nodes.iter().enumerate().skip(1) {
@@ -1031,6 +1119,7 @@ mod tests {
         let document = parse(
             "<title>A &amp; B</title><base href='/x/'><img src='data:,' data-src='a.png' alt='A'>\
              <img srcset=' b.png 1x, c.png 2x'>",
+            false,
         );
         assert_eq!(document.str(document.title), "A & B");
         assert_eq!(document.str(document.base), "/x/");
