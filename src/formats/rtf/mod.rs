@@ -32,32 +32,15 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages: range, .. } = options;
-    if range
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let start = header(bytes).ok_or(ExtractError::InvalidRtf)?;
     let pages = parser::parse(&bytes[start..])?;
     let total_pages = pages.len();
-    if let Some(range) = &range
-        && *range.end() > total_pages
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages,
-        });
-    }
-    let range = range.unwrap_or(1..=total_pages);
+    let range = super::wanted(range, total_pages)?;
     let pages = pages
         .into_iter()
         .zip(1..)
         .filter(|(_, number)| range.contains(number))
-        .map(|(blocks, number)| ExtractedPage {
-            number,
-            markdown: render::markdown(&blocks),
-        })
+        .map(|(blocks, number)| ExtractedPage::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(ExtractedDocument::new(total_pages, pages))
 }

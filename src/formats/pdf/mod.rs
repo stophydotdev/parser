@@ -14,12 +14,6 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
         && (!matches!(document.authenticate(b""), Ok(true))
@@ -30,17 +24,9 @@ pub(super) fn extract(
         return Err(ExtractError::Protected);
     }
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
-    if let Some(range) = &pages
-        && *range.end() > total_pages
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages,
-        });
-    }
+    let pages = super::wanted(pages, total_pages)?;
 
     let pages = pages
-        .unwrap_or(1..=total_pages)
         .into_par_iter()
         .map(|number| {
             let failed = |error: Error| match error {
@@ -62,13 +48,13 @@ pub(super) fn extract(
         .map(|(number, lines, drawing, bounds)| {
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
-            ExtractedPage {
+            ExtractedPage::new(
                 number,
-                markdown: render::markdown(&blocks::blocks(&lines, &tables, &headings)),
-            }
+                render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+            )
         })
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(ExtractedDocument::new(total_pages, pages))
 }
 
 fn open_error(error: &Error) -> ExtractError {

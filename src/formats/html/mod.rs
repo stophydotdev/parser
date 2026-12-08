@@ -50,25 +50,15 @@ pub(super) fn extract(
         whole_page,
         ..
     } = options;
-    if let Some(range) = pages {
-        if *range.start() == 0 || range.is_empty() {
-            return Err(ExtractError::InvalidPageRange);
-        }
-        if *range.end() > 1 {
-            return Err(ExtractError::PageOutOfRange {
-                page: *range.end(),
-                total_pages: 1,
-            });
-        }
-    }
+    super::wanted(pages, 1)?;
     let html = decode::html_text(bytes, content_type);
-    Ok(ExtractedDocument {
-        total_pages: 1,
-        pages: vec![ExtractedPage {
-            number: 1,
-            markdown: markdown(&html, base_url.as_deref(), whole_page),
-        }],
-    })
+    Ok(ExtractedDocument::new(
+        1,
+        vec![ExtractedPage::new(
+            1,
+            markdown(&html, base_url.as_deref(), whole_page),
+        )],
+    ))
 }
 
 fn markdown(html: &str, base_url: Option<&str>, whole_page: bool) -> String {

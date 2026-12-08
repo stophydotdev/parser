@@ -31,12 +31,6 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages: range, .. } = options;
-    if range
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let mut document = Document::open(bytes).ok_or(ExtractError::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
@@ -45,26 +39,13 @@ pub(super) fn extract(
         Format::Odp => slides::read(&mut document, &mut styles, wanted)?,
         _ => text::read(&mut document, &mut styles)?,
     };
-    if let Some(range) = &range
-        && *range.end() > total
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages: total,
-        });
-    }
+    let range = super::wanted(range, total)?;
     let pages = pages
         .into_iter()
-        .filter(|(number, _)| range.as_ref().is_none_or(|range| range.contains(number)))
-        .map(|(number, blocks)| ExtractedPage {
-            number,
-            markdown: render::markdown(&blocks),
-        })
+        .filter(|(number, _)| range.contains(number))
+        .map(|(number, blocks)| ExtractedPage::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument {
-        total_pages: total,
-        pages,
-    })
+    Ok(ExtractedDocument::new(total, pages))
 }
 
 /// The pages a document has, and the blocks of those it converted, by page number.

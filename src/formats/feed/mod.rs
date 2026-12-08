@@ -24,30 +24,17 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages, .. } = options;
-    if let Some(range) = &pages {
-        if *range.start() == 0 || range.is_empty() {
-            return Err(ExtractError::InvalidPageRange);
-        }
-        if *range.end() > 1 {
-            return Err(ExtractError::PageOutOfRange {
-                page: *range.end(),
-                total_pages: 1,
-            });
-        }
-    }
+    super::wanted(pages, 1)?;
     let bytes = text::without_bom(bytes);
     let document = parse::parse(&text::decode(&bytes)).ok_or(ExtractError::InvalidFeed)?;
     let blocks = match document {
         Document::Feed(feed) => feed_blocks(&feed),
         Document::Sitemap(sitemap) => sitemap_blocks(&sitemap),
     };
-    Ok(ExtractedDocument {
-        total_pages: 1,
-        pages: vec![ExtractedPage {
-            number: 1,
-            markdown: render::markdown(&blocks),
-        }],
-    })
+    Ok(ExtractedDocument::new(
+        1,
+        vec![ExtractedPage::new(1, render::markdown(&blocks))],
+    ))
 }
 
 fn feed_blocks(feed: &Feed) -> Vec<Block> {
