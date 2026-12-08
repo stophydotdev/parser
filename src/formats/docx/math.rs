@@ -77,6 +77,9 @@ fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractErro
 }
 
 fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, ExtractError> {
+    if depth > MAX_DEPTH {
+        return Err(ExtractError::TooLarge);
+    }
     let mut parts = Parts::default();
     scan(reader, end, |reader, element, open| {
         let name = element.local_name();
@@ -249,6 +252,21 @@ mod tests {
                 return latex(&mut reader, "oMathPara").unwrap();
             }
         }
+    }
+
+    #[test]
+    fn deeply_nested_matrix_rows_are_refused_not_a_crash() {
+        let depth = 100_000;
+        let xml = format!(
+            r#"<m:oMathPara xmlns:m="m"><m:oMath><m:m>{}{}</m:m></m:oMath></m:oMathPara>"#,
+            "<m:mr>".repeat(depth),
+            "</m:mr>".repeat(depth)
+        );
+        let mut reader = Reader::from_str(&xml);
+        while !matches!(next(&mut reader), Ok(Event::Start(element)) if element.local_name().as_ref() == "oMathPara")
+        {
+        }
+        assert_eq!(latex(&mut reader, "oMathPara"), Err(ExtractError::TooLarge));
     }
 
     #[test]
