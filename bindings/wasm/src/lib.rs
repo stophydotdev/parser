@@ -75,8 +75,8 @@ mod tests {
 
     #[test]
     fn every_typescript_format_name_reads_as_a_format() {
-        let index = include_str!("index.ts");
-        let union = index
+        let types = include_str!("types.ts");
+        let union = types
             .split("export type Format =")
             .nth(1)
             .and_then(|rest| rest.split(';').next())
