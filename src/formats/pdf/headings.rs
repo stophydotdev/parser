@@ -82,24 +82,20 @@ pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) ->
             first += run;
             continue;
         }
-        let mut last = first;
-        while last + 1 < lines.len()
-            && candidates[last + 1]
-            && !lines[last + 1].breaks
-            && lines[last + 1].font_size() == size
-        {
-            last += 1;
-        }
-        let block = &lines[first..=last];
-        let text = block
+        let last = first
+            + lines[first..first + run]
+                .iter()
+                .skip(1)
+                .take_while(|line| !line.breaks)
+                .count();
+        let text = lines[first..=last]
             .iter()
             .map(|line| line.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
         let larger = size >= fonts.body * LARGER || label(&text);
         let starts_paragraph = first == 0 || lines[first].breaks || candidates[first - 1];
-        if block.len() <= MAX_LINES
-            && text.chars().count() <= MAX_CHARS
+        if text.chars().count() <= MAX_CHARS
             && !text.starts_with(char::is_lowercase)
             && (larger || starts_paragraph && !text.ends_with('.'))
         {

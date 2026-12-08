@@ -7,14 +7,7 @@ const GUTTER_EMS: f32 = 0.9;
 pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
     let mut rows = rows(&spans, (0..spans.len()).collect());
     let em = median_font_size(&spans, &rows.concat());
-    let apart = |above: &[usize], below: &[usize]| {
-        let bottom = above.iter().map(|&id| spans[id].y).fold(f32::MAX, f32::min);
-        let top = below
-            .iter()
-            .map(|&id| spans[id].top())
-            .fold(f32::MIN, f32::max);
-        bottom - top > em
-    };
+    let apart = |above: &[usize], below: &[usize]| bottom(&spans, above) - top(&spans, below) > em;
     let header = (rows.len() > 2 && apart(&rows[0], &rows[1])).then(|| rows.remove(0));
     let footer = (rows.len() > 2 && apart(&rows[rows.len() - 2], &rows[rows.len() - 1]))
         .then(|| rows.pop())
@@ -32,42 +25,53 @@ pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
 /// Orders a region. Columns on either side of a gutter are read one after the
 /// other, the rows of a table top to bottom, and the cells of a row in turn.
 fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
-    if ids.len() > 1 {
-        let em = median_font_size(spans, &ids);
-        let mut cells = None;
-        let mut table = false;
-        for split in gutters(spans, &ids, em) {
-            let sides = Sides::new(spans, &ids, split);
-            match sides.layout(spans, em) {
-                Some(Layout::Columns) => {
-                    for section in sides.sections(spans) {
-                        region(spans, section, order);
-                    }
-                    return;
-                }
-                Some(Layout::Cells { anchor }) if cells.is_none() => cells = Some((sides, anchor)),
-                Some(Layout::Table) => table = true,
-                _ => {}
-            }
-        }
-        let parts = split_at_gaps(spans, &ids, em, table).or_else(|| {
-            let (sides, anchor) = cells?;
-            Some(
-                anchor
-                    .and_then(|anchor| split_at_rows(spans, &ids, sides.side(anchor)))
-                    .unwrap_or_else(|| sides.sections(spans)),
-            )
-        });
-        if let Some(parts) = parts {
+    match parts(spans, &ids) {
+        Some(parts) => {
             for part in parts {
                 region(spans, part, order);
             }
-            return;
+        }
+        None => order.extend(rows(spans, ids).into_iter().flatten()),
+    }
+}
+
+/// The parts of a region to read one after the other, if it divides.
+fn parts(spans: &[Span], ids: &[usize]) -> Option<Vec<Vec<usize>>> {
+    if ids.len() < 2 {
+        return None;
+    }
+    let em = median_font_size(spans, ids);
+    let mut cells = None;
+    let mut table = false;
+    for split in gutters(spans, ids, em) {
+        let sides = Sides::new(spans, ids, split);
+        match sides.layout(spans, em) {
+            Some(Layout::Columns) => return Some(sides.sections(spans)),
+            Some(Layout::Cells(anchor)) if cells.is_none() => cells = Some((sides, anchor)),
+            Some(Layout::Table) => table = true,
+            _ => {}
         }
     }
-    for row in rows(spans, ids) {
-        order.extend(row);
-    }
+    split_at_gaps(spans, ids, em, table).or_else(|| {
+        let (sides, anchor) = cells?;
+        Some(
+            anchor
+                .and_then(|anchor| split_at_rows(spans, ids, sides.side(anchor)))
+                .unwrap_or_else(|| sides.sections(spans)),
+        )
+    })
+}
+
+/// The lowest baseline among the spans.
+fn bottom(spans: &[Span], ids: &[usize]) -> f32 {
+    ids.iter().map(|&id| spans[id].y).fold(f32::MAX, f32::min)
+}
+
+/// The highest text top among the spans.
+fn top(spans: &[Span], ids: &[usize]) -> f32 {
+    ids.iter()
+        .map(|&id| spans[id].top())
+        .fold(f32::MIN, f32::max)
 }
 
 /// The font size of the median character.
@@ -140,9 +144,9 @@ enum Layout {
     /// Text columns, read one after the other.
     Columns,
     /// Table cells that each hold a few lines, read in turn once the region
-    /// is down to a single table row. Each row of the `anchor` side, if any,
+    /// is down to a single table row. Each row of the anchor side, if any,
     /// starts a table row.
-    Cells { anchor: Option<Side> },
+    Cells(Option<Side>),
     /// Table rows of one line each, read across.
     Table,
 }
@@ -206,13 +210,9 @@ impl Sides {
                 {
                     Layout::Table
                 }
-                (true, true) => Layout::Cells { anchor: None },
-                (true, false) => Layout::Cells {
-                    anchor: Some(Side::Left),
-                },
-                (false, true) => Layout::Cells {
-                    anchor: Some(Side::Right),
-                },
+                (true, true) => Layout::Cells(None),
+                (true, false) => Layout::Cells(Some(Side::Left)),
+                (false, true) => Layout::Cells(Some(Side::Right)),
                 (false, false) => Layout::Columns,
             },
         )
@@ -285,8 +285,12 @@ fn prose(spans: &[Span], ids: &[usize], em: f32, gutter_on_right: bool) -> bool 
     let widths: Vec<f32> = rows(spans, ids.to_vec())
         .iter()
         .map(|row| {
-            let (left, right) = extent(spans, beside_gutter(spans, row, em, gutter_on_right));
-            right - left
+            let run = beside_gutter(spans, row, em, gutter_on_right);
+            let right = run
+                .iter()
+                .map(|&id| spans[id].right())
+                .fold(f32::MIN, f32::max);
+            right - run.iter().map(|&id| spans[id].x).fold(f32::MAX, f32::min)
         })
         .collect();
     let column = widths.iter().copied().fold(0.0, f32::max);
@@ -355,12 +359,6 @@ fn aligned(spans: &[Span], ids: &[usize], others: &[usize]) -> bool {
     matched * 2 >= rows.len()
 }
 
-fn extent(spans: &[Span], ids: &[usize]) -> (f32, f32) {
-    ids.iter().fold((f32::MAX, f32::MIN), |(left, right), &id| {
-        (left.min(spans[id].x), right.max(spans[id].right()))
-    })
-}
-
 /// Splits a table into its rows, each starting with a row of `anchor`, where
 /// lines on the other side fall between two anchor rows.
 fn split_at_rows(spans: &[Span], ids: &[usize], anchor: &[usize]) -> Option<Vec<Vec<usize>>> {
@@ -369,18 +367,11 @@ fn split_at_rows(spans: &[Span], ids: &[usize], anchor: &[usize]) -> Option<Vec<
     let cuts: Vec<f32> = rows(spans, anchor.to_vec())
         .windows(2)
         .filter_map(|pair| {
-            let bottom = pair[0]
-                .iter()
-                .map(|&id| spans[id].y)
-                .fold(f32::MAX, f32::min);
-            let top = pair[1]
-                .iter()
-                .map(|&id| spans[id].top())
-                .fold(f32::MIN, f32::max);
-            let between = middles.partition_point(|&middle| middle < top);
+            let ceiling = top(spans, &pair[1]);
+            let between = middles.partition_point(|&middle| middle < ceiling);
             middles
                 .get(between)
-                .is_some_and(|&middle| middle < bottom)
+                .is_some_and(|&middle| middle < bottom(spans, &pair[0]))
                 .then(|| {
                     pair[1]
                         .iter()
