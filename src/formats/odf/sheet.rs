@@ -5,8 +5,9 @@ use quick_xml::events::BytesStart;
 use super::package::Document;
 use super::styles::Styles;
 use super::xml::{Body, attribute, attributes, count};
-use super::{Budget, Paged, Pages};
+use super::{Budget, Paged, Pages, budget};
 use crate::ExtractError;
+use crate::formats::xlsx::table::without_empty_columns;
 use crate::model::Block;
 
 const MAX_COLUMNS: u32 = 16_384;
@@ -27,7 +28,7 @@ pub(super) fn read(
         text: String::new(),
         space: false,
         value: String::new(),
-        budget: Budget::default(),
+        budget: budget(),
     };
     document.read(styles, &mut sheets)?;
     Ok(Paged {
@@ -398,24 +399,6 @@ fn layout(
 fn paragraph(row: Vec<String>) -> Block {
     let texts: Vec<String> = row.into_iter().filter(|cell| !cell.is_empty()).collect();
     Block::Paragraph(texts.join(" "))
-}
-
-fn without_empty_columns(mut table: Vec<Vec<String>>) -> Vec<Vec<String>> {
-    let width = table.first().map_or(0, Vec::len);
-    let used: Vec<bool> = (0..width)
-        .map(|column| table.iter().any(|row| !row[column].is_empty()))
-        .collect();
-    if used.iter().all(|&used| used) {
-        return table;
-    }
-    for row in &mut table {
-        let mut column = 0;
-        row.retain(|_| {
-            column += 1;
-            used[column - 1]
-        });
-    }
-    table
 }
 
 #[cfg(test)]

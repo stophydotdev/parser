@@ -1,5 +1,5 @@
-use std::cell::Cell;
-use std::io::{self, BufRead, BufReader, Cursor, Read};
+use std::io::{BufRead, BufReader, Cursor, Read};
+use std::sync::atomic::AtomicU64;
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -9,6 +9,7 @@ use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
 use crate::ExtractError;
 use crate::formats::Format;
+use crate::formats::ooxml::Limited;
 
 /// Decompressed XML a package may contain, across all parts.
 const MAX_XML_BYTES: u64 = 512 << 20;
@@ -18,7 +19,7 @@ const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 pub(super) enum Document<'a> {
     Package {
         archive: ZipArchive<Cursor<&'a [u8]>>,
-        remaining: Cell<u64>,
+        remaining: AtomicU64,
     },
     Flat(&'a [u8]),
 }
@@ -124,7 +125,7 @@ impl<'a> Document<'a> {
         if bytes.starts_with(b"PK\x03\x04") {
             return Some(Self::Package {
                 archive: ZipArchive::new(Cursor::new(bytes)).ok()?,
-                remaining: Cell::new(MAX_XML_BYTES),
+                remaining: AtomicU64::new(MAX_XML_BYTES),
             });
         }
         flat_format(bytes)?;
@@ -194,25 +195,6 @@ impl<'a> Document<'a> {
     }
 }
 
-/// Counts decompressed bytes against the package budget so a ZIP bomb fails fast.
-struct Limited<'p, R> {
-    inner: R,
-    remaining: &'p Cell<u64>,
-}
-
-impl<R: Read> Read for Limited<'_, R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let read = self.inner.read(buffer)?;
-        let remaining = self
-            .remaining
-            .get()
-            .checked_sub(read as u64)
-            .ok_or(io::ErrorKind::FileTooLarge)?;
-        self.remaining.set(remaining);
-        Ok(read)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,14 +218,17 @@ mod tests {
 
     #[test]
     fn stops_reading_past_the_decompressed_budget() {
-        let remaining = Cell::new(10);
-        let mut limited = Limited {
-            inner: &[0u8; 16][..],
-            remaining: &remaining,
-        };
-        let mut buffer = [0u8; 8];
-        assert_eq!(limited.read(&mut buffer).unwrap(), 8);
-        let error = limited.read(&mut buffer).unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::FileTooLarge);
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("content.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, &[b' '; 600]).unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        let mut document = Document::open(&bytes).unwrap();
+        if let Document::Package { remaining, .. } = &document {
+            remaining.store(100, std::sync::atomic::Ordering::Relaxed);
+        }
+        let mut flow = super::super::flow::Flow::new(false);
+        let read = document.part("content.xml", &mut Styles::default(), &mut flow);
+        assert_eq!(read, Err(ExtractError::TooLarge));
     }
 }

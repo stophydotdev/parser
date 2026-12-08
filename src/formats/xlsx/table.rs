@@ -87,7 +87,7 @@ fn paragraphs(blocks: &mut Vec<Block>, rows: impl IntoIterator<Item = (Vec<Strin
     }
 }
 
-fn without_empty_columns(mut table: Vec<Vec<String>>) -> Vec<Vec<String>> {
+pub(in crate::formats) fn without_empty_columns(mut table: Vec<Vec<String>>) -> Vec<Vec<String>> {
     let width = table.first().map_or(0, Vec::len);
     let used: Vec<bool> = (0..width)
         .map(|column| table.iter().any(|row| !row[column].is_empty()))

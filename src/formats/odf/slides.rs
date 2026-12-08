@@ -1,10 +1,10 @@
 use quick_xml::events::BytesStart;
 
-use super::flow::{Flow, Size, charts};
+use super::flow::{Flow, Size, charts, is_shape};
 use super::package::Document;
 use super::styles::Styles;
 use super::xml::{Body, attribute, length};
-use super::{Budget, Paged, Pages};
+use super::{Paged, Pages};
 use crate::ExtractError;
 use crate::formats::pptx::order::reading_order;
 use crate::formats::pptx::slide::Rect;
@@ -20,7 +20,7 @@ pub(super) fn read(
     styles: &mut Styles,
     wanted: Pages,
 ) -> Result<Paged, ExtractError> {
-    let mut flow = Flow::new(false, Budget::default());
+    let mut flow = Flow::new(false);
     flow.charts = charts(document)?;
     let mut slides = Slides {
         flow,
@@ -167,9 +167,7 @@ impl Body for Slides {
             Some(Node::Shape) => {
                 self.flow.close(styles)?;
                 self.flow.plain = false;
-                let (first, top) = self.flow.lead();
-                let first = first.map(|(size, text)| (size, text.to_owned()));
-                let blocks = self.flow.take();
+                let (blocks, first, top) = self.flow.take();
                 if let Some(slide) = &mut self.slide
                     && let Some((role, rect, named)) = slide.shape.take()
                 {
@@ -209,25 +207,6 @@ impl Body for Slides {
             self.flow.text(text);
         }
     }
-}
-
-fn is_shape(name: &str) -> bool {
-    matches!(
-        name,
-        "draw:frame"
-            | "draw:custom-shape"
-            | "draw:rect"
-            | "draw:ellipse"
-            | "draw:circle"
-            | "draw:polygon"
-            | "draw:polyline"
-            | "draw:path"
-            | "draw:regular-polygon"
-            | "draw:caption"
-            | "draw:connector"
-            | "draw:line"
-            | "draw:measure"
-    )
 }
 
 /// A shape's bounds in millimeters, from its position and size or its transform.

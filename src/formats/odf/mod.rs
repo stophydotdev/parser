@@ -3,24 +3,20 @@ mod package;
 mod sheet;
 mod slides;
 mod styles;
-mod text;
 mod xml;
 
 use std::ops::RangeInclusive;
 
+use flow::{Flow, charts};
 use package::Document;
 use styles::Styles;
 
 use super::Format;
+use super::xlsx::{Budget, MAX_CELLS, MAX_TEXT_BYTES};
 use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 pub(in crate::formats) use package::detect;
-
-/// Table cells a document may lay out, across all tables and sheets.
-const MAX_CELLS: usize = 4_000_000;
-/// Text a document may hold, across all pages.
-const MAX_TEXT_BYTES: usize = 256 << 20;
 
 /// Converts an OpenDocument text, spreadsheet or presentation: a text document splits into
 /// pages at its explicit page breaks, a spreadsheet gives one page per visible sheet, and a
@@ -37,7 +33,7 @@ pub(super) fn extract(
     let Paged { total, pages } = match format {
         Format::Ods => sheet::read(&mut document, &mut styles, wanted)?,
         Format::Odp => slides::read(&mut document, &mut styles, wanted)?,
-        _ => text::read(&mut document, &mut styles)?,
+        _ => text(&mut document, &mut styles)?,
     };
     let range = super::wanted(range, total)?;
     let pages = pages
@@ -46,6 +42,21 @@ pub(super) fn extract(
         .map(|(number, blocks)| ExtractedPage::new(number, render::markdown(&blocks)))
         .collect();
     Ok(ExtractedDocument::new(total, pages))
+}
+
+/// Converts a text document, splitting pages at explicit page breaks only.
+fn text(document: &mut Document<'_>, styles: &mut Styles) -> Result<Paged, ExtractError> {
+    let mut flow = Flow::new(true);
+    flow.charts = charts(document)?;
+    document.read(styles, &mut flow)?;
+    let mut pages: Vec<_> = (1..).zip(flow.finish()).collect();
+    if pages.is_empty() {
+        pages.push((1, Vec::new()));
+    }
+    Ok(Paged {
+        total: pages.len(),
+        pages,
+    })
 }
 
 /// The pages a document has, and the blocks of those it converted, by page number.
@@ -63,32 +74,10 @@ impl Pages {
     }
 }
 
-/// What remains of a document's cell and text allowance.
-pub(super) struct Budget {
-    cells: usize,
-    text: usize,
-}
-
-impl Default for Budget {
-    fn default() -> Self {
-        Self {
-            cells: MAX_CELLS,
-            text: MAX_TEXT_BYTES,
-        }
-    }
-}
-
-impl Budget {
-    pub(super) fn cells(&mut self, count: usize) -> Result<(), ExtractError> {
-        self.cells = self
-            .cells
-            .checked_sub(count)
-            .ok_or(ExtractError::TooLarge)?;
-        Ok(())
-    }
-
-    pub(super) fn text(&mut self, bytes: usize) -> Result<(), ExtractError> {
-        self.text = self.text.checked_sub(bytes).ok_or(ExtractError::TooLarge)?;
-        Ok(())
+/// The cells and text one document, or one embedded chart, may lay out.
+fn budget() -> Budget {
+    Budget {
+        cells: MAX_CELLS,
+        text: MAX_TEXT_BYTES,
     }
 }

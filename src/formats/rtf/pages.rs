@@ -167,7 +167,7 @@ pub(super) fn flatten(marks: Vec<Mark>) -> String {
     parts.join(" ").replace('\n', " ")
 }
 
-pub(super) fn is_heading_like(text: &str) -> bool {
+pub(in crate::formats) fn is_heading_like(text: &str) -> bool {
     let text = text.trim();
     text.chars().count() <= 100
         && text.chars().any(char::is_alphabetic)

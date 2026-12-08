@@ -14,7 +14,7 @@ const LEVELS: usize = 9;
 const MAX_LEVEL_TEXT: usize = 64;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(super) enum NumberFormat {
+pub(in crate::formats) enum NumberFormat {
     #[default]
     Decimal,
     DecimalZero,
@@ -44,7 +44,7 @@ impl NumberFormat {
         }
     }
 
-    pub(super) fn format(self, number: u32) -> String {
+    pub(in crate::formats) fn format(self, number: u32) -> String {
         match self {
             Self::DecimalZero if number < 10 => format!("0{number}"),
             Self::LowerLetter | Self::UpperLetter if (1..=780).contains(&number) => {

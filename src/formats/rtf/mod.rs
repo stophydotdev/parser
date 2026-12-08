@@ -1,6 +1,6 @@
 mod fields;
 mod lexer;
-mod pages;
+pub(super) mod pages;
 mod parser;
 mod table;
 mod text;
