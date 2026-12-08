@@ -91,7 +91,7 @@ fn detects_packages_templates_and_flat_documents() {
     assert_eq!(markdown(flat.as_bytes()), ["Hello"]);
 
     let drawing = package("application/vnd.oasis.opendocument.graphics", &[]);
-    assert_eq!(Format::detect(&drawing), None);
+    assert_eq!(Format::detect(&drawing), Some(Format::Zip));
     assert!(!matches!(
         Format::detect(b"<?xml version=\"1.0\"?><html/>"),
         Some(Format::Odt | Format::Ods | Format::Odp)

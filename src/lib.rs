@@ -125,6 +125,10 @@ pub enum ExtractError {
     Undecodable,
     #[error("EPUB book is unreadable")]
     InvalidEpub,
+    #[error("Jupyter notebook is unreadable")]
+    InvalidNotebook,
+    #[error("ZIP archive is unreadable")]
+    InvalidArchive,
     #[error("selector `{selector}` is not supported")]
     InvalidSelector { selector: String },
 }

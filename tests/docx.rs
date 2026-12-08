@@ -113,7 +113,7 @@ fn detects_word_packages_from_their_content_types() {
         ("[Content_Types].xml", "<Types/>".to_owned()),
         ("a.txt", "x".to_owned()),
     ]);
-    assert_eq!(Format::detect(&other), None);
+    assert_eq!(Format::detect(&other), Some(Format::Zip));
 
     let broken = zip(&[
         (

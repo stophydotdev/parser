@@ -1,20 +1,26 @@
+mod archive;
 mod csv;
 mod docx;
 mod epub;
 mod feed;
 mod html;
+mod json;
+mod notebook;
 mod odf;
 mod ooxml;
 mod pdf;
+mod plain;
 mod pptx;
 mod properties;
 mod rtf;
+mod subtitles;
 mod text;
 mod xlsx;
+mod xml;
 
 use std::ops::RangeInclusive;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument};
+use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// A document format the parser reads.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -45,6 +51,20 @@ pub enum Format {
     Html,
     /// An EPUB book, one page per document in its reading order.
     Epub,
+    /// Plain text, such as `.txt` files and `robots.txt`.
+    Text,
+    /// Markdown, passed through as written.
+    Markdown,
+    /// JSON, as a code block.
+    Json,
+    /// XML that no other reader claims, as its text labelled by element.
+    Xml,
+    /// SubRip (`.srt`) or WebVTT (`.vtt`) subtitles, one paragraph per cue.
+    Subtitles,
+    /// A Jupyter notebook.
+    Notebook,
+    /// A ZIP archive, whose documents convert one after another.
+    Zip,
 }
 
 impl Format {
@@ -75,6 +95,9 @@ impl Format {
         if let Some(format) = odf::detect(bytes) {
             return Some(format);
         }
+        if bytes.starts_with(b"PK\x03\x04") {
+            return Some(Self::Zip);
+        }
         if rtf::detect(bytes) {
             return Some(Self::Rtf);
         }
@@ -88,7 +111,26 @@ impl Format {
         if html::detect(bytes, content_type) {
             return Some(Self::Html);
         }
-        csv::sniff(bytes)
+        if !plain::is_text(bytes) {
+            return None;
+        }
+        Some(if subtitles::detect(bytes) {
+            Self::Subtitles
+        } else if json::detect(bytes) {
+            if notebook::detect(bytes) {
+                Self::Notebook
+            } else {
+                Self::Json
+            }
+        } else if xml::detect(bytes) {
+            Self::Xml
+        } else if let Some(format) = csv::sniff(bytes) {
+            format
+        } else if plain::is_markdown(bytes) {
+            Self::Markdown
+        } else {
+            Self::Text
+        })
     }
 }
 
@@ -120,6 +162,13 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         Some(format @ (Format::Odt | Format::Ods | Format::Odp)) => {
             odf::extract(bytes, format, options)
         }
+        Some(Format::Text) => one_page(options, render::markdown(&plain::blocks(bytes))),
+        Some(Format::Markdown) => one_page(options, plain::markdown(bytes)),
+        Some(Format::Json) => one_page(options, render::markdown(&json::blocks(bytes))),
+        Some(Format::Xml) => one_page(options, render::markdown(&xml::blocks(bytes))),
+        Some(Format::Subtitles) => one_page(options, render::markdown(&subtitles::blocks(bytes))),
+        Some(Format::Notebook) => one_page(options, notebook::markdown(bytes)?),
+        Some(Format::Zip) => archive::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }?;
     if let Some(
@@ -131,6 +180,15 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
     (document.links, document.images) = crate::references::references(&document.pages);
     (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
     Ok(document)
+}
+
+/// A document that is one page of Markdown.
+fn one_page(options: ExtractOptions, markdown: String) -> Result<ExtractedDocument, ExtractError> {
+    wanted(options.pages, 1)?;
+    Ok(ExtractedDocument::new(
+        1,
+        vec![ExtractedPage::new(1, markdown)],
+    ))
 }
 
 /// The pages to convert out of `total`: the requested range, or every page.

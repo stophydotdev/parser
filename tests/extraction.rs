@@ -31,8 +31,13 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
     assert_eq!(selected.pages[0].markdown, "Astra document\nSecond line");
 
     assert_eq!(
-        extract(b"invalid PDF", ExtractOptions::default()),
+        extract(b"\x00\x01 invalid PDF", ExtractOptions::default()),
         Err(ExtractError::InvalidPdf)
+    );
+    assert_eq!(
+        extract(b"not a PDF", ExtractOptions::default())
+            .map(|document| document.pages[0].markdown.clone()),
+        Ok("not a PDF".to_owned())
     );
     assert_eq!(
         extract(
