@@ -42,6 +42,8 @@ pub(super) fn extract(
                 .map(|(_, bottom, _, top)| (bottom, top));
             Ok((number, lines::lines(spans), drawing, bounds))
         })
+        .collect::<Vec<_>>()
+        .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
     let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _, _)| lines));
     let pages = pages

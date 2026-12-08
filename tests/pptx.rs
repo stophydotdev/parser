@@ -635,3 +635,15 @@ fn rejects_slides_with_too_many_shapes() {
         Err(ExtractError::TooLarge)
     );
 }
+
+#[test]
+fn the_first_broken_slide_names_the_error_every_time() {
+    let mut slides: Vec<Slide> = (0..40).map(|_| slide("<p:sp></p:nvSpPr></p:sp>")).collect();
+    slides[0] = slide(text_box(0, 0, "fine"));
+    let bytes = deck(&slides);
+    let first = extract(&bytes, ExtractOptions::default());
+    assert_eq!(first, Err(ExtractError::PageFailed { page: 2 }));
+    for _ in 0..20 {
+        assert_eq!(extract(&bytes, ExtractOptions::default()), first);
+    }
+}
