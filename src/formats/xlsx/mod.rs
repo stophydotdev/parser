@@ -1,3 +1,4 @@
+mod drawing;
 mod numfmt;
 mod sheet;
 mod strings;
@@ -8,17 +9,20 @@ mod xml;
 
 use std::collections::HashMap;
 
-use sheet::Context;
+use sheet::{Context, Range};
 use strings::SharedStrings;
 use styles::Styles;
+use xml::{Tag, walk};
 
-use super::ooxml::{Kind, Package};
+use super::ooxml::{Kind, Package, Relationships, attr};
+use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Dense table cells a workbook may lay out, across all sheets.
 const MAX_CELLS: usize = 4_000_000;
 /// Cell text a workbook may hold, across all sheets.
 const MAX_TEXT_BYTES: usize = 256 << 20;
+const MAX_URL: usize = 2048;
 
 /// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -66,6 +70,7 @@ pub(super) fn extract(
     };
     let worksheets: HashMap<&str, &str> = relationships
         .parts("worksheet")
+        .chain(relationships.parts("chartsheet"))
         .map(|relationship| (relationship.id.as_str(), relationship.target.as_str()))
         .collect();
     let sheets: Vec<(&str, &str)> = workbook
@@ -99,7 +104,30 @@ pub(super) fn extract(
                 Some(mut xml) => sheet::read(&mut xml, &context, &mut budget)?,
                 None => sheet::Sheet::default(),
             };
-            let blocks = table::blocks(name, sheet, &strings, &mut budget)?;
+            let invisible =
+                !sheet.tables.is_empty() && sheet.cells.iter().any(|cell| cell.invisible);
+            let own = if sheet.links.is_empty() && !sheet.drawn && !invisible {
+                Relationships::default()
+            } else {
+                package.relationships(path)?
+            };
+            let links = links(&own, &sheet.links, &mut budget)?;
+            let headers = if invisible {
+                headers(&mut package, &own, &sheet.tables)?
+            } else {
+                Vec::new()
+            };
+            let mut blocks = table::blocks(sheet, &strings, &links, &headers, &mut budget)?;
+            blocks.extend(drawing::blocks(&mut package, &own, &mut budget)?);
+            if total_pages > 1 && !blocks.is_empty() {
+                blocks.insert(
+                    0,
+                    Block::Heading {
+                        level: 1,
+                        text: name.to_owned(),
+                    },
+                );
+            }
             Ok(ExtractedPage {
                 number,
                 markdown: render::markdown(&blocks),
@@ -107,6 +135,61 @@ pub(super) fn extract(
         })
         .collect::<Result<_, ExtractError>>()?;
     Ok(ExtractedDocument { total_pages, pages })
+}
+
+/// Resolves a sheet's hyperlinks to the URLs of their external relationships.
+fn links(
+    relationships: &Relationships,
+    links: &[(u32, u32, String)],
+    budget: &mut Budget,
+) -> Result<table::Links, ExtractError> {
+    let mut resolved = table::Links::new();
+    for (row, column, id) in links {
+        if let Some(url) = relationships.external(id).filter(|url| is_safe_url(url)) {
+            budget.text(url.len())?;
+            resolved.insert((*row, *column), url.to_owned());
+        }
+    }
+    Ok(resolved)
+}
+
+/// The header rows of a sheet's tables.
+fn headers(
+    package: &mut Package<'_>,
+    relationships: &Relationships,
+    tables: &[String],
+) -> Result<Vec<Range>, ExtractError> {
+    let mut headers = Vec::new();
+    for id in tables {
+        let Some(target) = relationships.target(id).map(str::to_owned) else {
+            continue;
+        };
+        let Some(mut xml) = package.xml(&target)? else {
+            continue;
+        };
+        walk(&mut xml, |tag| {
+            if let Tag::Open(element) = tag
+                && element.local_name().as_ref() == "table"
+                && attr(element, "headerRowCount").as_deref() != Some("0")
+                && let Some(range) = attr(element, "ref").and_then(|text| sheet::range(&text))
+            {
+                headers.push(Range {
+                    bottom: range.top,
+                    ..range
+                });
+            }
+        })?;
+    }
+    Ok(headers)
+}
+
+fn is_safe_url(url: &str) -> bool {
+    let scheme = url
+        .split_once(':')
+        .map(|(scheme, _)| scheme.trim().to_ascii_lowercase());
+    !url.trim().is_empty()
+        && url.len() <= MAX_URL
+        && !matches!(scheme.as_deref(), Some("javascript" | "vbscript" | "data"))
 }
 
 /// What remains of the workbook's cell and text allowance.

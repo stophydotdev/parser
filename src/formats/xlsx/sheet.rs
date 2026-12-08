@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use quick_xml::events::{BytesStart, Event};
 
 use super::numfmt;
@@ -6,6 +8,7 @@ use super::styles::Styles;
 use super::xml::{truthy, xml_error};
 use super::{Budget, ExtractError};
 use crate::formats::ooxml::{Xml, attr};
+use crate::render::Emphasis;
 
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1_048_576;
@@ -15,6 +18,9 @@ pub(super) struct Cell {
     pub row: u32,
     pub column: u32,
     pub text: Text,
+    pub emphasis: Emphasis,
+    pub invisible: bool,
+    pub indented: bool,
 }
 
 /// Cell text; shared strings stay indexes so repeated long strings cost nothing until rendered.
@@ -35,6 +41,12 @@ pub(super) struct Range {
 pub(super) struct Sheet {
     pub cells: Vec<Cell>,
     pub merges: Vec<Range>,
+    /// The top-left row and column of each hyperlinked range, with its relationship id.
+    pub links: Vec<(u32, u32, String)>,
+    /// Relationship ids of the sheet's tables.
+    pub tables: Vec<String>,
+    /// Whether the sheet has drawings, such as shapes, pictures or charts.
+    pub drawn: bool,
 }
 
 pub(super) struct Context<'a> {
@@ -142,6 +154,18 @@ impl State {
                     self.sheet.merges.push(range);
                 }
             }
+            "drawing" => self.sheet.drawn = true,
+            "tablePart" => self
+                .sheet
+                .tables
+                .extend(attr(element, "id").map(Cow::into_owned)),
+            "hyperlink" => {
+                let start = attr(element, "ref")
+                    .and_then(|text| reference(text.split(':').next().unwrap_or_default()));
+                if let (Some((row, column)), Some(id)) = (start, attr(element, "id")) {
+                    self.sheet.links.push((row, column, id.into_owned()));
+                }
+            }
             _ => {}
         }
     }
@@ -203,6 +227,9 @@ impl State {
                 row: cell.row,
                 column: cell.column,
                 text,
+                emphasis: context.styles.emphasis(cell.style),
+                invisible: context.styles.invisible(cell.style),
+                indented: context.styles.indented(cell.style),
             });
         }
         Ok(())
@@ -265,7 +292,7 @@ fn reference(text: &str) -> Option<(u32, u32)> {
     Some((row - 1, column - 1))
 }
 
-fn range(text: &str) -> Option<Range> {
+pub(super) fn range(text: &str) -> Option<Range> {
     let (start, end) = text.split_once(':')?;
     let (top, left) = reference(start)?;
     let (bottom, right) = reference(end)?;

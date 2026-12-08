@@ -33,6 +33,20 @@ fn workbook_with(
     formats: &[(u32, &str)],
     workbook_properties: &str,
 ) -> Vec<u8> {
+    package(&workbook_parts(
+        sheets,
+        strings,
+        formats,
+        workbook_properties,
+    ))
+}
+
+fn workbook_parts(
+    sheets: &[Sheet<'_>],
+    strings: &[&str],
+    formats: &[(u32, &str)],
+    workbook_properties: &str,
+) -> Vec<(String, String)> {
     let mut parts = vec![
         (
             "[Content_Types].xml".to_owned(),
@@ -96,7 +110,7 @@ fn workbook_with(
             r#"<styleSheet xmlns="{MAIN}"><numFmts>{codes}</numFmts><cellStyleXfs><xf numFmtId="14"/></cellStyleXfs><cellXfs><xf numFmtId="0"/>{styles}</cellXfs></styleSheet>"#
         ),
     ));
-    package(&parts)
+    parts
 }
 
 fn package(parts: &[(String, String)]) -> Vec<u8> {
@@ -145,7 +159,7 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
         document.pages[0].markdown,
         "# Sales & Costs\n\n| Region | Units |\n| --- | --- |\n| North | 3 |"
     );
-    assert_eq!(document.pages[1].markdown, "# Empty");
+    assert_eq!(document.pages[1].markdown, "");
 
     let second = extract(
         &xlsx,
@@ -173,6 +187,34 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
 }
 
 #[test]
+fn detects_workbooks_typed_only_by_their_extension() {
+    let xlsx = package(&[
+        (
+            "[Content_Types].xml".to_owned(),
+            "\u{feff}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\" /><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\" /><Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\" /></Types>".to_owned(),
+        ),
+        (
+            "_rels/.rels".to_owned(),
+            format!("\u{feff}<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Type=\"{RELATIONSHIPS}/officeDocument\" Target=\"/xl/workbook.xml\" Id=\"R1\" /></Relationships>"),
+        ),
+        (
+            "xl/_rels/workbook.xml.rels".to_owned(),
+            format!("<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Type=\"{RELATIONSHIPS}/worksheet\" Target=\"/xl/worksheets/sheet1.xml\" Id=\"rId2\" /></Relationships>"),
+        ),
+        (
+            "xl/workbook.xml".to_owned(),
+            format!("<x:workbook xmlns:r=\"{RELATIONSHIPS}\" xmlns:x=\"{MAIN}\"><x:sheets><x:sheet name=\"Data\" sheetId=\"2\" r:id=\"rId2\" /></x:sheets></x:workbook>"),
+        ),
+        (
+            "xl/worksheets/sheet1.xml".to_owned(),
+            format!("<x:worksheet xmlns:x=\"{MAIN}\"><x:sheetData><x:row r=\"1\"><x:c r=\"A1\" t=\"inlineStr\"><x:is><x:t>Year</x:t></x:is></x:c><x:c r=\"B1\"><x:v>2022</x:v></x:c></x:row></x:sheetData></x:worksheet>"),
+        ),
+    ]);
+    assert_eq!(Format::detect(&xlsx), Some(Format::Xlsx));
+    assert_eq!(markdown(&xlsx), ["| Year | 2022 |\n| --- | --- |"]);
+}
+
+#[test]
 fn reads_every_cell_type() {
     let xlsx = workbook(
         &[sheet(
@@ -196,7 +238,7 @@ break _x000D_and | pipe </t></is></c><c r="B7" t="inlineStr"><is><t>A &amp; B &#
     assert_eq!(
         markdown(&xlsx),
         [
-            "# Types\n\n| Kind | Value |\n| --- | --- |\n| rich | Bold text |\n| boolean | TRUE |\n| error | #DIV/0! |\n| formula | Kind! |\n| cached sum | 3 |\n| line break and \\| pipe | A & B — C |"
+            "| Kind | Value |\n| --- | --- |\n| rich | **Bold** text |\n| boolean | TRUE |\n| error | #DIV/0! |\n| formula | Kind! |\n| cached sum | 3 |\n| line break and \\| pipe | A & B — C |"
         ]
     );
 }
@@ -255,10 +297,7 @@ fn renders_numbers_with_their_formats() {
         "| 10 | 12.3 M |",
         "| 11 | $- |",
     ];
-    assert_eq!(
-        markdown(&xlsx),
-        [format!("# Formats\n\n{}", expected.join("\n"))]
-    );
+    assert_eq!(markdown(&xlsx), [expected.join("\n")]);
 }
 
 #[test]
@@ -274,7 +313,7 @@ fn honors_the_1904_date_system() {
     );
     assert_eq!(
         markdown(&xlsx),
-        ["# Dates\n\n| 1904-01-01 | 1905-01-01 |\n| --- | --- |"]
+        ["| 1904-01-01 | 1905-01-01 |\n| --- | --- |"]
     );
 }
 
@@ -301,9 +340,7 @@ fn merged_cells_show_their_value_once() {
     );
     assert_eq!(
         markdown(&xlsx),
-        [
-            "# Merged\n\n| State | Schools |  |\n| --- | --- | --- |\n|  | Public | Private |\n| Ohio | 1 | 2 |"
-        ]
+        ["| State | Schools |  |\n| --- | --- | --- |\n|  | Public | Private |\n| Ohio | 1 | 2 |"]
     );
 }
 
@@ -328,7 +365,7 @@ fn skips_hidden_rows_and_columns() {
     );
     assert_eq!(
         markdown(&xlsx),
-        ["# Hidden\n\n| Name | Score |\n| --- | --- |\n| shown | 4 |"]
+        ["| Name | Score |\n| --- | --- |\n| shown | 4 |"]
     );
 }
 
@@ -358,7 +395,7 @@ fn titles_and_notes_frame_a_trimmed_table() {
     assert_eq!(
         markdown(&xlsx),
         [
-            "# Report\n\nTable 1. Enrollment\n\n| Year | Students |\n| --- | --- |\n| 2024 | 12 |\n\nSource: survey.\n\nNote."
+            "Table 1. Enrollment\n\n| Year | Students |\n| --- | --- |\n| 2024 | 12 |\n\nSource: survey.\n\nNote."
         ]
     );
 }
@@ -373,7 +410,7 @@ fn single_column_sheets_read_as_paragraphs() {
         &[],
         &[],
     );
-    assert_eq!(markdown(&xlsx), ["# Notes\n\nFirst\n\nSecond"]);
+    assert_eq!(markdown(&xlsx), ["First\n\nSecond"]);
 }
 
 #[test]
@@ -438,4 +475,277 @@ fn column(mut number: usize) -> String {
     }
     letters.reverse();
     String::from_utf8(letters).unwrap()
+}
+
+#[test]
+fn cells_keep_emphasis_links_and_escapes() {
+    let mut parts = workbook_parts(
+        &[sheet(
+            "Notes",
+            r#"<sheetData>
+              <row r="1"><c r="A1" t="inlineStr" s="1"><is><t>Codes by year</t></is></c></row>
+              <row r="2"><c r="A2" t="inlineStr"><is><t># of codes</t></is></c></row>
+              <row r="3"><c r="A3" t="inlineStr" s="1"><is><t>Code</t></is></c><c r="B3" t="inlineStr" s="1"><is><t>Source</t></is></c></row>
+              <row r="4"><c r="A4" t="inlineStr"><is><t>A04</t></is></c><c r="B4" t="inlineStr"><is><t>CDC</t></is></c></row>
+              <row r="5"><c r="A5" t="inlineStr" s="2"><is><t>B10</t></is></c><c r="B5" t="inlineStr"><is><t>FDA</t></is></c></row>
+              <row r="6"><c r="A6" t="inlineStr"><is><t>C20</t></is></c><c r="B6" t="inlineStr"><is><t>NIH</t></is></c></row>
+              <row r="7"><c r="A7" t="inlineStr"><is><t>D30</t></is></c><c r="B7" t="inlineStr"><is><t>USDA</t></is></c></row>
+            </sheetData>
+            <hyperlinks><hyperlink ref="B4" r:id="rIdCdc" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><hyperlink ref="B6" r:id="rIdBad" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/></hyperlinks>"#,
+        )],
+        &[],
+        &[],
+        "",
+    );
+    for (path, xml) in &mut parts {
+        if path == "xl/styles.xml" {
+            *xml = format!(
+                r#"<styleSheet xmlns="{MAIN}"><fonts><font><sz val="11"/></font><font><b/></font><font><i val="1"/><b val="0"/></font></fonts><dxfs><dxf><font><b/></font></dxf></dxfs><cellXfs><xf numFmtId="0" fontId="0"/><xf numFmtId="0" fontId="1"/><xf numFmtId="0" fontId="2"/></cellXfs></styleSheet>"#
+            );
+        }
+    }
+    parts.push((
+        "xl/worksheets/_rels/sheet1.xml.rels".to_owned(),
+        format!(
+            r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdCdc" Type="{RELATIONSHIPS}/hyperlink" Target="https://www.cdc.gov/a b" TargetMode="External"/><Relationship Id="rIdBad" Type="{RELATIONSHIPS}/hyperlink" Target="javascript:alert(1)" TargetMode="External"/></Relationships>"#
+        ),
+    ));
+    assert_eq!(
+        markdown(&package(&parts)),
+        [
+            "**Codes by year**\n\n\\# of codes\n\n| **Code** | **Source** |\n| --- | --- |\n| A04 | [CDC](https://www.cdc.gov/a%20b) |\n| *B10* | FDA |\n| C20 | NIH |\n| D30 | USDA |"
+        ]
+    );
+
+    let bold = |row: usize| {
+        format!(
+            r#"<row r="{row}"><c r="A{row}" s="1"><v>{row}</v></c><c r="B{row}" s="1"><v>2</v></c></row>"#
+        )
+    };
+    let mut parts = workbook_parts(
+        &[sheet(
+            "Bold",
+            &format!("<sheetData>{}{}</sheetData>", bold(1), bold(2)),
+        )],
+        &[],
+        &[],
+        "",
+    );
+    for (path, xml) in &mut parts {
+        if path == "xl/styles.xml" {
+            *xml = format!(
+                r#"<styleSheet xmlns="{MAIN}"><fonts><font/><font><b/></font></fonts><cellXfs><xf fontId="0"/><xf fontId="1"/></cellXfs></styleSheet>"#
+            );
+        }
+    }
+    assert_eq!(
+        markdown(&package(&parts)),
+        ["| 1 | 2 |\n| --- | --- |\n| 2 | 2 |"]
+    );
+}
+
+#[test]
+fn drawings_and_chart_sheets_add_their_text() {
+    const DRAWING: &str = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+    let mut parts = workbook_parts(
+        &[sheet(
+            "Data",
+            r#"<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Year</t></is></c><c r="B1" t="inlineStr"><is><t>Value</t></is></c></row></sheetData><drawing r:id="rIdDrawing" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>"#,
+        )],
+        &[],
+        &[],
+        "",
+    );
+    let anchor = |row: u32, body: &str| {
+        format!(
+            "<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:row>{row}</xdr:row></xdr:from>{body}</xdr:twoCellAnchor>"
+        )
+    };
+    let draft = r#"<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="WordArt"/></xdr:nvSpPr><xdr:txBody><a:p><a:r><a:t>Dr</a:t></a:r><a:r><a:t>aft</a:t></a:r></a:p></xdr:txBody></xdr:sp>"#;
+    parts.extend([
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels".to_owned(),
+            format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdDrawing" Type="{RELATIONSHIPS}/drawing" Target="../drawings/drawing1.xml"/></Relationships>"#),
+        ),
+        (
+            "xl/drawings/drawing1.xml".to_owned(),
+            format!(
+                r#"<xdr:wsDr xmlns:xdr="{DRAWING}" xmlns:a="a" xmlns:c="c" xmlns:r="{RELATIONSHIPS}">{}{}{}{}</xdr:wsDr>"#,
+                anchor(9, r#"<xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rIdChart"/></a:graphicData></a:graphic></xdr:graphicFrame>"#),
+                anchor(5, draft),
+                anchor(1, draft),
+                anchor(3, r#"<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="4" name="Picture 3" descr="Agency logo"/></xdr:nvPicPr></xdr:pic>"#),
+            ),
+        ),
+        (
+            "xl/drawings/_rels/drawing1.xml.rels".to_owned(),
+            format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdChart" Type="{RELATIONSHIPS}/chart" Target="../charts/chart1.xml"/></Relationships>"#),
+        ),
+        (
+            "xl/charts/chart1.xml".to_owned(),
+            r#"<c:chartSpace xmlns:c="c" xmlns:a="a"><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Values by </a:t></a:r><a:r><a:t>year</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:lineChart>
+              <c:ser><c:tx><c:strRef><c:f>Data!$B$1</c:f><c:strCache><c:pt idx="0"><c:v>Value</c:v></c:pt></c:strCache></c:strRef></c:tx><c:val><c:numRef><c:numCache><c:pt idx="0"><c:v>7</c:v></c:pt></c:numCache></c:numRef></c:val></c:ser>
+              <c:ser><c:tx><c:v>Value</c:v></c:tx></c:ser>
+              </c:lineChart><c:catAx><c:delete val="0"/><c:axPos val="b"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Year</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx><c:valAx><c:delete val="1"/><c:axPos val="l"/><c:title><c:tx><c:rich><a:p><a:r><a:t>Hidden</a:t></a:r></a:p></c:rich></c:tx></c:title></c:valAx></c:plotArea></c:chart></c:chartSpace>"#.to_owned(),
+        ),
+    ]);
+    assert_eq!(
+        markdown(&package(&parts)),
+        [
+            "| Year | Value |\n| --- | --- |\n\nDraft\n\nAgency logo\n\n**Values by year**\n\n- Horizontal axis: Year\n- Series: Value"
+        ]
+    );
+
+    for (path, xml) in &mut parts {
+        if path == "xl/workbook.xml" {
+            *xml = xml.replace(
+                "</sheets>",
+                r#"<sheet name="Plot" sheetId="9" r:id="rIdPlot"/></sheets>"#,
+            );
+        }
+        if path == "xl/_rels/workbook.xml.rels" {
+            *xml = xml.replace(
+                "</Relationships>",
+                &format!(r#"<Relationship Id="rIdPlot" Type="{RELATIONSHIPS}/chartsheet" Target="chartsheets/sheet1.xml"/></Relationships>"#),
+            );
+        }
+    }
+    parts.extend([
+        (
+            "xl/chartsheets/sheet1.xml".to_owned(),
+            format!(r#"<chartsheet xmlns="{MAIN}" xmlns:r="{RELATIONSHIPS}"><drawing r:id="rId1"/></chartsheet>"#),
+        ),
+        (
+            "xl/chartsheets/_rels/sheet1.xml.rels".to_owned(),
+            format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{RELATIONSHIPS}/drawing" Target="../drawings/drawing2.xml"/></Relationships>"#),
+        ),
+        (
+            "xl/drawings/drawing2.xml".to_owned(),
+            format!(r#"<xdr:wsDr xmlns:xdr="{DRAWING}" xmlns:a="a" xmlns:c="c" xmlns:r="{RELATIONSHIPS}"><xdr:absoluteAnchor><xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id="rIdChart"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:absoluteAnchor></xdr:wsDr>"#),
+        ),
+        (
+            "xl/drawings/_rels/drawing2.xml.rels".to_owned(),
+            format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdChart" Type="{RELATIONSHIPS}/chart" Target="../charts/chart1.xml"/></Relationships>"#),
+        ),
+    ]);
+    let pages = markdown(&package(&parts));
+    assert_eq!(pages.len(), 2);
+    assert_eq!(
+        pages[1],
+        "# Plot\n\n**Values by year**\n\n- Horizontal axis: Year\n- Series: Value"
+    );
+}
+
+#[test]
+fn text_drawn_in_its_background_color_stays_hidden() {
+    let cell = |reference: &str, style: u32, text: &str| {
+        format!(r#"<c r="{reference}" s="{style}" t="inlineStr"><is><t>{text}</t></is></c>"#)
+    };
+    let rows = [
+        format!(
+            "<row r=\"1\">{}{}</row>",
+            cell("A1", 0, "Codebook"),
+            cell("B1", 1, "blank")
+        ),
+        format!(
+            "<row r=\"2\">{}{}</row>",
+            cell("A2", 1, "Field"),
+            cell("B2", 1, "Value")
+        ),
+        format!(
+            "<row r=\"3\">{}{}</row>",
+            cell("A3", 0, "Age"),
+            cell("B3", 2, "blank")
+        ),
+        format!(
+            "<row r=\"4\">{}{}</row>",
+            cell("A4", 0, "Sex"),
+            cell("B4", 3, "Shown")
+        ),
+    ];
+    let mut parts = workbook_parts(
+        &[sheet(
+            "Codes",
+            &format!(
+                r#"<sheetData>{}</sheetData><tableParts count="1"><tablePart r:id="rIdTable" xmlns:r="{RELATIONSHIPS}"/></tableParts>"#,
+                rows.concat()
+            ),
+        )],
+        &[],
+        &[],
+        "",
+    );
+    for (path, xml) in &mut parts {
+        if path == "xl/styles.xml" {
+            *xml = format!(
+                r#"<styleSheet xmlns="{MAIN}"><fonts><font/><font><color theme="0"/></font><font><color theme="9" tint="0.5"/></font></fonts><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor theme="9" tint="0.5"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F3864"/></patternFill></fill></fills><cellXfs><xf fontId="0" fillId="0"/><xf fontId="1" fillId="0"/><xf fontId="2" fillId="2"/><xf fontId="1" fillId="3"/></cellXfs></styleSheet>"#
+            );
+        }
+    }
+    parts.extend([
+        (
+            "xl/worksheets/_rels/sheet1.xml.rels".to_owned(),
+            format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdTable" Type="{RELATIONSHIPS}/table" Target="../tables/table1.xml"/></Relationships>"#),
+        ),
+        (
+            "xl/tables/table1.xml".to_owned(),
+            format!(r#"<table xmlns="{MAIN}" id="1" name="Codes" ref="A2:B4"/>"#),
+        ),
+    ]);
+    assert_eq!(
+        markdown(&package(&parts)),
+        ["Codebook\n\n| Field | Value |\n| --- | --- |\n| Age |  |\n| Sex | Shown |"]
+    );
+}
+
+#[test]
+fn indented_and_bulleted_rows_become_lists_and_labels_stay_out_of_headers() {
+    let text = |reference: &str, style: u32, text: &str| {
+        format!(r#"<c r="{reference}" s="{style}" t="inlineStr"><is><t>{text}</t></is></c>"#)
+    };
+    let rows = [
+        format!("<row r=\"1\">{}</row>", text("A1", 0, "What to report")),
+        format!("<row r=\"2\">{}</row>", text("A2", 1, "Job title")),
+        format!("<row r=\"3\">{}</row>", text("A3", 0, "• Wage rate")),
+        format!(
+            "<row r=\"4\">{}</row>",
+            text("A4", 0, "Then fill in the table.")
+        ),
+        format!(
+            r#"<row r="5">{}<c r="B5"><v>0</v></c></row>"#,
+            text("A5", 0, "Total =")
+        ),
+        format!(
+            "<row r=\"6\">{}{}</row>",
+            text("A6", 0, "Job"),
+            text("B6", 0, "Wage")
+        ),
+        format!(
+            "<row r=\"7\">{}{}</row>",
+            text("A7", 0, "Clerk"),
+            text("B7", 0, "$12")
+        ),
+    ];
+    let mut parts = workbook_parts(
+        &[sheet(
+            "Form",
+            &format!("<sheetData>{}</sheetData>", rows.concat()),
+        )],
+        &[],
+        &[],
+        "",
+    );
+    for (path, xml) in &mut parts {
+        if path == "xl/styles.xml" {
+            *xml = format!(
+                r#"<styleSheet xmlns="{MAIN}"><cellXfs><xf numFmtId="0"/><xf numFmtId="0" applyAlignment="1"><alignment indent="2"/></xf></cellXfs></styleSheet>"#
+            );
+        }
+    }
+    assert_eq!(
+        markdown(&package(&parts)),
+        [
+            "What to report\n\n- Job title\n- Wage rate\n\nThen fill in the table.\n\nTotal = 0\n\n| Job | Wage |\n| --- | --- |\n| Clerk | $12 |"
+        ]
+    );
 }
