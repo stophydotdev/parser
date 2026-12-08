@@ -5,6 +5,8 @@ mod epub;
 mod feed;
 mod html;
 mod json;
+mod mhtml;
+mod mime;
 mod notebook;
 mod odf;
 mod ooxml;
@@ -15,6 +17,7 @@ mod properties;
 mod rtf;
 mod subtitles;
 mod text;
+mod warc;
 mod xlsx;
 mod xml;
 
@@ -65,6 +68,11 @@ pub enum Format {
     Notebook,
     /// A ZIP archive, whose documents convert one after another.
     Zip,
+    /// A web archive as crawlers save it (`.warc`, `.warc.gz`), whose successful responses
+    /// convert one after another, each under its address.
+    Warc,
+    /// A web page saved with its resources in one file (`.mht`, `.mhtml`).
+    Mhtml,
 }
 
 impl Format {
@@ -97,6 +105,12 @@ impl Format {
         }
         if bytes.starts_with(b"PK\x03\x04") {
             return Some(Self::Zip);
+        }
+        if warc::detect(bytes) {
+            return Some(Self::Warc);
+        }
+        if mhtml::detect(bytes) {
+            return Some(Self::Mhtml);
         }
         if rtf::detect(bytes) {
             return Some(Self::Rtf);
@@ -145,8 +159,19 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         return Err(ExtractError::InvalidPageRange);
     }
     let body = crate::decode::body(bytes)?;
-    let (bytes, content_type) = (body.bytes.as_ref(), body.content_type);
     let chunk_chars = options.chunk_chars;
+    let mut document = read(&body.bytes, body.content_type, options)?;
+    (document.links, document.images) = crate::references::references(&document.pages);
+    (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
+    Ok(document)
+}
+
+/// Converts decoded bytes to pages and metadata.
+fn read(
+    bytes: &[u8],
+    content_type: Option<&str>,
+    options: ExtractOptions,
+) -> Result<ExtractedDocument, ExtractError> {
     let format = options
         .format
         .or_else(|| Format::sniff(bytes, content_type));
@@ -169,6 +194,8 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         Some(Format::Subtitles) => one_page(options, render::markdown(&subtitles::blocks(bytes))),
         Some(Format::Notebook) => one_page(options, notebook::markdown(bytes)?),
         Some(Format::Zip) => archive::extract(bytes, options),
+        Some(Format::Warc) => warc::extract(bytes, options),
+        Some(Format::Mhtml) => mhtml::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }?;
     if let Some(
@@ -177,8 +204,6 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
     {
         document.metadata = properties::package(bytes);
     }
-    (document.links, document.images) = crate::references::references(&document.pages);
-    (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
     Ok(document)
 }
 

@@ -129,6 +129,10 @@ pub enum ExtractError {
     InvalidNotebook,
     #[error("ZIP archive is unreadable")]
     InvalidArchive,
+    #[error("web archive is unreadable")]
+    InvalidWarc,
+    #[error("saved web page is unreadable")]
+    InvalidMhtml,
     #[error("selector `{selector}` is not supported")]
     InvalidSelector { selector: String },
 }

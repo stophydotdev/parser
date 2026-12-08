@@ -12,6 +12,8 @@ const META_SCAN_BYTES: usize = 16 << 10;
 pub(crate) struct Body<'a> {
     pub bytes: Cow<'a, [u8]>,
     pub content_type: Option<&'a str>,
+    /// The HTTP status code, when the bytes were a response.
+    pub status: Option<u16>,
 }
 
 /// Strips an HTTP response head, chunked framing and content codings from raw bytes.
@@ -19,7 +21,7 @@ pub(crate) struct Body<'a> {
 /// Bytes that are not an HTTP response pass through, except that a gzip or zstd stream is
 /// recognized by its magic number and expanded.
 pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ExtractError> {
-    let Some((headers, payload)) = response(input) else {
+    let Some((status, headers, payload)) = response(input) else {
         let bytes = match sniffed_coding(input) {
             Some(coding) => Cow::Owned(expand(coding, input)?),
             None => Cow::Borrowed(input),
@@ -27,6 +29,7 @@ pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ExtractError> {
         return Ok(Body {
             bytes,
             content_type: None,
+            status: None,
         });
     };
     let mut bytes = Cow::Borrowed(payload);
@@ -50,10 +53,11 @@ pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ExtractError> {
     Ok(Body {
         bytes,
         content_type: header(headers, "content-type").next(),
+        status,
     })
 }
 
-fn response(input: &[u8]) -> Option<(&str, &[u8])> {
+fn response(input: &[u8]) -> Option<(Option<u16>, &str, &[u8])> {
     let mut rest = input;
     loop {
         if !rest.starts_with(b"HTTP/") {
@@ -71,7 +75,7 @@ fn response(input: &[u8]) -> Option<(&str, &[u8])> {
             continue;
         }
         let headers = head.split_once('\n').map_or("", |(_, headers)| headers);
-        return Some((headers, body));
+        return Some((status.parse().ok(), headers, body));
     }
 }
 
@@ -326,6 +330,7 @@ mod tests {
         let body = body(&response).unwrap();
         assert_eq!(body.bytes.as_ref(), page);
         assert_eq!(body.content_type, Some("text/html; charset=utf-8"));
+        assert_eq!(body.status, Some(200));
     }
 
     #[test]
