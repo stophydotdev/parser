@@ -8,7 +8,10 @@ export function extractor(wasm: () => InitInput | Promise<InitInput>) {
     input: Uint8Array | ArrayBuffer | Blob,
     options: ExtractOptions = {},
   ): Promise<ExtractedDocument> => {
-    ready ??= init({ module_or_path: wasm() });
+    ready ??= init({ module_or_path: wasm() }).catch((error: unknown) => {
+      ready = undefined;
+      throw error;
+    });
     await ready;
     const buffer = input instanceof Blob ? await input.arrayBuffer() : input;
     const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
