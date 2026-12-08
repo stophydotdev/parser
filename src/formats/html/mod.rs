@@ -94,7 +94,6 @@ pub(super) fn extract(
     }
     let mut extracted = ExtractedDocument::new(1, vec![page]);
     extracted.metadata = metadata::metadata(&document, base);
-    (extracted.links, extracted.images) = references::references(&document, &selection, base);
     Ok(extracted)
 }
 

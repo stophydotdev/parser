@@ -5,7 +5,7 @@ use quick_xml::reader::Reader;
 
 use super::{html, text};
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, Metadata, render};
 
 /// Bytes at the start of a document that may hold the root element.
 const SNIFF_BYTES: usize = 16 << 10;
@@ -26,14 +26,24 @@ pub(super) fn extract(
     super::wanted(pages, 1)?;
     let bytes = text::without_bom(bytes);
     let document = parse::parse(&text::decode(&bytes)).ok_or(ExtractError::InvalidFeed)?;
-    let blocks = match document {
-        Document::Feed(feed) => feed_blocks(&feed),
-        Document::Sitemap(sitemap) => sitemap_blocks(&sitemap),
+    let (blocks, metadata) = match document {
+        Document::Feed(feed) => (feed_blocks(&feed), feed_metadata(&feed)),
+        Document::Sitemap(sitemap) => (sitemap_blocks(&sitemap), Metadata::default()),
     };
-    Ok(ExtractedDocument::new(
-        1,
-        vec![ExtractedPage::new(1, render::markdown(&blocks))],
-    ))
+    let mut extracted =
+        ExtractedDocument::new(1, vec![ExtractedPage::new(1, render::markdown(&blocks))]);
+    extracted.metadata = metadata;
+    Ok(extracted)
+}
+
+fn feed_metadata(feed: &Feed) -> Metadata {
+    let present = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+    Metadata {
+        title: present(&feed.title),
+        description: present(&feed.description),
+        canonical_url: present(&feed.link),
+        ..Metadata::default()
+    }
 }
 
 fn feed_blocks(feed: &Feed) -> Vec<Block> {

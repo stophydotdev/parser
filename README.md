@@ -59,10 +59,10 @@ for page in &document.pages {
 
 Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned page comes back empty, so you can send just that page to OCR.
 
-Web pages also come back with what the page says about itself and what the content points to:
+Every document also comes back with what it says about itself and what it points to:
 
-- `document.metadata`: title, description, language, author, published and modified dates, site name, canonical URL, preview image, favicon, keywords, and every `<meta>` tag.
-- `document.links` and `document.images`: each address in the converted content once, resolved against `base_url`, with its link text or alternative text.
+- `document.metadata`: title, description, author, language, published and modified dates, keywords, from web page tags, Office and OpenDocument properties, PDF document info or a feed's channel. Web pages add site name, canonical URL, preview image, favicon and every `<meta>` tag.
+- `document.links` and `document.images`: each address in the Markdown once, with its link text or alternative text. Embedded office images have no address, so they are not listed.
 
 Options for web pages:
 
