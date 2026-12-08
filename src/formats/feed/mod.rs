@@ -1,10 +1,9 @@
-mod html;
 mod parse;
 
 use parse::{Document, Entry, Feed, Sitemap};
 use quick_xml::reader::Reader;
 
-use super::text;
+use super::{html, text};
 use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
@@ -69,7 +68,13 @@ fn feed_blocks(feed: &Feed) -> Vec<Block> {
         }
         let body = item.body.markup.trim();
         if item.body.html {
-            blocks.extend(html::blocks(body, 2));
+            blocks.extend(html::fragment(body).into_iter().map(|block| match block {
+                Block::Heading { level, text } => Block::Heading {
+                    level: (level + 2).min(6),
+                    text,
+                },
+                block => block,
+            }));
         } else if !body.is_empty() {
             blocks.push(Block::Paragraph(body.to_owned()));
         }
@@ -78,10 +83,15 @@ fn feed_blocks(feed: &Feed) -> Vec<Block> {
 }
 
 fn linked(text: &str, url: &str) -> String {
-    match html::safe_url(url) {
-        Some(url) => format!("[{}]({url})", text.replace(['[', ']'], "")),
-        None => text.to_owned(),
+    let url = url.trim();
+    if url.is_empty() || !html::is_followable(url) {
+        return text.to_owned();
     }
+    let url = url
+        .replace(' ', "%20")
+        .replace('(', "%28")
+        .replace(')', "%29");
+    format!("[{}]({url})", text.replace(['[', ']'], ""))
 }
 
 fn sitemap_blocks(sitemap: &Sitemap) -> Vec<Block> {
