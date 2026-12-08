@@ -1,5 +1,5 @@
 use super::paths::Rule;
-use super::{Item, Region, SNAP, segments, text, visual_rows};
+use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
 /// Runs of tabular text between stacked rules of the same width.
@@ -83,8 +83,22 @@ fn caption(rows: &[Vec<Item>], width: f32) -> bool {
     wide * 2 > rows.len()
 }
 
-/// Columns `first..=last` and the items in them.
-type Span<'a> = (usize, usize, Vec<Item<'a>>);
+/// Columns `first..=last` of a row and the items in them.
+struct Placed<'a> {
+    first: usize,
+    last: usize,
+    items: Vec<Item<'a>>,
+}
+
+impl Placed<'_> {
+    fn within(&self, other: &Self) -> bool {
+        other.first <= self.first && self.last <= other.last
+    }
+
+    fn apart(&self, other: &Self) -> bool {
+        self.last < other.first || self.first > other.last
+    }
+}
 
 /// A table laid out from text alignment, with `splits` as rules between rows. A line
 /// whose first column is empty continues the row above it, and a line that only fills
@@ -108,7 +122,7 @@ pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
     if columns.len() < 2 || rows.len() < 2 {
         return None;
     }
-    let mut table: Vec<(usize, f32, Vec<Span>)> = Vec::new();
+    let mut table: Vec<(usize, f32, Vec<Placed>)> = Vec::new();
     for row in &rows {
         let cells = place(&columns, row);
         let center = row[0].center_y();
@@ -116,19 +130,17 @@ pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
         if let Some((previous_slab, previous_center, previous)) = table.last_mut()
             && *previous_slab == slab(row)
             && *previous_center - center < font * 1.6
-            && ((cells.first().is_some_and(|cell| cell.0 > 0) && continues(previous, &cells))
-                || (previous.first().is_some_and(|cell| cell.0 > 0) && disjoint(previous, &cells)))
+            && ((cells.first().is_some_and(|cell| cell.first > 0) && continues(previous, &cells))
+                || (previous.first().is_some_and(|cell| cell.first > 0)
+                    && disjoint(previous, &cells)))
         {
-            for (first, last, mut items) in cells {
-                match previous
-                    .iter_mut()
-                    .find(|cell| cell.0 <= first && last <= cell.1)
-                {
-                    Some(cell) => cell.2.append(&mut items),
-                    None => previous.push((first, last, items)),
+            for mut cell in cells {
+                match previous.iter_mut().find(|other| cell.within(other)) {
+                    Some(other) => other.items.append(&mut cell.items),
+                    None => previous.push(cell),
                 }
             }
-            previous.sort_by_key(|cell| cell.0);
+            previous.sort_by_key(|cell| cell.first);
             *previous_center = center;
         } else {
             table.push((slab(row), center, cells));
@@ -145,7 +157,7 @@ pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
             .map(|(_, _, cells)| {
                 let mut row = Vec::new();
                 let mut column = 0;
-                for (first, last, items) in cells {
+                for Placed { first, last, items } in cells {
                     row.extend((column..first).map(|_| empty()));
                     row.push(Cell {
                         text: text(&items),
@@ -201,33 +213,37 @@ fn fold_headers(mut columns: Vec<(f32, f32)>, rows: &[Vec<Item>]) -> Vec<(f32, f
 }
 
 /// A row's items grouped into cells; an item that overlaps several columns spans them.
-pub(super) fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Span<'a>> {
-    let mut cells: Vec<Span> = Vec::new();
+fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Placed<'a>> {
+    let mut cells: Vec<Placed> = Vec::new();
     for item in row {
         let (left, right) = (item.span.x, item.span.x + item.span.width);
-        let overlapped: Vec<usize> = columns
+        let mut overlapped = columns
             .iter()
             .enumerate()
             .filter(|(_, column)| left < column.1 - 1.0 && right > column.0 + 1.0)
-            .map(|(index, _)| index)
-            .collect();
-        let (first, last) = if let [first, .., last] = overlapped[..] {
-            (first, last)
-        } else {
-            let center = item.center_x();
-            let distance =
-                |column: &(f32, f32)| (column.0 - center).max(center - column.1).max(0.0);
-            let nearest = (0..columns.len())
-                .min_by(|&a, &b| distance(&columns[a]).total_cmp(&distance(&columns[b])))
-                .unwrap_or(0);
-            (nearest, nearest)
-        };
+            .map(|(index, _)| index);
+        let (first, last) =
+            if let (Some(first), Some(last)) = (overlapped.next(), overlapped.next_back()) {
+                (first, last)
+            } else {
+                let center = item.center_x();
+                let distance =
+                    |column: &(f32, f32)| (column.0 - center).max(center - column.1).max(0.0);
+                let nearest = (0..columns.len())
+                    .min_by(|&a, &b| distance(&columns[a]).total_cmp(&distance(&columns[b])))
+                    .unwrap_or(0);
+                (nearest, nearest)
+            };
         match cells.last_mut() {
-            Some(cell) if first <= cell.1 => {
-                cell.1 = cell.1.max(last);
-                cell.2.push(*item);
+            Some(cell) if first <= cell.last => {
+                cell.last = cell.last.max(last);
+                cell.items.push(*item);
             }
-            _ => cells.push((first, last, vec![*item])),
+            _ => cells.push(Placed {
+                first,
+                last,
+                items: vec![*item],
+            }),
         }
     }
     cells
@@ -235,25 +251,22 @@ pub(super) fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Span<'a
 
 /// Whether `next` only fills columns that `previous` leaves empty, as a label centered
 /// beside a wrapped header does.
-fn disjoint(previous: &[Span], next: &[Span]) -> bool {
-    next.iter().all(|(first, last, _)| {
-        previous
-            .iter()
-            .all(|cell| *last < cell.0 || *first > cell.1)
-    })
+fn disjoint(previous: &[Placed], next: &[Placed]) -> bool {
+    next.iter()
+        .all(|cell| previous.iter().all(|other| cell.apart(other)))
 }
 
 /// Whether every cell of `next` fits inside a cell of `previous` or an empty stretch of it.
-fn continues(previous: &[Span], next: &[Span]) -> bool {
-    next.iter().all(|(first, last, _)| {
+fn continues(previous: &[Placed], next: &[Placed]) -> bool {
+    next.iter().all(|cell| {
         previous
             .iter()
-            .all(|cell| (cell.0 <= *first && *last <= cell.1) || *last < cell.0 || *first > cell.1)
+            .all(|other| cell.within(other) || cell.apart(other))
     })
 }
 
 /// Column extents from left to right, split at gaps that almost no row crosses.
-pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
+fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     let mut edges: Vec<f32> = rows
         .iter()
         .flat_map(|row| row.iter())
@@ -262,11 +275,7 @@ pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     edges.sort_by(f32::total_cmp);
     edges.dedup();
     let allowed = rows.len() / 10;
-    let font = rows
-        .iter()
-        .flat_map(|row| row.iter())
-        .map(|item| item.span.font_size)
-        .fold(0.0, f32::max);
+    let font = rows.iter().map(|row| largest_font(row)).fold(0.0, f32::max);
     let mut columns: Vec<(f32, f32)> = Vec::new();
     for pair in edges.windows(2) {
         let (a, b) = (pair[0], pair[1]);
@@ -368,11 +377,8 @@ pub(super) fn aligned_blocks<'a>(items: &[Item<'a>]) -> Vec<Vec<Item<'a>>> {
     let mut pending: Vec<usize> = Vec::new();
     let mut width = 0.0;
     for (index, row) in rows.iter().enumerate() {
-        let font = row
-            .iter()
-            .map(|item| item.span.font_size)
-            .fold(0.0, f32::max);
-        let near = index > 0 && rows[index - 1][0].center_y() - row[0].center_y() <= font * 2.5;
+        let near = index > 0
+            && rows[index - 1][0].center_y() - row[0].center_y() <= largest_font(row) * 2.5;
         let segments = segments(row, 1.0);
         let extent = segments[segments.len() - 1].1 - segments[0].0;
         if near && segments.len() >= 2 {
@@ -414,16 +420,12 @@ fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<Vec<Item<'a>>> 
         let cells = place(&columns, &rows[above]);
         rows[above][0].center_y() - rows[first][0].center_y() <= font * 2.5
             && cells.len() >= 2
-            && cells.iter().all(|cell| cell.0 == cell.1)
+            && cells.iter().all(|cell| cell.first == cell.last)
     });
     let rows = &rows[header.unwrap_or(first)..=last];
     let crowded = rows.windows(2).any(|pair| {
-        let font = pair[1]
-            .iter()
-            .map(|item| item.span.font_size)
-            .fold(0.0, f32::max);
         pair.iter().all(|row| segments(row, 1.0).len() >= 2)
-            && pair[0][0].center_y() - pair[1][0].center_y() < font * 0.75
+            && pair[0][0].center_y() - pair[1][0].center_y() < largest_font(&pair[1]) * 0.75
     });
     (!crowded).then(|| rows.iter().flatten().copied().collect())
 }

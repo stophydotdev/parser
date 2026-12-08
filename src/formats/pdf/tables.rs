@@ -25,7 +25,7 @@ const SNAP: f32 = 3.0;
 /// rules of the same width, then text that lines up in columns on its own.
 pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
     let items: Vec<Item> = lines.iter().enumerate().flat_map(items).collect();
-    let horizontal = paths::merge(drawing.rules.iter().filter(|rule| rule.horizontal).copied());
+    let horizontal = paths::merge(drawing.horizontal.clone());
     let regions: Vec<Region> = stream::ruled_regions(&horizontal, &items)
         .into_iter()
         .filter(|region| !region.chart(&items, &drawing.shades))
@@ -36,7 +36,7 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
         claimed: vec![false; lines.len()],
         tables: Vec::new(),
     };
-    for mut grid in grid::grids(&drawing.ruling(&items)) {
+    for mut grid in grid::grids(drawing.ruling(&items)) {
         if regions.iter().any(|region| grid.within(region)) {
             continue;
         }
@@ -221,6 +221,14 @@ fn visual_rows<'a>(items: &[Item<'a>]) -> Vec<Vec<Item<'a>>> {
         row.sort_by(|a, b| a.span.x.total_cmp(&b.span.x));
     }
     rows
+}
+
+/// The largest font size among the items.
+fn largest_font(items: &[Item]) -> f32 {
+    items
+        .iter()
+        .map(|item| item.span.font_size)
+        .fold(0.0, f32::max)
 }
 
 /// Horizontal extents of a row's runs of text, split where the gap is at least `gap` ems.
