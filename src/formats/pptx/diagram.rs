@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use super::text::escape;
 use super::xml::{Node, Result, Xml, attr, local, number};
 use crate::model::{Block, ListItem};
 
@@ -130,7 +131,7 @@ fn item(depth: u8, text: &str) -> ListItem {
         depth,
         ordered: false,
         label: None,
-        text: text.to_owned(),
+        text: escape(text),
     }
 }
 

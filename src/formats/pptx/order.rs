@@ -9,6 +9,51 @@ pub(in crate::formats) fn reading_order(rects: &[Rect]) -> Vec<usize> {
     order
 }
 
+/// Pairs each label with the body it heads, so that a column reads its
+/// heading and then its content: the nearest body that starts below the
+/// label within one label height, lies under most of it, is at most twice
+/// as wide, and sits under no other label.
+pub(super) fn heads(rects: &[Rect], labels: &[bool], bodies: &[bool]) -> Vec<(usize, usize)> {
+    let candidates: Vec<(usize, usize)> = rects
+        .iter()
+        .enumerate()
+        .filter(|&(label, head)| labels[label] && head.width > 0.0 && head.height > 0.0)
+        .filter_map(|(label, head)| {
+            let bottom = head.y + head.height;
+            rects
+                .iter()
+                .enumerate()
+                .filter(|&(index, rect)| {
+                    let overlap =
+                        (head.x + head.width).min(rect.x + rect.width) - head.x.max(rect.x);
+                    bodies[index]
+                        && rect.y >= bottom - head.height / 2.0
+                        && rect.y <= bottom + head.height
+                        && overlap >= head.width * 0.6
+                        && rect.width <= head.width * 2.0
+                })
+                .min_by(|(_, a), (_, b)| a.y.total_cmp(&b.y))
+                .map(|(body, _)| (label, body))
+        })
+        .collect();
+    candidates
+        .iter()
+        .filter(|(_, body)| candidates.iter().filter(|(_, other)| other == body).count() == 1)
+        .copied()
+        .collect()
+}
+
+/// The smallest rectangle that holds both.
+pub(super) fn union(a: Rect, b: Rect) -> Rect {
+    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+    Rect {
+        x,
+        y,
+        width: (a.x + a.width).max(b.x + b.width) - x,
+        height: (a.y + a.height).max(b.y + b.height) - y,
+    }
+}
+
 fn cut(rects: &[Rect], mut group: Vec<usize>, order: &mut Vec<usize>) {
     if group.len() > 1 {
         for rows in [true, false] {
@@ -65,7 +110,7 @@ fn bands(rects: &[Rect], group: &[usize], rows: bool) -> Vec<Vec<usize>> {
 
 #[cfg(test)]
 mod tests {
-    use super::reading_order;
+    use super::{heads, reading_order};
     use crate::formats::pptx::slide::Rect;
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
@@ -93,5 +138,19 @@ mod tests {
             rect(0.0, 30.0, 40.0, 10.0),
         ];
         assert_eq!(reading_order(&columns), [1, 2, 0]);
+    }
+
+    #[test]
+    fn pairs_a_label_only_with_a_body_no_other_label_heads() {
+        let rects = [
+            rect(0.0, 0.0, 40.0, 5.0),
+            rect(0.0, 6.0, 40.0, 30.0),
+            rect(50.0, 0.0, 20.0, 5.0),
+            rect(70.0, 0.0, 20.0, 5.0),
+            rect(50.0, 7.0, 40.0, 30.0),
+        ];
+        let labels = [true, false, true, true, false];
+        let bodies = [false, true, false, false, true];
+        assert_eq!(heads(&rects, &labels, &bodies), [(0, 1)]);
     }
 }

@@ -41,7 +41,14 @@ fn rels(entries: &[(String, String, String)]) -> String {
     let entries: String = entries
         .iter()
         .map(|(id, kind, target)| {
-            format!(r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="{target}"/>"#)
+            let mode = if kind == "hyperlink" {
+                r#" TargetMode="External""#
+            } else {
+                ""
+            };
+            format!(
+                r#"<Relationship Id="{id}" Type="{RELATIONSHIPS}/{kind}" Target="{target}"{mode}/>"#
+            )
         })
         .collect();
     format!(
@@ -313,19 +320,25 @@ fn orders_title_subtitle_placeholders_then_shapes_by_position() {
 }
 
 #[test]
-fn converts_tables_images_and_notes() {
-    let cell = |text: &str, attributes: &str| {
-        format!(
-            r#"<a:tc{attributes}><a:txBody><a:bodyPr/>{}</a:txBody><a:tcPr/></a:tc>"#,
-            para(text)
-        )
+fn converts_tables_images_footers_and_notes() {
+    let cell = |body: &str, attributes: &str| {
+        format!(r#"<a:tc{attributes}><a:txBody><a:bodyPr/>{body}</a:txBody><a:tcPr/></a:tc>"#)
     };
     let table = format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="1000000"/><a:ext cx="4000000" cy="1000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid><a:tr h="1">{}{}</a:tr><a:tr h="1">{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
-        cell("Hazard", ""),
-        cell("Control | fix", ""),
-        cell("Noise spans", r#" gridSpan="2""#),
-        cell("", r#" hMerge="1""#),
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="1000000"/><a:ext cx="4000000" cy="1000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid><a:tr h="1">{}{}</a:tr><a:tr h="1">{}{}</a:tr><a:tr h="1">{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+        cell(&para("Hazard"), ""),
+        cell(&para("Control | fix"), ""),
+        cell(&para("Noise spans"), r#" gridSpan="2""#),
+        cell(&para(""), r#" hMerge="1""#),
+        cell(&para("Dust"), ""),
+        cell(
+            &[
+                level(0, r#"<a:buChar char="•"/>"#, "Masks"),
+                level(0, r#"<a:buChar char="•"/>"#, "Water spray"),
+            ]
+            .concat(),
+            ""
+        ),
     );
     let picture = |description: &str, y: i64| {
         format!(
@@ -341,6 +354,11 @@ fn converts_tables_images_and_notes() {
         )),
         ..slide(
             [
+                shape(
+                    r#"<p:ph type="ftr" idx="11"/>"#,
+                    &at(0, 6_000_000, 4_000_000, 300_000),
+                    &para("Safety week 2024"),
+                ),
                 table,
                 picture("A worker on a ladder", 3_000_000),
                 picture("", 4_000_000),
@@ -350,7 +368,7 @@ fn converts_tables_images_and_notes() {
     }]);
     assert_eq!(
         markdown(&presentation)[0].1,
-        "| Hazard | Control \\| fix |\n| --- | --- |\n| Noise spans |  |\n\n![A worker on a ladder]()\n\n## Notes\n\nAsk about recent incidents.\n\nAllow 5 minutes."
+        "| Hazard | Control \\| fix |\n| --- | --- |\n| Noise spans |  |\n| Dust | • Masks • Water spray |\n\nA worker on a ladder\n\nSafety week 2024\n\n> Speaker notes:\n>\n> Ask about recent incidents.\n>\n> Allow 5 minutes."
     );
 }
 
@@ -425,6 +443,7 @@ fn cleans_alt_text_merged_table_columns_and_typed_bullets() {
                 "A worker on a ladder&#10;&#10;Description automatically generated",
                 1_000_000,
             ),
+            picture("Macintosh HD:Users:me:Desktop:IDC Logo.gif", 1_500_000),
             text_box(0, 2_000_000, "•  Wear gloves"),
             table,
         ]
@@ -432,7 +451,164 @@ fn cleans_alt_text_merged_table_columns_and_typed_bullets() {
     )]);
     assert_eq!(
         markdown(&presentation)[0].1,
-        "![A worker on a ladder]()\n\n- Wear gloves\n\n| Survey |  |\n| --- | --- |\n| Sedan | Hatch |"
+        "- Wear gloves\n\n| Survey |  |\n| --- | --- |\n| Sedan | Hatch |"
+    );
+}
+
+#[test]
+fn writes_run_emphasis_links_and_escapes() {
+    let run = |attributes: &str, text: &str| {
+        format!(r#"<a:r><a:rPr {attributes}/><a:t>{text}</a:t></a:r>"#)
+    };
+    let linked = |id: &str, attributes: &str, text: &str| {
+        format!(
+            r#"<a:r><a:rPr {attributes}><a:hlinkClick r:id="{id}"/></a:rPr><a:t>{text}</a:t></a:r>"#
+        )
+    };
+    let sentence = [
+        run("", "Read the "),
+        linked("rId7", r#"b="1""#, "safety"),
+        linked("rId7", "", " rules"),
+        run(r#"i="1""#, " today"),
+        run(r#"b="1""#, ":"),
+        run(r#"strike="sngStrike""#, " old"),
+        linked("rId8", "", " *note*"),
+    ]
+    .concat();
+    let inherited = [
+        r#"<a:lstStyle><a:lvl1pPr><a:defRPr b="1"/></a:lvl1pPr></a:lstStyle><a:p>"#,
+        &run("", "Inherited"),
+        &run(r#"b="0""#, " plain"),
+        "</a:p>",
+    ]
+    .concat();
+    let presentation = deck(&[Slide {
+        rels: vec![
+            ("rId7", "hyperlink", "https://example.gov/rules"),
+            ("rId8", "hyperlink", "javascript:alert(1)"),
+        ],
+        ..slide(
+            [
+                shape(
+                    r#"<p:ph type="title"/>"#,
+                    "",
+                    &format!(
+                        "<a:p>{}{}</a:p>",
+                        run(r#"b="1""#, "Bold "),
+                        run(r#"b="1""#, "title")
+                    ),
+                ),
+                shape(
+                    "",
+                    &at(0, 1_000_000, 8_000_000, 500_000),
+                    &format!("<a:p>{sentence}</a:p>"),
+                ),
+                shape("", &at(0, 2_000_000, 8_000_000, 500_000), &inherited),
+            ]
+            .concat(),
+        )
+    }]);
+    assert_eq!(
+        markdown(&presentation)[0].1,
+        "# Bold title\n\nRead the [**safety** rules](https://example.gov/rules) *today:* ~~old~~ \\*note\\*\n\n**Inherited** plain"
+    );
+}
+
+#[test]
+fn numbers_items_from_their_scheme_and_start() {
+    let numbered = |kind: &str, start: &str| format!(r#"<a:buAutoNum type="{kind}"{start}/>"#);
+    let body = [
+        level(0, &numbered("arabicPeriod", r#" startAt="4""#), "Fourth"),
+        level(1, "", "Detail"),
+        level(0, &numbered("arabicPeriod", r#" startAt="4""#), "Fifth"),
+        level(1, &numbered("alphaLcParenR", ""), "Option"),
+        level(1, &numbered("alphaLcParenR", ""), "Choice"),
+        level(0, "<a:buNone/>", "Break"),
+        level(0, &numbered("romanUcPeriod", ""), "Restart"),
+    ]
+    .concat();
+    let presentation = deck(&[slide(shape(r#"<p:ph idx="2"/>"#, "", &body))]);
+    assert_eq!(
+        markdown(&presentation)[0].1,
+        "4. Fourth\n   - Detail\n5. Fifth\n   - a) Option\n   - b) Choice\n\nBreak\n\n- I. Restart"
+    );
+}
+
+#[test]
+fn reads_each_column_heading_with_the_list_below_it() {
+    let bullets = |items: [&str; 2]| {
+        items
+            .map(|item| level(0, r#"<a:buChar char="•"/>"#, item))
+            .concat()
+    };
+    let column = |x: i64, heading: &str, items: [&str; 2]| {
+        [
+            shape("", &at(x, 1_000_000, 4_000_000, 400_000), &para(heading)),
+            shape("", &at(x, 1_450_000, 4_000_000, 2_000_000), &bullets(items)),
+        ]
+        .concat()
+    };
+    let presentation = deck(&[slide(
+        [
+            column(0, "Do", ["Plan", "Test"]),
+            column(5_000_000, "Avoid", ["Guessing", "Rushing"]),
+        ]
+        .concat(),
+    )]);
+    assert_eq!(
+        markdown(&presentation)[0].1,
+        "Do\n\n- Plan\n- Test\n\nAvoid\n\n- Guessing\n- Rushing"
+    );
+}
+
+#[test]
+fn finds_titles_in_hidden_split_and_body_placeholders() {
+    let bold = |text: &str| format!(r#"<a:p><a:r><a:rPr b="1"/><a:t>{text}</a:t></a:r></a:p>"#);
+    let sized_bold = |size: u32, text: &str| {
+        format!(r#"<a:p><a:r><a:rPr sz="{size}" b="1"/><a:t>{text}</a:t></a:r></a:p>"#)
+    };
+    let presentation = deck(&[
+        slide(
+            [
+                shape(r#"<p:ph type="title"/>"#, "", &para("Accessible title"))
+                    .replace(r#"name="Shape""#, r#"name="Shape" hidden="1""#),
+                text_box(0, 1_000_000, "Visible text"),
+            ]
+            .concat(),
+        ),
+        slide(shape(
+            r#"<p:ph type="ctrTitle"/>"#,
+            "",
+            &[bold("PROJECT KICKOFF"), para("[Project Name]")].concat(),
+        )),
+        slide(
+            [
+                shape(
+                    r#"<p:ph idx="2"/>"#,
+                    "",
+                    &format!(
+                        r#"<a:lstStyle><a:lvl1pPr><a:buNone/><a:defRPr sz="4400"/></a:lvl1pPr></a:lstStyle>{}"#,
+                        para("Air Toxics Strategy")
+                    ),
+                ),
+                named_box("TextBox 3", 5_000_000, &sized(2000, "For group leaders")),
+            ]
+            .concat(),
+        ),
+        slide(named_box(
+            "TextBox 21",
+            100_000,
+            &[sized_bold(2400, "Network Colors"), sized(2400, "Adjust shade, not hue.")].concat(),
+        )),
+    ]);
+    assert_eq!(
+        markdown(&presentation),
+        [
+            (1, "# Accessible title\n\nVisible text".to_owned()),
+            (2, "# PROJECT KICKOFF\n\n[Project Name]".to_owned()),
+            (3, "# Air Toxics Strategy\n\nFor group leaders".to_owned()),
+            (4, "# Network Colors\n\nAdjust shade, not hue.".to_owned()),
+        ]
     );
 }
 

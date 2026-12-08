@@ -288,6 +288,12 @@ impl Inline {
                 _ => {}
             }
             self.markdown.push(ch);
+            while let Some(next) = chars.next_if(|next| {
+                !next.is_whitespace()
+                    && !matches!(next, '*' | '_' | '`' | '\\' | '<' | '[' | ']' | '#' | '>')
+            }) {
+                self.markdown.push(next);
+            }
         }
     }
 
