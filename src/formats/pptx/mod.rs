@@ -31,12 +31,6 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
         .main_part()?
@@ -56,19 +50,11 @@ pub(super) fn extract(
         _ => Vec::new(),
     };
     let total_pages = slides.len();
-    if let Some(range) = &pages
-        && *range.end() > total_pages
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages,
-        });
-    }
+    let pages = super::wanted(pages, total_pages)?;
 
     let (loaded, masters) = rayon::join(
         || {
             pages
-                .unwrap_or(1..=total_pages)
                 .into_par_iter()
                 .map_init(
                     || package.clone(),
@@ -103,12 +89,14 @@ pub(super) fn extract(
     let pages = loaded
         .into_par_iter()
         .flatten()
-        .map(|slide| ExtractedPage {
-            number: slide.number,
-            markdown: render::markdown(&compose(&slide, &templates, size)),
+        .map(|slide| {
+            ExtractedPage::new(
+                slide.number,
+                render::markdown(&compose(&slide, &templates, size)),
+            )
         })
         .collect();
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(ExtractedDocument::new(total_pages, pages))
 }
 
 /// The slide relationship IDs in presentation order, the master relationship

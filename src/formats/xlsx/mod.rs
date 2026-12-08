@@ -36,12 +36,6 @@ pub(super) fn extract(
     options: ExtractOptions,
 ) -> Result<ExtractedDocument, ExtractError> {
     let ExtractOptions { pages, .. } = options;
-    if pages
-        .as_ref()
-        .is_some_and(|range| *range.start() == 0 || range.is_empty())
-    {
-        return Err(ExtractError::InvalidPageRange);
-    }
     let mut package = Package::open(bytes, Kind::Xlsx)?;
     let part = package.main_part()?.ok_or(ExtractError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
@@ -83,21 +77,13 @@ pub(super) fn extract(
         })
         .collect();
     let total_pages = sheets.len();
-    if let Some(range) = &pages
-        && *range.end() > total_pages
-    {
-        return Err(ExtractError::PageOutOfRange {
-            page: *range.end(),
-            total_pages,
-        });
-    }
+    let pages = super::wanted(pages, total_pages)?;
     let context = Context {
         strings: &strings,
         styles: &styles,
         date1904: workbook.date1904,
     };
     let pages = pages
-        .unwrap_or(1..=total_pages)
         .map(|number| {
             let (name, path) = sheets[number - 1];
             let sheet = match package.xml(path)? {
@@ -128,13 +114,10 @@ pub(super) fn extract(
                     },
                 );
             }
-            Ok(ExtractedPage {
-                number,
-                markdown: render::markdown(&blocks),
-            })
+            Ok(ExtractedPage::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<_, ExtractError>>()?;
-    Ok(ExtractedDocument { total_pages, pages })
+    Ok(ExtractedDocument::new(total_pages, pages))
 }
 
 /// Resolves a sheet's hyperlinks to the URLs of their external relationships.

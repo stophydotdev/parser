@@ -11,6 +11,8 @@ mod rtf;
 mod text;
 mod xlsx;
 
+use std::ops::RangeInclusive;
+
 use crate::{ExtractError, ExtractOptions, ExtractedDocument};
 
 /// A document format the parser reads.
@@ -98,6 +100,13 @@ impl Format {
 /// Converts a document to Markdown, one page at a time. Reads the format named in
 /// `options`, or detects it, and treats unrecognized bytes as a PDF.
 pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
+    if options
+        .pages
+        .as_ref()
+        .is_some_and(|range| *range.start() == 0 || range.is_empty())
+    {
+        return Err(ExtractError::InvalidPageRange);
+    }
     #[cfg(feature = "html")]
     let body = crate::decode::body(bytes)?;
     #[cfg(feature = "html")]
@@ -120,5 +129,19 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
             odf::extract(bytes, format, options)
         }
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
+    }
+}
+
+/// The pages to convert out of `total`: the requested range, or every page.
+fn wanted(
+    pages: Option<RangeInclusive<usize>>,
+    total: usize,
+) -> Result<RangeInclusive<usize>, ExtractError> {
+    match pages {
+        Some(range) if *range.end() > total => Err(ExtractError::PageOutOfRange {
+            page: *range.end(),
+            total_pages: total,
+        }),
+        range => Ok(range.unwrap_or(1..=total)),
     }
 }

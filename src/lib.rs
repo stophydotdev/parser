@@ -25,12 +25,24 @@ pub struct ExtractedPage {
     pub markdown: String,
 }
 
+impl ExtractedPage {
+    pub(crate) fn new(number: usize, markdown: String) -> Self {
+        Self { number, markdown }
+    }
+}
+
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
 pub struct ExtractedDocument {
     pub total_pages: usize,
     pub pages: Vec<ExtractedPage>,
+}
+
+impl ExtractedDocument {
+    pub(crate) fn new(total_pages: usize, pages: Vec<ExtractedPage>) -> Self {
+        Self { total_pages, pages }
+    }
 }
 
 #[derive(Debug, Eq, PartialEq, thiserror::Error)]
