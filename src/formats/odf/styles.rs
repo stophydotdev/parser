@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use quick_xml::events::BytesStart;
 
 use super::xml::{attribute, attributes, length};
+use crate::formats::docx::numbering;
 use crate::render::Emphasis;
 
 /// Parent chains longer than this are treated as cycles.
@@ -470,8 +471,8 @@ impl NumberFormat {
             Self::Decimal => number.to_string(),
             Self::LowerLetter => letters(number),
             Self::UpperLetter => letters(number).to_uppercase(),
-            Self::LowerRoman => roman(number),
-            Self::UpperRoman => roman(number).to_uppercase(),
+            Self::LowerRoman => numbering::NumberFormat::LowerRoman.format(number),
+            Self::UpperRoman => numbering::NumberFormat::UpperRoman.format(number),
         }
     }
 }
@@ -485,37 +486,6 @@ fn letters(number: u32) -> String {
     let repeat = ((number - 1) / 26 + 1).min(64) as usize;
     let letter = char::from(b'a' + index as u8);
     std::iter::repeat_n(letter, repeat).collect()
-}
-
-const NUMERALS: [(u32, &str); 13] = [
-    (1000, "m"),
-    (900, "cm"),
-    (500, "d"),
-    (400, "cd"),
-    (100, "c"),
-    (90, "xc"),
-    (50, "l"),
-    (40, "xl"),
-    (10, "x"),
-    (9, "ix"),
-    (5, "v"),
-    (4, "iv"),
-    (1, "i"),
-];
-
-fn roman(number: u32) -> String {
-    if number == 0 || number >= 4000 {
-        return number.to_string();
-    }
-    let mut rest = number;
-    let mut output = String::new();
-    for (value, numeral) in NUMERALS {
-        while rest >= value {
-            output.push_str(numeral);
-            rest -= value;
-        }
-    }
-    output
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ mod fields;
 mod latex;
 mod links;
 mod math;
-mod numbering;
+pub(super) mod numbering;
 mod pages;
 mod styles;
 mod xml;

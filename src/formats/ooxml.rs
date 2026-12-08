@@ -293,8 +293,8 @@ fn elements(
 
 /// Counts decompressed bytes against the package budget so a ZIP bomb fails fast.
 pub(super) struct Limited<'p, R> {
-    inner: R,
-    remaining: &'p AtomicU64,
+    pub(in crate::formats) inner: R,
+    pub(in crate::formats) remaining: &'p AtomicU64,
 }
 
 impl<R: Read> Read for Limited<'_, R> {

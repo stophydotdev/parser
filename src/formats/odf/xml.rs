@@ -35,68 +35,39 @@ pub(super) fn read(
     styles: &mut Styles,
     body: &mut impl Body,
 ) -> Result<(), ExtractError> {
-    let mut buffer = Vec::new();
+    let (mut buffer, mut skipped) = (Vec::new(), Vec::new());
     let mut depth = 0usize;
-    let mut skip = 0usize;
     let mut zone = Zone::Root;
     loop {
-        let event = xml.read_event_into(&mut buffer).map_err(|error| {
-            if matches!(&error, quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge)
-            {
-                ExtractError::TooLarge
-            } else {
-                ExtractError::InvalidOpenDocument
-            }
-        })?;
-        let (element, empty) = match event {
+        buffer.clear();
+        let (element, empty) = match xml.read_event_into(&mut buffer).map_err(invalid)? {
             Event::Start(element) => (element, false),
             Event::Empty(element) => (element, true),
-            Event::End(_) if skip > 0 => {
-                skip -= 1;
-                buffer.clear();
-                continue;
-            }
             Event::End(_) => {
                 depth -= 1;
-                match zone {
-                    Zone::Body if depth > 1 => body.close(styles)?,
-                    Zone::Styles if depth > 1 => styles.close(),
-                    _ => zone = Zone::Root,
-                }
-                buffer.clear();
+                zone = close(zone, depth, styles, body)?;
                 continue;
             }
-            Event::Text(text) if skip == 0 && zone == Zone::Body => {
+            Event::Text(text) if zone == Zone::Body => {
                 body.text(&text);
-                buffer.clear();
                 continue;
             }
-            Event::CData(text) if skip == 0 && zone == Zone::Body => {
+            Event::CData(text) if zone == Zone::Body => {
                 body.text(&text.xml10_content());
-                buffer.clear();
                 continue;
             }
-            Event::GeneralRef(reference) if skip == 0 && zone == Zone::Body => {
+            Event::GeneralRef(reference) if zone == Zone::Body => {
                 if let Ok(Some(char)) = reference.resolve_char_ref() {
                     body.text(char.encode_utf8(&mut [0; 4]));
                 } else if let Some(text) = resolve_predefined_entity(&reference) {
                     body.text(text);
                 }
-                buffer.clear();
                 continue;
             }
             Event::Eof if depth == 0 => return Ok(()),
             Event::Eof => return Err(ExtractError::InvalidOpenDocument),
-            _ => {
-                buffer.clear();
-                continue;
-            }
+            _ => continue,
         };
-        if skip > 0 {
-            skip += usize::from(!empty);
-            buffer.clear();
-            continue;
-        }
         let descend = match (zone, depth) {
             (_, 0) => true,
             (Zone::Root, 1) => {
@@ -116,22 +87,41 @@ pub(super) fn read(
             (Zone::Body, _) => body.open(&element, styles)?,
             (Zone::Root, _) => false,
         };
-        if !descend {
-            skip = usize::from(!empty);
-        } else if empty {
-            match zone {
-                Zone::Body if depth > 1 => body.close(styles)?,
-                Zone::Styles if depth > 1 => styles.close(),
-                _ if depth == 1 => zone = Zone::Root,
-                _ => {}
-            }
-        } else {
+        if !descend && !empty {
+            xml.read_to_end_into(element.name(), &mut skipped)
+                .map_err(invalid)?;
+        } else if descend && empty {
+            zone = close(zone, depth, styles, body)?;
+        } else if descend {
             depth += 1;
             if depth > MAX_DEPTH {
                 return Err(ExtractError::TooLarge);
             }
         }
-        buffer.clear();
+    }
+}
+
+/// Closes an element at `depth` and returns the zone its parent is in.
+fn close(
+    zone: Zone,
+    depth: usize,
+    styles: &mut Styles,
+    body: &mut impl Body,
+) -> Result<Zone, ExtractError> {
+    match zone {
+        Zone::Body if depth > 1 => body.close(styles)?,
+        Zone::Styles if depth > 1 => styles.close(),
+        _ => return Ok(Zone::Root),
+    }
+    Ok(zone)
+}
+
+fn invalid(error: quick_xml::Error) -> ExtractError {
+    match error {
+        quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge => {
+            ExtractError::TooLarge
+        }
+        _ => ExtractError::InvalidOpenDocument,
     }
 }
 
