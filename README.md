@@ -8,12 +8,12 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
   <img src="https://img.shields.io/badge/status-pre--release-orange" alt="pre-release">
-  <img src="https://img.shields.io/badge/opendataloader--bench-%231%20%C2%B7%200.924-2ea44f" alt="#1 on opendataloader-bench">
+  <img src="https://img.shields.io/badge/opendataloader--bench-%231%20%C2%B7%200.928-2ea44f" alt="#1 on opendataloader-bench">
 </p>
 
 ---
 
-- **Most accurate on PDF and web pages.** Overall 0.924 on [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), the highest of 14 engines, ahead of tools that run machine-learning layout models; F1 0.980 on the article extraction benchmark, ahead of Trafilatura and Readability.
+- **Most accurate on PDF and web pages.** Overall 0.928 on [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), the highest of 14 engines, ahead of tools that run machine-learning layout models; F1 0.980 on the article extraction benchmark, ahead of Trafilatura and Readability.
 - **Fast without a GPU.** 3.2 ms per PDF on a 4-vCPU cloud box, 2.5x faster than pdf-inspector head to head, and 4x to 6x faster than anydoc on office files.
 - **Cites its pages.** Every page comes back with the number the reader sees: PDF pages, page breaks, slides, sheets. An AI tool can quote page 14 and be right.
 - **Safe on untrusted files.** Every format bounds memory, nesting and decompressed size, and returns an error instead of panicking. No network, no files, no environment variables.
@@ -105,12 +105,12 @@ Every number below is measured, and every harness is in this repository so you c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/pdf-benchmark-dark.svg">
-  <img src="assets/pdf-benchmark-light.svg" alt="Overall score on opendataloader-bench: parser 0.924, the highest of 14 engines">
+  <img src="assets/pdf-benchmark-light.svg" alt="Overall scores from the earlier opendataloader-bench run, when parser scored 0.924">
 </picture>
 
 | Engine | Overall | Reading order | Tables | Headings |
 |---|---:|---:|---:|---:|
-| **parser** | **0.924** | **0.948** | 0.899 | **0.869** |
+| **parser** | **0.928** | **0.951** | 0.927 | **0.875** |
 | opendataloader hybrid | 0.907 | 0.934 | **0.928** | 0.821 |
 | nutrient | 0.885 | 0.925 | 0.708 | 0.819 |
 | docling | 0.882 | 0.898 | 0.887 | 0.824 |

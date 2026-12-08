@@ -1,7 +1,7 @@
 use pdf_oxide::PdfDocument;
 use pdf_oxide::elements::PathOperation;
 
-use super::{Item, SNAP};
+use super::{Item, SNAP, boxes::BoxedTable};
 
 /// Strokes and shaded boxes drawn on a page, in PDF user space.
 #[derive(Debug, Default)]
@@ -9,6 +9,7 @@ pub(in crate::formats::pdf) struct Drawing {
     pub(super) horizontal: Vec<Rule>,
     pub(super) vertical: Vec<Rule>,
     pub(super) shades: Vec<Shade>,
+    pub(super) boxed_table: Option<BoxedTable>,
 }
 
 /// A horizontal or vertical line.
@@ -55,6 +56,7 @@ pub(in crate::formats::pdf) fn drawing(
         }
     }
     let shades = std::mem::take(&mut drawing.shades);
+    drawing.boxed_table = BoxedTable::detect(&shades);
     drawing.shades = shades
         .iter()
         .enumerate()

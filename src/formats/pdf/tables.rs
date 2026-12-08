@@ -1,5 +1,8 @@
+mod aligned;
+mod boxes;
 mod grid;
 mod paths;
+mod ruled;
 mod stream;
 
 pub(super) use paths::{Drawing, drawing};
@@ -26,7 +29,7 @@ const SNAP: f32 = 3.0;
 pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
     let items: Vec<Item> = lines.iter().enumerate().flat_map(items).collect();
     let horizontal = paths::merge(drawing.horizontal.clone());
-    let regions: Vec<Region> = stream::ruled_regions(&horizontal, &items)
+    let regions: Vec<Region> = ruled::ruled_regions(&horizontal, &items)
         .into_iter()
         .filter(|region| !region.chart(&items, &drawing.shades))
         .collect();
@@ -62,8 +65,8 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
         .copied()
         .filter(|item| !found.claimed[item.line])
         .collect();
-    for block in stream::aligned_blocks(&free) {
-        let region = Region::around(&block);
+    for block in aligned::aligned_blocks(&free) {
+        let region = Region::around(&block.items);
         let crossing = horizontal
             .iter()
             .filter(|rule| {
@@ -79,9 +82,21 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
             &region,
             |item| region.contains(item),
             |inside| {
-                stream::stream(inside, &[])
-                    .filter(|rows| rows.len() >= 4 && !stream::running_text(rows))
+                stream::stream(inside, block.header_split.as_slice()).filter(|rows| {
+                    (rows.len() >= 4 || block.header_split.is_some() && rows.len() == 2)
+                        && !stream::running_text(rows)
+                })
             },
+        );
+    }
+    if found.tables.is_empty()
+        && let Some(table) = &drawing.boxed_table
+    {
+        let area = table.area();
+        found.claim(
+            &area,
+            |item| area.contains(item),
+            |inside| table.rows(inside),
         );
     }
     let mut tables = found.tables;
