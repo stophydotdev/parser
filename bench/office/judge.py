@@ -1,37 +1,51 @@
 """Blind pairwise LLM judging of two tools' Markdown against the rendered first pages of each document.
 
-  python3 -I judge.py <work dir> <tool A>,<tool B> <id> ... [--model M] [--budget-usd N] [--workers 4]
+  python3 -I judge.py <results dir> [--tools a,b] [--limit N] [--model M] [--workers 4] [--timeout 600]
+                      [--max-calls N] [--max-minutes M]
 
-Each document is judged twice with the two outputs in swapped positions. The judge sees the rendered
-pages (<work>/truth/<id>/page-N.png) and both outputs without knowing which tool wrote which, and scores
-each output 1 to 5 on completeness, structure, formatting and cleanliness. A tool that produced no output
-for a document gets 1 on every dimension, and the other output is still judged against the pages.
-Calls go to the model egress of a cf-job run (http://model.internal/v1) with a placeholder key.
-Appends one row per call to <work>/results/judge.jsonl and skips calls already there.
+More than six documents needs --max-calls, the most calls this run may make; --max-minutes also stops starting calls
+after that many minutes.
+
+<results dir> is what run.sh writes: shard folders (or one folder) with truth/<id>/page-N.png and out/<tool>/<id>.md.
+The parser is judged against each tool in --tools (default: every tool of tools.json), on the documents whose format
+both support. Each document is judged twice with the two outputs in swapped positions. The judge sees the rendered
+pages and both outputs without knowing which tool wrote which, and scores each output 1 to 5 on completeness,
+structure, formatting and cleanliness. A tool that produced no output for a document gets 1 on every dimension, and the
+other output is still judged against the pages.
+
+Every call is one `claude -p` (Claude Code, headless) run on the machine that runs this script, from a temporary folder
+holding only that document's page images and the two outputs, named a.md and b.md. The session can only read, has no
+skills, MCP servers, settings or saved session, and ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN and ANTHROPIC_BASE_URL
+are removed from its environment, so it uses the logged-in Claude Code account.
+A verdict that is missing or malformed after one retry is a judge failure for that pair and position: it is written to
+judge-failures.jsonl and the pair is left out of the score.
+Appends one row per call to <shard>/results/judge.jsonl and skips calls already there.
 """
 
 import argparse
-import base64
 import concurrent.futures
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
-URL = os.environ.get("JUDGE_URL", "http://model.internal/v1/chat/completions")
-PRICE_IN = float(os.environ.get("JUDGE_PRICE_IN", "2.00"))
-PRICE_OUT = float(os.environ.get("JUDGE_PRICE_OUT", "10.00"))
+TOOLS = json.loads(Path(__file__).with_name("tools.json").read_text())
 DIMENSIONS = ("completeness", "structure", "formatting", "cleanliness")
 MARKDOWN_LIMIT = 40_000
 NO_OUTPUT = "(no output)"
+MAX_UNLIMITED_DOCS = 6
+STRIPPED_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL")
 
 PROMPT = """You are judging two markdown conversions (A and B) of the same source document.
 
-Ground truth: the document's rendered pages are attached as images (first {pages} pages).
+Ground truth: the document's rendered pages are the images {pages}. Open each with the Read tool.
+The two outputs are the files {a} (A) and {b} (B). Read both. Read no other file and run nothing else.
 
 The deliverable is GitHub-Flavored Markdown. Judge each output as Markdown:
 raw HTML is not Markdown structure and counts against cleanliness. Where the
@@ -73,94 +87,129 @@ def parse(reply):
     return verdict
 
 
-def ask(model, content):
-    body = json.dumps({"model": model, "max_tokens": 4000, "messages": [{"role": "user", "content": content}]}).encode()
-    request = urllib.request.Request(URL, body, {"Content-Type": "application/json", "Authorization": "Bearer egress"})
-    for attempt in range(4):
-        try:
-            with urllib.request.urlopen(request, timeout=600) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            if error.code not in (429, 500, 502, 503, 504) or attempt == 3:
-                raise RuntimeError(f"HTTP {error.code}: {error.read()[:300].decode('utf-8', 'replace')}") from error
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == 3:
-                raise
-        time.sleep(20 * (attempt + 1))
+def ask(model, folder, prompt, timeout):
+    command = [
+        "claude", "-p", prompt, "--output-format", "json", "--model", model,
+        "--tools", "Read", "--allowedTools", "Read", "--setting-sources", "",
+        "--disable-slash-commands", "--strict-mcp-config", "--no-session-persistence",
+    ]
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED_ENV}
+    done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True, timeout=timeout)
+    if done.returncode != 0:
+        raise RuntimeError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1])
+    answer = json.loads(done.stdout)
+    if answer.get("is_error") or not answer.get("result"):
+        raise RuntimeError(f"no verdict: {str(answer.get('result'))[:200]}")
+    return answer
 
 
-def judge(work, model, doc, first, second):
+def judge(work, model, doc, first, second, timeout):
     pages = sorted((work / "truth" / doc).glob("page-*.png"))
     outputs = {tool: read_output(work, tool, doc) for tool in (first, second)}
     row = {"doc": doc, "format": doc.split("-")[0], "first": first, "second": second, "model": model}
     scores = {tool: dict.fromkeys(DIMENSIONS, 1) for tool in outputs}
     if not pages or all(text is None for text in outputs.values()):
         return row | {"scores": scores, "skipped": "no pages" if not pages else "both outputs empty"}
-    content = [{"type": "text", "text": PROMPT.format(pages=len(pages))}]
-    for page in pages:
-        encoded = base64.b64encode(page.read_bytes()).decode()
-        content.append({"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded}"}})
-    a, b = (clip(outputs[tool] or NO_OUTPUT) for tool in (first, second))
-    content.append({"type": "text", "text": f"<output-A>\n{a}\n</output-A>\n\n<output-B>\n{b}\n</output-B>"})
-    start = time.time()
-    answer = ask(model, content)
-    seconds = time.time() - start
-    verdict = parse(answer["choices"][0]["message"]["content"])
+    with tempfile.TemporaryDirectory(prefix="judge-") as name:
+        folder = Path(name).resolve()
+        for page in pages:
+            shutil.copy(page, folder / page.name)
+        for letter, tool in (("a", first), ("b", second)):
+            (folder / f"{letter}.md").write_text(clip(outputs[tool] or NO_OUTPUT))
+        prompt = PROMPT.format(pages=", ".join(str(folder / page.name) for page in pages), a=folder / "a.md", b=folder / "b.md")
+        start = time.time()
+        for attempt in range(2):
+            try:
+                answer = ask(model, folder, prompt, timeout)
+                verdict = parse(answer["result"])
+                break
+            except (RuntimeError, ValueError, KeyError, TypeError, json.JSONDecodeError, subprocess.TimeoutExpired) as error:
+                if attempt == 1:
+                    raise RuntimeError(f"{type(error).__name__}: {error}"[:300]) from error
+        seconds = time.time() - start
     usage = answer.get("usage") or {}
-    tokens_in, tokens_out = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
     for tool, side in ((first, "a"), (second, "b")):
         if outputs[tool] is not None:
             scores[tool] = verdict[side]
-    winner = {"A": first, "B": second, "tie": "tie"}[verdict["winner"]]
     return row | {
         "scores": scores,
-        "winner": winner,
+        "winner": {"A": first, "B": second, "tie": "tie"}[verdict["winner"]],
         "reason": verdict.get("reason", ""),
-        "tokens_in": tokens_in,
-        "tokens_out": tokens_out,
+        "tokens_in": sum(usage.get(key, 0) for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+        "tokens_out": usage.get("output_tokens", 0),
         "seconds": round(seconds, 1),
-        "cost_usd": (tokens_in * PRICE_IN + tokens_out * PRICE_OUT) / 1e6,
+        "turns": answer.get("num_turns"),
+        "cost_usd": answer.get("total_cost_usd", 0),
     }
+
+
+def work_dirs(root):
+    return [root] if (root / "truth").is_dir() else sorted(path for path in root.iterdir() if (path / "truth").is_dir())
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("work", type=Path)
-    parser.add_argument("pair")
-    parser.add_argument("ids", nargs="+")
-    parser.add_argument("--model", default=os.environ.get("JUDGE_MODEL", "claude-sonnet-5-5"))
-    parser.add_argument("--budget-usd", type=float)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--tools")
+    parser.add_argument("--limit", type=int, help="judge only the first N documents, round-robin across formats")
+    parser.add_argument("--model", default="claude-opus-5-5")
     parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--timeout", type=int, default=600, help="seconds per call")
+    parser.add_argument("--max-calls", type=int)
+    parser.add_argument("--max-minutes", type=float)
     args = parser.parse_args()
-    tool_a, tool_b = args.pair.split(",")
-    path = args.work / "results" / "judge.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    earlier = [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
-    done = {(row["doc"], row["first"], row["second"]) for row in earlier}
-    spent = [sum(row.get("cost_usd", 0) for row in earlier)]
+    if shutil.which("claude") is None:
+        sys.exit("judge.py needs Claude Code (`claude`) on the PATH and logged in")
+
+    tools = args.tools.split(",") if args.tools else [name for name, spec in TOOLS["tools"].items() if spec["kind"] != "baseline"]
+    tools = [name for name in tools if name != "parser"]
+    dirs = work_dirs(args.root)
+    per_format = {fmt: [(work, doc.name) for work in dirs for doc in sorted((work / "truth").iterdir()) if doc.name.startswith(fmt + "-")] for fmt in TOOLS["formats"]}
+    docs = []
+    for position in range(max(map(len, per_format.values()), default=0)):
+        docs += [found[position] for found in per_format.values() if position < len(found)]
+    docs = docs[: args.limit] if args.limit else docs
+    if len(docs) > MAX_UNLIMITED_DOCS and args.max_calls is None:
+        sys.exit(f"judging {len(docs)} documents needs --max-calls; the dry run is at most {MAX_UNLIMITED_DOCS} documents")
+
+    done = {}
+    for work in dirs:
+        path = work / "results" / "judge.jsonl"
+        done[work] = {(row["doc"], row["first"], row["second"]) for row in map(json.loads, path.read_text().splitlines())} if path.exists() else set()
+    tasks = []
+    for tool in tools:
+        formats = set(TOOLS["tools"][tool]["formats"]) & set(TOOLS["tools"]["parser"]["formats"])
+        for work, doc in docs:
+            if doc.split("-")[0] in formats:
+                tasks += [(work, doc, first, second) for first, second in (("parser", tool), (tool, "parser")) if (doc, first, second) not in done[work]]
+    if args.max_calls is not None:
+        tasks = tasks[: args.max_calls]
+    deadline = time.time() + args.max_minutes * 60 if args.max_minutes else None
     lock = threading.Lock()
+    counts = {"parsed": 0, "failed": 0, "stopped": 0}
 
     def one(task):
-        doc, first, second = task
-        with lock:
-            if args.budget_usd is not None and spent[0] >= args.budget_usd:
-                print(json.dumps({"doc": doc, "first": first, "skipped": "budget reached"}), flush=True)
-                return
+        work, doc, first, second = task
+        if deadline and time.time() > deadline:
+            with lock:
+                counts["stopped"] += 1
+            return
         try:
-            row = judge(args.work, args.model, doc, first, second)
+            row = judge(work, args.model, doc, first, second, args.timeout)
+            target = "judge.jsonl"
         except Exception as error:
             row = {"doc": doc, "first": first, "second": second, "error": f"{error}"[:300]}
+            target = "judge-failures.jsonl"
+        row["workers"] = args.workers
         with lock:
-            spent[0] += row.get("cost_usd", 0)
-            if "error" not in row:
-                with path.open("a") as file:
-                    file.write(json.dumps(row) + "\n")
+            counts["failed" if target == "judge-failures.jsonl" else "parsed"] += 1
+            with (work / "results" / target).open("a") as file:
+                file.write(json.dumps(row) + "\n")
         print(json.dumps({key: value for key, value in row.items() if key != "scores"}), flush=True)
 
-    tasks = [(doc, first, second) for doc in args.ids for first, second in ((tool_a, tool_b), (tool_b, tool_a))]
     with concurrent.futures.ThreadPoolExecutor(args.workers) as pool:
-        list(pool.map(one, [task for task in tasks if task not in done]))
-    print(f"judge spent ${spent[0]:.4f} in total, model {args.model}")
+        list(pool.map(one, tasks))
+    print(f"judged {counts['parsed']} calls, {counts['failed']} failed, {counts['stopped']} not started (time limit), model {args.model}")
 
 
 main()
