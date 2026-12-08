@@ -1,0 +1,80 @@
+{
+  "formats": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"],
+  "uv": "0.13.9",
+  "exclude_newer": "2026-11-24T00:00:00Z",
+  "tools": {
+    "parser": {
+      "kind": "example",
+      "timing": "in-process",
+      "version": "this checkout",
+      "formats": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"]
+    },
+    "anydoc": {
+      "kind": "example",
+      "timing": "in-process",
+      "version": "0.2.5",
+      "sha256": "ae154cb7eea57f6844f090210f08b3609daf6bceea680daab472c54eb8a9bf56",
+      "formats": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"]
+    },
+    "docling": {
+      "kind": "library",
+      "timing": "in-process",
+      "package": "docling-slim[format-docx,format-xlsx,format-pptx,format-opendocument]",
+      "version": "2.152.0",
+      "formats": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"]
+    },
+    "markitdown": {
+      "kind": "library",
+      "timing": "in-process",
+      "package": "markitdown[docx,xlsx,pptx]",
+      "version": "0.1.9",
+      "formats": ["docx", "xlsx", "pptx"]
+    },
+    "unstructured": {
+      "kind": "library",
+      "timing": "in-process",
+      "package": "unstructured[docx,pptx,xlsx,odt,rtf]",
+      "version": "0.27.37",
+      "model": "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+      "model_sha256": "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
+      "formats": ["docx", "xlsx", "pptx", "odt", "rtf"]
+    },
+    "kreuzberg": {
+      "kind": "library",
+      "timing": "in-process",
+      "package": "kreuzberg",
+      "version": "4.10.4",
+      "formats": ["docx", "xlsx", "pptx", "odt", "ods", "rtf"]
+    },
+    "mammoth": {
+      "kind": "library",
+      "timing": "in-process",
+      "package": "mammoth",
+      "version": "1.13.0",
+      "formats": ["docx"]
+    },
+    "pandoc": {
+      "kind": "process",
+      "timing": "process spawn",
+      "version": "3.14",
+      "sha256": "c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8",
+      "argv": ["pandoc", "--sandbox", "-t", "gfm", "--wrap=none", "{file}"],
+      "output": "stdout",
+      "formats": ["docx", "xlsx", "pptx", "odt", "rtf"]
+    },
+    "libreoffice": {
+      "kind": "process",
+      "timing": "process spawn",
+      "version": "26.8.3",
+      "sha256": "e7cd3538e85818ff9dd9bb65386769fde927011242aace5a144989f4000dcabf",
+      "argv": ["soffice", "-env:UserInstallation=file:///tmp/lo-convert-profile", "--headless", "--convert-to", "md", "--outdir", "{out}", "{file}"],
+      "output": "file",
+      "formats": ["docx", "odt", "rtf"]
+    },
+    "text": {
+      "kind": "baseline",
+      "version": "pdftotext of the LibreOffice PDF",
+      "formats": ["docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf"]
+    }
+  }
+}
