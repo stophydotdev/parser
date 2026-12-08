@@ -60,6 +60,11 @@ jobs:
     permissions:
       id-token: write
     steps:
+      - uses: actions/checkout@v5
+      - name: Tag matches the package version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' bindings/python/Cargo.toml | head -1)
+          test "python-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
       - uses: actions/download-artifact@v8
         with:
           path: dist
