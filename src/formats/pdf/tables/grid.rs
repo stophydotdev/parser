@@ -1,5 +1,5 @@
-use super::paths::{Rule, Shade, merge};
-use super::{Item, Region, SNAP, segments, text, visual_rows};
+use super::paths::{Rule, Shade};
+use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
 /// Column edges from left to right and row edges from top to bottom, with the
@@ -12,9 +12,7 @@ pub(super) struct Grid {
 }
 
 /// Grids of crossing rules, with grids of alternately shaded rows stacked into one.
-pub(super) fn grids(rules: &[Rule]) -> Vec<Grid> {
-    let horizontal = merge(rules.iter().filter(|rule| rule.horizontal).copied());
-    let vertical = merge(rules.iter().filter(|rule| !rule.horizontal).copied());
+pub(super) fn grids((horizontal, vertical): (Vec<Rule>, Vec<Rule>)) -> Vec<Grid> {
     let offset = horizontal.len();
     let mut sets = Sets::new(offset + vertical.len());
     for (h, across) in horizontal.iter().enumerate() {
@@ -24,27 +22,31 @@ pub(super) fn grids(rules: &[Rule]) -> Vec<Grid> {
             }
         }
     }
-    let mut grids = Vec::new();
-    for members in sets.groups() {
-        let (hs, vs): (Vec<usize>, Vec<usize>) =
-            members.into_iter().partition(|&index| index < offset);
-        if hs.len() >= 2 && vs.len() >= 2 {
-            grids.push(Grid::new(
-                hs.iter().map(|&index| horizontal[index]).collect(),
-                vs.iter().map(|&index| vertical[index - offset]).collect(),
-            ));
-        }
-    }
-    grids.sort_by(|a, b| b.ys[0].total_cmp(&a.ys[0]));
+    let mut grids: Vec<Grid> = sets
+        .groups()
+        .into_iter()
+        .filter_map(|members| {
+            let (hs, vs): (Vec<usize>, Vec<usize>) =
+                members.into_iter().partition(|&index| index < offset);
+            (hs.len() >= 2 && vs.len() >= 2).then(|| {
+                Grid::new(
+                    hs.iter().map(|&index| horizontal[index]).collect(),
+                    vs.iter().map(|&index| vertical[index - offset]).collect(),
+                )
+            })
+        })
+        .collect();
+    grids.sort_by(|a, b| b.top().total_cmp(&a.top()));
     let mut stacked: Vec<Grid> = Vec::new();
     for grid in grids {
         match stacked.last_mut() {
             Some(above) if above.stacks_onto(&grid) => {
-                let mut horizontal = std::mem::take(&mut above.horizontal);
-                let mut vertical = std::mem::take(&mut above.vertical);
-                horizontal.extend(grid.horizontal);
-                vertical.extend(grid.vertical);
-                *above = Grid::new(horizontal, vertical);
+                above.horizontal.extend(grid.horizontal);
+                above.vertical.extend(grid.vertical);
+                *above = Grid::new(
+                    std::mem::take(&mut above.horizontal),
+                    std::mem::take(&mut above.vertical),
+                );
             }
             _ => stacked.push(grid),
         }
@@ -54,18 +56,16 @@ pub(super) fn grids(rules: &[Rule]) -> Vec<Grid> {
 
 impl Grid {
     fn new(horizontal: Vec<Rule>, vertical: Vec<Rule>) -> Self {
-        let xs = cluster(
-            vertical
-                .iter()
-                .map(|rule| rule.at)
-                .chain(horizontal.iter().flat_map(|rule| [rule.start, rule.end])),
-        );
-        let mut ys = cluster(
-            horizontal
-                .iter()
-                .map(|rule| rule.at)
-                .chain(vertical.iter().flat_map(|rule| [rule.start, rule.end])),
-        );
+        let edges = |across: &[Rule], along: &[Rule]| {
+            cluster(
+                across
+                    .iter()
+                    .map(|rule| rule.at)
+                    .chain(along.iter().flat_map(|rule| [rule.start, rule.end])),
+            )
+        };
+        let xs = edges(&vertical, &horizontal);
+        let mut ys = edges(&horizontal, &vertical);
         ys.reverse();
         Self {
             xs,
@@ -151,26 +151,6 @@ impl Grid {
             .min(self.ys.len() - 2)
     }
 
-    /// Whether a vertical rule separates columns `column` and `column + 1` in `row`.
-    fn ruled_right(&self, row: usize, column: usize) -> bool {
-        covered(
-            &self.vertical,
-            self.xs[column + 1],
-            self.ys[row + 1],
-            self.ys[row],
-        )
-    }
-
-    /// Whether a horizontal rule separates rows `row` and `row + 1` in `column`.
-    fn ruled_below(&self, row: usize, column: usize) -> bool {
-        covered(
-            &self.horizontal,
-            self.ys[row + 1],
-            self.xs[column],
-            self.xs[column + 1],
-        )
-    }
-
     /// Adds the row just above the grid as a header when its items fall in separate
     /// columns, as when a header sits above the first rule.
     pub(super) fn extend_up(&mut self, items: &[Item]) {
@@ -183,10 +163,6 @@ impl Grid {
         let Some(row) = visual_rows(&above).pop() else {
             return;
         };
-        let font = row
-            .iter()
-            .map(|item| item.span.font_size)
-            .fold(0.0, f32::max);
         let mut columns: Vec<usize> = row
             .iter()
             .map(|item| self.column(item.center_x()))
@@ -195,7 +171,7 @@ impl Grid {
         let contained = row.iter().all(|item| {
             self.column(item.span.x + 1.0) == self.column(item.span.x + item.span.width - 1.0)
         });
-        if row[0].center_y() - top <= font * 2.0
+        if row[0].center_y() - top <= largest_font(&row) * 2.0
             && columns.len() >= 2
             && contained
             && segments(&row, 1.0).len() >= 2
@@ -230,12 +206,14 @@ impl Grid {
     /// separate cells wherever text does not run across them and no box spans them.
     fn layout(&self, items: &[Item], shades: &[Shade]) -> Option<Vec<Vec<Cell>>> {
         let (rows, columns) = (self.ys.len() - 1, self.xs.len() - 1);
+        let mut cells: Vec<Vec<Item>> = vec![Vec::new(); rows * columns];
+        for item in items {
+            cells[self.row(item.center_y()) * columns + self.column(item.center_x())].push(*item);
+        }
+        let ruled_across =
+            |row: usize, x: f32| covered(&self.vertical, x, self.ys[row + 1], self.ys[row]);
         let unruled: Vec<bool> = (0..rows)
-            .map(|row| {
-                self.xs
-                    .iter()
-                    .all(|&x| !covered(&self.vertical, x, self.ys[row + 1], self.ys[row]))
-            })
+            .map(|row| self.xs.iter().all(|&x| !ruled_across(row, x)))
             .collect();
         let crossed = |row: usize, x: f32| {
             items.iter().any(|item| {
@@ -258,50 +236,38 @@ impl Grid {
                     && shade.top > y + SNAP
             })
         };
-        let middle = |pair: &[f32]| f32::midpoint(pair[0], pair[1]);
-        let mut layout = Layout::new(rows, columns);
-        for item in items {
-            layout.place(
-                self.row(item.center_y()),
-                self.column(item.center_x()),
-                *item,
-            );
-        }
+        let mut sets = Sets::new(rows * columns);
         for row in 0..rows {
             for column in 0..columns {
+                let cell = row * columns + column;
                 if column + 1 < columns {
                     let x = self.xs[column + 1];
                     let soft = unruled[row] || !hard(&self.vertical, x);
-                    let both = layout.holds(row, column) && layout.holds(row, column + 1);
-                    let separate = self.ruled_right(row, column)
+                    let both = !cells[cell].is_empty() && !cells[cell + 1].is_empty();
+                    let middle = f32::midpoint(self.ys[row], self.ys[row + 1]);
+                    let separate = ruled_across(row, x)
                         || (both && !crossed(row, x))
-                        || (soft && !crossed(row, x) && !shaded(x, middle(&self.ys[row..row + 2])));
+                        || (soft && !crossed(row, x) && !shaded(x, middle));
                     if !separate {
-                        layout.join((row, column), (row, column + 1));
+                        sets.join(cell, cell + 1);
                     }
                 }
                 if row + 1 < rows {
                     let y = self.ys[row + 1];
-                    let separate = self.ruled_below(row, column)
-                        || (!hard(&self.horizontal, y)
-                            && !crossed_below(column, y)
-                            && !shaded(middle(&self.xs[column..column + 2]), y));
+                    let middle = f32::midpoint(self.xs[column], self.xs[column + 1]);
+                    let separate =
+                        covered(&self.horizontal, y, self.xs[column], self.xs[column + 1])
+                            || (!hard(&self.horizontal, y)
+                                && !crossed_below(column, y)
+                                && !shaded(middle, y));
                     if !separate {
-                        layout.join((row, column), (row + 1, column));
+                        sets.join(cell, cell + columns);
                     }
                 }
             }
         }
-        layout.rows()
+        table(&mut sets, cells, rows, columns)
     }
-}
-
-/// Basic grid cells, the merged regions they belong to, and the text in each.
-struct Layout<'a> {
-    rows: usize,
-    columns: usize,
-    sets: Sets,
-    items: Vec<Vec<Item<'a>>>,
 }
 
 /// A merged region's first and last rows and columns, and its text.
@@ -313,105 +279,80 @@ struct Merged<'a> {
     items: Vec<Item<'a>>,
 }
 
-impl<'a> Layout<'a> {
-    fn new(rows: usize, columns: usize) -> Self {
-        Self {
-            rows,
-            columns,
-            sets: Sets::new(rows * columns),
-            items: vec![Vec::new(); rows * columns],
-        }
-    }
-
-    fn join(&mut self, a: (usize, usize), b: (usize, usize)) {
-        self.sets
-            .join(a.0 * self.columns + a.1, b.0 * self.columns + b.1);
-    }
-
-    fn place(&mut self, row: usize, column: usize, item: Item<'a>) {
-        self.items[row * self.columns + column].push(item);
-    }
-
-    fn holds(&self, row: usize, column: usize) -> bool {
-        !self.items[row * self.columns + column].is_empty()
-    }
-
-    /// Rows of merged regions, without rows and columns where no region starts with
-    /// text. Regions without text stay single cells.
-    fn rows(mut self) -> Option<Vec<Vec<Cell>>> {
-        let mut regions: Vec<Merged> = Vec::new();
-        for members in self.sets.groups() {
-            let at = |index: usize| (index / self.columns, index % self.columns);
-            if members.iter().all(|&index| self.items[index].is_empty()) {
-                regions.extend(members.into_iter().map(|index| {
-                    let (row, column) = at(index);
-                    Merged {
-                        top: row,
-                        left: column,
-                        bottom: row,
-                        right: column,
-                        items: Vec::new(),
-                    }
-                }));
-                continue;
-            }
-            let mut region = Merged {
-                top: usize::MAX,
-                left: usize::MAX,
-                bottom: 0,
-                right: 0,
-                items: Vec::new(),
-            };
-            for index in members {
-                let (row, column) = at(index);
-                region.top = region.top.min(row);
-                region.bottom = region.bottom.max(row);
-                region.left = region.left.min(column);
-                region.right = region.right.max(column);
-                region.items.append(&mut self.items[index]);
-            }
-            regions.push(region);
-        }
-        let starts = |count: usize, start: fn(&Merged) -> usize| {
-            let used: Vec<bool> = (0..count)
-                .map(|index| {
-                    regions
-                        .iter()
-                        .any(|region| start(region) == index && !region.items.is_empty())
-                })
-                .collect();
-            prefix(&used)
+/// Rows of the merged regions of a `rows` by `columns` grid of `cells`, without rows
+/// and columns where no region starts with text. Regions without text stay single cells.
+fn table(
+    sets: &mut Sets,
+    mut cells: Vec<Vec<Item>>,
+    rows: usize,
+    columns: usize,
+) -> Option<Vec<Vec<Cell>>> {
+    let mut regions: Vec<Merged> = Vec::new();
+    for members in sets.groups() {
+        let mut items: Vec<Item> = members
+            .iter()
+            .flat_map(|&index| std::mem::take(&mut cells[index]))
+            .collect();
+        let groups: Vec<&[usize]> = if items.is_empty() {
+            members.chunks(1).collect()
+        } else {
+            vec![members.as_slice()]
         };
-        let row_index = starts(self.rows, |region| region.top);
-        let column_index = starts(self.columns, |region| region.left);
-        if row_index[self.rows] < 2 || column_index[self.columns] == 0 {
-            return None;
+        for group in groups {
+            let (top, left, bottom, right) = group.iter().fold(
+                (usize::MAX, usize::MAX, 0, 0),
+                |(top, left, bottom, right), &index| {
+                    let (row, column) = (index / columns, index % columns);
+                    (
+                        top.min(row),
+                        left.min(column),
+                        bottom.max(row),
+                        right.max(column),
+                    )
+                },
+            );
+            regions.push(Merged {
+                top,
+                left,
+                bottom,
+                right,
+                items: std::mem::take(&mut items),
+            });
         }
-        let mut cells: Vec<Vec<(usize, Cell)>> = vec![Vec::new(); row_index[self.rows]];
-        for region in regions {
-            let colspan = column_index[region.right + 1] - column_index[region.left];
-            let rowspan = row_index[region.bottom + 1] - row_index[region.top];
-            if colspan > 0 && rowspan > 0 {
-                cells[row_index[region.top]].push((
-                    column_index[region.left],
-                    Cell {
-                        text: text(&region.items),
-                        colspan,
-                        rowspan,
-                    },
-                ));
-            }
-        }
-        Some(
-            cells
-                .into_iter()
-                .map(|mut row| {
-                    row.sort_by_key(|(column, _)| *column);
-                    row.into_iter().map(|(_, cell)| cell).collect()
-                })
-                .collect(),
-        )
     }
+    let (mut row_used, mut column_used) = (vec![false; rows], vec![false; columns]);
+    for region in regions.iter().filter(|region| !region.items.is_empty()) {
+        row_used[region.top] = true;
+        column_used[region.left] = true;
+    }
+    let (row_index, column_index) = (prefix(&row_used), prefix(&column_used));
+    if row_index[rows] < 2 || column_index[columns] == 0 {
+        return None;
+    }
+    let mut table: Vec<Vec<(usize, Cell)>> = vec![Vec::new(); row_index[rows]];
+    for region in regions {
+        let colspan = column_index[region.right + 1] - column_index[region.left];
+        let rowspan = row_index[region.bottom + 1] - row_index[region.top];
+        if colspan > 0 && rowspan > 0 {
+            table[row_index[region.top]].push((
+                column_index[region.left],
+                Cell {
+                    text: text(&region.items),
+                    colspan,
+                    rowspan,
+                },
+            ));
+        }
+    }
+    Some(
+        table
+            .into_iter()
+            .map(|mut row| {
+                row.sort_by_key(|(column, _)| *column);
+                row.into_iter().map(|(_, cell)| cell).collect()
+            })
+            .collect(),
+    )
 }
 
 /// For each index, how many of the earlier entries are set.

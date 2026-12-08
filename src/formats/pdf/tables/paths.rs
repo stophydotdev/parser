@@ -6,14 +6,14 @@ use super::{Item, SNAP};
 /// Strokes and shaded boxes drawn on a page, in PDF user space.
 #[derive(Debug, Default)]
 pub(in crate::formats::pdf) struct Drawing {
-    pub(super) rules: Vec<Rule>,
+    pub(super) horizontal: Vec<Rule>,
+    pub(super) vertical: Vec<Rule>,
     pub(super) shades: Vec<Shade>,
 }
 
 /// A horizontal or vertical line.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rule {
-    pub horizontal: bool,
     /// The y of a horizontal rule or the x of a vertical one.
     pub at: f32,
     pub start: f32,
@@ -39,18 +39,14 @@ pub(in crate::formats::pdf) fn drawing(
 ) -> pdf_oxide::Result<Drawing> {
     let mut drawing = Drawing::default();
     for path in document.extract_paths(index)? {
-        let fill = match (path.stroke_color, path.fill_color) {
-            (None, None) => Some([0.0; 3]),
-            (_, fill) => fill.map(|color| [color.r, color.g, color.b]),
-        };
+        let fill = path.stroke_color.is_none().then(|| {
+            path.fill_color
+                .map_or([0.0; 3], |color| [color.r, color.g, color.b])
+        });
         for points in subpaths(&path.operations) {
-            match (
-                path.stroke_color,
-                fill.and_then(|color| rectangle(&points, color)),
-            ) {
-                (None, Some(shade)) => drawing.shade(shade),
-                (None, None) if fill.is_none() => {}
-                _ => {
+            match fill.and_then(|color| rectangle(&points, color)) {
+                Some(shade) => drawing.shade(shade),
+                None => {
                     for pair in points.windows(2) {
                         drawing.segment(pair[0], pair[1]);
                     }
@@ -88,24 +84,12 @@ impl Drawing {
         drawing
     }
 
-    fn segment(&mut self, from: (f32, f32), to: (f32, f32)) {
-        let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs());
+    fn segment(&mut self, (x0, y0): (f32, f32), (x1, y1): (f32, f32)) {
+        let (dx, dy) = ((x1 - x0).abs(), (y1 - y0).abs());
         if dy < 0.5 && dx >= SNAP {
-            self.rules.push(Rule {
-                horizontal: true,
-                at: f32::midpoint(from.1, to.1),
-                start: from.0.min(to.0),
-                end: from.0.max(to.0),
-                soft: false,
-            });
+            self.horizontal.push(Rule::stroke((y0, y1), (x0, x1)));
         } else if dx < 0.5 && dy >= SNAP {
-            self.rules.push(Rule {
-                horizontal: false,
-                at: f32::midpoint(from.0, to.0),
-                start: from.1.min(to.1),
-                end: from.1.max(to.1),
-                soft: false,
-            });
+            self.vertical.push(Rule::stroke((x0, x1), (y0, y1)));
         }
     }
 
@@ -122,33 +106,42 @@ impl Drawing {
         }
     }
 
-    /// The strokes plus the edges of shaded boxes that hold some but not most of the
-    /// page's text: chart bars hold none and page backgrounds hold everything.
-    pub(super) fn ruling(&self, items: &[Item]) -> Vec<Rule> {
-        let mut rules = self.rules.clone();
+    /// The merged horizontal and vertical strokes plus the edges of shaded boxes that
+    /// hold some but not most of the page's text: chart bars hold none and page
+    /// backgrounds hold everything.
+    pub(super) fn ruling(&self, items: &[Item]) -> (Vec<Rule>, Vec<Rule>) {
+        let (mut horizontal, mut vertical) = (self.horizontal.clone(), self.vertical.clone());
         for shade in &self.shades {
             let inside = items
                 .iter()
                 .filter(|item| shade.contains(item.center_x(), item.center_y()))
                 .count();
             if inside > 0 && inside * 2 <= items.len() {
-                for (horizontal, at, start, end) in [
-                    (true, shade.bottom, shade.left, shade.right),
-                    (true, shade.top, shade.left, shade.right),
-                    (false, shade.left, shade.bottom, shade.top),
-                    (false, shade.right, shade.bottom, shade.top),
-                ] {
-                    rules.push(Rule {
-                        horizontal,
-                        at,
-                        start,
-                        end,
-                        soft: true,
-                    });
-                }
+                let edge = |at, start, end| Rule {
+                    at,
+                    start,
+                    end,
+                    soft: true,
+                };
+                horizontal.push(edge(shade.bottom, shade.left, shade.right));
+                horizontal.push(edge(shade.top, shade.left, shade.right));
+                vertical.push(edge(shade.left, shade.bottom, shade.top));
+                vertical.push(edge(shade.right, shade.bottom, shade.top));
             }
         }
-        rules
+        (merge(horizontal), merge(vertical))
+    }
+}
+
+impl Rule {
+    /// A stroke between two ends, given as their coordinates across and along the rule.
+    fn stroke(across: (f32, f32), along: (f32, f32)) -> Self {
+        Self {
+            at: f32::midpoint(across.0, across.1),
+            start: along.0.min(along.1),
+            end: along.0.max(along.1),
+            soft: false,
+        }
     }
 }
 
@@ -207,30 +200,28 @@ fn rectangle(points: &[(f32, f32)], color: [f32; 3]) -> Option<Shade> {
         let (a, b) = (corners[index], corners[(index + 1) % 4]);
         (a.0 - b.0).abs() < 0.5 || (a.1 - b.1).abs() < 0.5
     });
-    aligned.then(|| Shade {
-        left: corners
-            .iter()
-            .map(|point| point.0)
-            .fold(f32::INFINITY, f32::min),
-        bottom: corners
-            .iter()
-            .map(|point| point.1)
-            .fold(f32::INFINITY, f32::min),
-        right: corners
-            .iter()
-            .map(|point| point.0)
-            .fold(f32::NEG_INFINITY, f32::max),
-        top: corners
-            .iter()
-            .map(|point| point.1)
-            .fold(f32::NEG_INFINITY, f32::max),
+    let (left, bottom, right, top) = corners.iter().fold(
+        (
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        ),
+        |(left, bottom, right, top), &(x, y)| {
+            (left.min(x), bottom.min(y), right.max(x), top.max(y))
+        },
+    );
+    aligned.then_some(Shade {
+        left,
+        bottom,
+        right,
+        top,
         color,
     })
 }
 
 /// Joins collinear rules that touch or overlap.
-pub(super) fn merge(rules: impl Iterator<Item = Rule>) -> Vec<Rule> {
-    let mut rules: Vec<Rule> = rules.collect();
+pub(super) fn merge(mut rules: Vec<Rule>) -> Vec<Rule> {
     rules.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut merged = Vec::new();
     let mut start = 0;
