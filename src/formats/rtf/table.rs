@@ -1,11 +1,22 @@
 use super::pages::{Mark, flatten};
 use crate::ExtractError;
-use crate::model::Block;
 
 /// Word tables have at most 63 cells in a row, so longer row definitions are corrupt.
 const MAX_CELLS: usize = 63;
 /// Cell edges closer than this, in twips, are one column boundary.
 const TOLERANCE: i32 = 30;
+
+/// The most table cells, after laying rows out on their column grid, across one document.
+const MAX_TABLE_CELLS: usize = 1 << 22;
+
+/// Adds `cells` to the document's count of table cells, failing past the limit.
+pub(super) fn count_cells(used: &mut usize, cells: usize) -> Result<(), ExtractError> {
+    *used = used.saturating_add(cells);
+    if *used > MAX_TABLE_CELLS {
+        return Err(ExtractError::TooLarge);
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) enum Merge {
@@ -14,39 +25,21 @@ pub(super) enum Merge {
     Continue,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
-pub(super) struct CellDefinition {
-    /// The cell's right edge in twips, from `\cellx`.
-    right: i32,
-    merge: Merge,
-}
-
 /// A row's cell layout, from `\trowd` and the `\cellx` words that follow it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct RowDefinition {
-    left: i32,
-    cells: Vec<CellDefinition>,
-    next: Merge,
+    pub(super) left: i32,
+    /// Each cell's right edge in twips and whether it continues a merged cell.
+    cells: Vec<(i32, Merge)>,
+    pub(super) next: Merge,
 }
 
 impl RowDefinition {
-    pub(super) fn left(&mut self, left: i32) {
-        self.left = left;
-    }
-
-    /// Marks the next cell as a continuation of a merged cell.
-    pub(super) fn merge(&mut self) {
-        self.next = Merge::Continue;
-    }
-
     pub(super) fn cell(&mut self, right: i32) {
+        let merge = std::mem::take(&mut self.next);
         if self.cells.len() < MAX_CELLS {
-            self.cells.push(CellDefinition {
-                right,
-                merge: self.next,
-            });
+            self.cells.push((right, merge));
         }
-        self.next = Merge::None;
     }
 
     pub(super) fn len(&self) -> usize {
@@ -64,10 +57,9 @@ pub(super) struct Table {
 
 impl Table {
     pub(super) fn end_cell(&mut self) {
+        let cell = std::mem::take(&mut self.cell);
         if self.cells.len() < MAX_CELLS {
-            self.cells.push(std::mem::take(&mut self.cell));
-        } else {
-            self.cell.clear();
+            self.cells.push(cell);
         }
     }
 
@@ -81,9 +73,9 @@ impl Table {
 
     /// Lays the rows out on the column grid that all cell edges form, so that a cell spanning
     /// several columns keeps the cells below it aligned. Empty columns and rows are dropped,
-    /// and a table with one filled cell, such as a box around text, becomes that cell's content. `budget` counts the grid cells
-    /// left for the document.
-    pub(super) fn finish(mut self, budget: &mut usize) -> Result<Vec<Mark>, ExtractError> {
+    /// and a table with one filled cell, such as a box around text, becomes that cell's
+    /// content. `used` counts the grid cells laid out in the document so far.
+    pub(super) fn finish(mut self, used: &mut usize) -> Result<Vec<Mark>, ExtractError> {
         if !self.cells.is_empty() || !self.cell.is_empty() {
             self.end_row(RowDefinition::default());
         }
@@ -98,87 +90,66 @@ impl Table {
         let mut edges: Vec<i32> = self
             .rows
             .iter()
-            .flat_map(|(definition, _)| definition.cells.iter().map(|cell| cell.right))
+            .flat_map(|(definition, _)| definition.cells.iter().map(|(right, _)| *right))
             .collect();
         edges.sort_unstable();
         edges.dedup_by(|edge, kept| edge.saturating_sub(*kept) <= TOLERANCE);
+        let column =
+            |edge: i32| edges.partition_point(|kept| *kept <= edge.saturating_add(TOLERANCE));
         let spans: Vec<Vec<usize>> = self
             .rows
             .iter()
-            .map(|(definition, cells)| spans(definition, cells.len(), &edges))
+            .map(|(definition, cells)| {
+                let mut left = column(definition.left);
+                (0..cells.len())
+                    .map(|index| {
+                        let Some((right, _)) = definition.cells.get(index) else {
+                            return 1;
+                        };
+                        let right = column(*right);
+                        let span = right.saturating_sub(left).max(1);
+                        left = left.max(right);
+                        span
+                    })
+                    .collect()
+            })
             .collect();
         let width = spans
             .iter()
             .map(|row| row.iter().sum::<usize>())
             .max()
             .unwrap_or(0);
-        *budget = budget
-            .checked_sub(width.saturating_mul(spans.len()))
-            .ok_or(ExtractError::TooLarge)?;
-        let grid = self
+        count_cells(used, width.saturating_mul(spans.len()))?;
+        let mut grid: Vec<Vec<String>> = self
             .rows
             .into_iter()
             .zip(spans)
             .map(|((definition, cells), spans)| {
                 let mut row = Vec::with_capacity(width);
-                for ((marks, span), cell) in cells.into_iter().zip(spans).zip(
-                    definition
-                        .cells
-                        .iter()
-                        .map(Some)
-                        .chain(std::iter::repeat(None)),
-                ) {
-                    let merged = cell.is_some_and(|cell| cell.merge == Merge::Continue);
-                    row.push(if merged {
-                        String::new()
-                    } else {
-                        flatten(marks)
+                for (index, (marks, span)) in cells.into_iter().zip(spans).enumerate() {
+                    let merged = definition.cells.get(index).map(|(_, merge)| *merge);
+                    row.push(match merged {
+                        Some(Merge::Continue) => String::new(),
+                        _ => flatten(marks),
                     });
                     row.resize(row.len() + span - 1, String::new());
                 }
+                row.resize(width, String::new());
                 row
             })
             .collect();
-        Ok(block(grid, width).map(Mark::Block).into_iter().collect())
-    }
-}
-
-/// The number of grid columns each of a row's cells covers.
-fn spans(definition: &RowDefinition, cells: usize, edges: &[i32]) -> Vec<usize> {
-    let column = |edge: i32| edges.partition_point(|kept| *kept <= edge.saturating_add(TOLERANCE));
-    let mut left = column(definition.left);
-    (0..cells)
-        .map(|index| {
-            let Some(cell) = definition.cells.get(index) else {
-                return 1;
-            };
-            let right = column(cell.right);
-            let span = right.saturating_sub(left).max(1);
-            left = left.max(right);
-            span
+        let filled: Vec<bool> = (0..width)
+            .map(|column| grid.iter().any(|row| !row[column].is_empty()))
+            .collect();
+        for row in &mut grid {
+            let mut filled = filled.iter();
+            row.retain(|_| filled.next() == Some(&true));
+        }
+        grid.retain(|row| row.iter().any(|cell| !cell.is_empty()));
+        Ok(match grid.as_mut_slice() {
+            [] => Vec::new(),
+            [row] if row.len() == 1 => vec![Mark::Paragraph(std::mem::take(&mut row[0]))],
+            _ => vec![Mark::Table(grid)],
         })
-        .collect()
-}
-
-fn block(mut grid: Vec<Vec<String>>, width: usize) -> Option<Block> {
-    let filled: Vec<bool> = (0..width)
-        .map(|column| {
-            grid.iter()
-                .any(|row| row.get(column).is_some_and(|cell| !cell.is_empty()))
-        })
-        .collect();
-    for row in &mut grid {
-        row.resize(width, String::new());
-        let mut column = 0;
-        row.retain(|_| {
-            column += 1;
-            filled[column - 1]
-        });
-    }
-    grid.retain(|row| row.iter().any(|cell| !cell.is_empty()));
-    match grid.as_mut_slice() {
-        [] => None,
-        [row] if row.len() == 1 => Some(Block::Paragraph(std::mem::take(&mut row[0]))),
-        _ => Some(Block::Table(grid)),
     }
 }

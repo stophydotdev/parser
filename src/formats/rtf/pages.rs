@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::model::{Block, ListItem};
@@ -9,11 +10,13 @@ const MAX_LIST_DEPTH: u8 = 8;
 /// Content in reading order, before it is grouped into pages.
 #[derive(Debug)]
 pub(super) enum Mark {
-    Block(Block),
+    Paragraph(String),
+    Heading(u8, String),
+    Table(Vec<Vec<String>>),
     /// A list item and its left indent.
     Item(ListItem, i32),
     /// A footnote definition, written at the end of its page.
-    Note(Block),
+    Note(String),
     PageBreak,
     /// A short body paragraph that becomes a heading if its font is larger than body text.
     Candidate {
@@ -23,22 +26,23 @@ pub(super) enum Mark {
     },
 }
 
-/// Turns candidates set in a font larger than body text into headings. Their level is the
+/// Groups marks into pages: lists gather their items and footnotes close their page.
+///
+/// Candidates set in a font larger than body text become headings. Their level is the
 /// shallowest styled heading level whose font is no larger, or their size rank when the
-/// document has no styled headings.
-pub(super) fn promote(
-    marks: &mut [Mark],
+/// document has no styled headings. A document title shifts every heading one level down.
+pub(super) fn paginate(
+    marks: Vec<Mark>,
+    endnotes: Vec<String>,
+    title: bool,
     sizes: &HashMap<u16, usize>,
     heading_sizes: &BTreeMap<u8, u16>,
-) {
-    let Some(body) = sizes
+) -> Vec<Vec<Block>> {
+    let body = sizes
         .iter()
-        .max_by_key(|(size, count)| (**count, std::cmp::Reverse(**size)))
-        .map(|(size, _)| u32::from(*size))
-    else {
-        return;
-    };
-    let large = |size: u16| u32::from(size) * 100 >= body * 115;
+        .max_by_key(|(size, count)| (**count, Reverse(**size)))
+        .map(|(size, _)| u32::from(*size));
+    let large = |size: u16| body.is_some_and(|body| u32::from(size) * 100 >= body * 115);
     let mut ranked: Vec<u16> = marks
         .iter()
         .filter_map(|mark| match mark {
@@ -46,69 +50,53 @@ pub(super) fn promote(
             _ => None,
         })
         .collect();
-    ranked.sort_unstable_by(|a, b| b.cmp(a));
+    ranked.sort_unstable_by_key(|size| Reverse(*size));
     ranked.dedup();
-    let deepest = heading_sizes.keys().max().copied();
-    for mark in marks.iter_mut() {
-        let Mark::Candidate {
-            size,
-            heading,
-            paragraph,
-        } = mark
-        else {
-            continue;
-        };
-        let block = if large(*size) {
-            let level = match deepest {
-                Some(deepest) => heading_sizes
-                    .iter()
-                    .filter(|(_, styled)| **styled <= *size)
-                    .map(|(level, _)| *level)
-                    .min()
-                    .unwrap_or(deepest + 1),
-                None => ranked
-                    .iter()
-                    .position(|ranked| ranked == size)
-                    .map_or(1, |rank| u8::try_from(rank + 1).unwrap_or(6)),
-            };
-            Block::Heading {
-                level: level.min(6),
-                text: std::mem::take(heading),
-            }
-        } else {
-            Block::Paragraph(std::mem::take(paragraph))
-        };
-        *mark = Mark::Block(block);
-    }
-}
-
-/// Groups marks into pages: lists gather their items and footnotes close their page.
-/// A document title shifts every heading one level down.
-pub(super) fn paginate(marks: Vec<Mark>, endnotes: Vec<Block>, title: bool) -> Vec<Vec<Block>> {
+    let level = |size: u16| match heading_sizes.keys().max() {
+        Some(deepest) => heading_sizes
+            .iter()
+            .filter(|(_, styled)| **styled <= size)
+            .map(|(level, _)| *level)
+            .min()
+            .unwrap_or(deepest + 1),
+        None => ranked
+            .iter()
+            .position(|ranked| *ranked == size)
+            .map_or(1, |rank| u8::try_from(rank + 1).unwrap_or(6)),
+    };
+    let shifted = |level: u8, text| Block::Heading {
+        level: (level.min(6) + u8::from(title)).min(6),
+        text,
+    };
     let mut pages = Vec::new();
     let mut page = Page::default();
     for mark in marks {
-        match mark {
-            Mark::Block(mut block) => {
-                if let Block::Heading { level, .. } = &mut block
-                    && title
-                {
-                    *level = (*level + 1).min(6);
-                }
-                page.flush_list();
-                page.blocks.push(block);
+        let block = match mark {
+            Mark::Candidate { size, heading, .. } if large(size) => shifted(level(size), heading),
+            Mark::Heading(level, text) => shifted(level, text),
+            Mark::Paragraph(text)
+            | Mark::Candidate {
+                paragraph: text, ..
+            } => Block::Paragraph(text),
+            Mark::Table(rows) => Block::Table(rows),
+            Mark::Item(item, indent) => {
+                page.items.push((item, indent));
+                continue;
             }
-            Mark::Item(item, indent) => page.items.push((item, indent)),
-            Mark::Note(note) => page.notes.push(note),
-            Mark::PageBreak => pages.push(page.finish()),
-            Mark::Candidate { paragraph, .. } => {
-                page.flush_list();
-                page.blocks.push(Block::Paragraph(paragraph));
+            Mark::Note(note) => {
+                page.notes.push(Block::Paragraph(note));
+                continue;
             }
-        }
+            Mark::PageBreak => {
+                pages.push(page.finish());
+                continue;
+            }
+        };
+        page.flush_list();
+        page.blocks.push(block);
     }
     let mut last = page.finish();
-    last.extend(endnotes);
+    last.extend(endnotes.into_iter().map(Block::Paragraph));
     pages.push(last);
     pages
 }
@@ -130,20 +118,16 @@ impl Page {
         let mut indents: Vec<i32> = self.items.iter().map(|(_, indent)| *indent).collect();
         indents.sort_unstable();
         indents.dedup_by(|indent, kept| indent.saturating_sub(*kept) < INDENT_STEP);
-        let items = self
-            .items
-            .drain(..)
-            .map(|(mut item, indent)| {
-                if indents.len() > 1 {
-                    let rank = indents
-                        .partition_point(|kept| *kept <= indent)
-                        .saturating_sub(1);
-                    item.depth = u8::try_from(rank).unwrap_or(u8::MAX).min(MAX_LIST_DEPTH);
-                }
-                item
-            })
-            .collect();
-        self.blocks.push(Block::List(items));
+        let items = self.items.drain(..).map(|(mut item, indent)| {
+            if indents.len() > 1 {
+                let rank = indents
+                    .partition_point(|kept| *kept <= indent)
+                    .saturating_sub(1);
+                item.depth = u8::try_from(rank).unwrap_or(u8::MAX).min(MAX_LIST_DEPTH);
+            }
+            item
+        });
+        self.blocks.push(Block::List(items.collect()));
     }
 
     fn finish(&mut self) -> Vec<Block> {
@@ -159,39 +143,28 @@ pub(super) fn flatten(marks: Vec<Mark>) -> String {
     let mut parts = Vec::new();
     for mark in marks {
         match mark {
-            Mark::Block(
-                Block::Paragraph(text) | Block::Heading { text, .. } | Block::Code { text, .. },
-            )
+            Mark::Paragraph(text)
+            | Mark::Heading(_, text)
             | Mark::Candidate {
                 paragraph: text, ..
-            } => parts.push(text),
-            Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
-                row.into_iter()
-                    .filter(|cell| !cell.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })),
-            Mark::Block(Block::Grid(rows)) => parts.extend(rows.into_iter().map(|row| {
-                row.into_iter()
-                    .map(|cell| cell.text)
-                    .filter(|text| !text.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })),
-            Mark::Block(Block::Quote(blocks)) => parts.push(crate::render::markdown(&blocks)),
-            Mark::Block(Block::List(items)) => {
-                parts.extend(items.iter().map(item_line));
+            } => {
+                parts.push(text);
             }
-            Mark::Item(item, _) => parts.push(item_line(&item)),
-            Mark::Block(Block::Image { alt }) => parts.push(format!("![{alt}]()")),
+            Mark::Table(rows) => parts.extend(rows.into_iter().map(|row| {
+                let cells: Vec<String> = row.into_iter().filter(|cell| !cell.is_empty()).collect();
+                cells.join(" ")
+            })),
+            Mark::Item(item, _) => {
+                parts.push(format!(
+                    "{} {}",
+                    item.label.as_deref().unwrap_or("•"),
+                    item.text
+                ));
+            }
             Mark::Note(_) | Mark::PageBreak => {}
         }
     }
     parts.join(" ").replace('\n', " ")
-}
-
-fn item_line(item: &ListItem) -> String {
-    format!("{} {}", item.label.as_deref().unwrap_or("•"), item.text)
 }
 
 pub(super) fn is_heading_like(text: &str) -> bool {
