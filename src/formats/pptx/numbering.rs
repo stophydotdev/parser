@@ -1,3 +1,5 @@
+use crate::formats::rtf::parser::blocks::roman;
+
 /// An automatic numbering scheme such as `arabicPeriod` or `alphaLcParenR`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Scheme {
@@ -54,8 +56,8 @@ impl Scheme {
                 let letter = char::from(base + ((number - 1) % 26) as u8);
                 std::iter::repeat_n(letter, ((number - 1) / 26 + 1) as usize).collect()
             }
-            Digits::RomanLower => roman(number).to_lowercase(),
-            Digits::RomanUpper => roman(number),
+            Digits::RomanLower => roman(number as usize),
+            Digits::RomanUpper => roman(number as usize).to_uppercase(),
         };
         match self.wrap {
             Wrap::Period => format!("{digits}."),
@@ -63,32 +65,6 @@ impl Scheme {
             Wrap::Parentheses => format!("({digits})"),
         }
     }
-}
-
-fn roman(mut number: u32) -> String {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut text = String::new();
-    for (value, numeral) in NUMERALS {
-        while number >= value {
-            text.push_str(numeral);
-            number -= value;
-        }
-    }
-    text
 }
 
 #[cfg(test)]

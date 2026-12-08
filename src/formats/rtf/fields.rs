@@ -111,7 +111,7 @@ fn arguments(instruction: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn is_safe_url(url: &str) -> bool {
+pub(in crate::formats) fn is_safe_url(url: &str) -> bool {
     let scheme = url
         .split_once(':')
         .map(|(scheme, _)| scheme.to_ascii_lowercase());

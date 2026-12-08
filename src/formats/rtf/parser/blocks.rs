@@ -380,7 +380,7 @@ fn is_bullet(label: &str) -> bool {
     label == "o" || !label.chars().any(char::is_alphanumeric)
 }
 
-fn roman(mut number: usize) -> String {
+pub(in crate::formats) fn roman(mut number: usize) -> String {
     let mut out = String::new();
     for (value, numeral) in [
         (1000, "m"),

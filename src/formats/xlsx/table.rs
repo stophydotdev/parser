@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, HashMap};
 use super::sheet::{Cell, Range, Sheet, Text};
 use super::strings::SharedStrings;
 use super::{Budget, ExtractError};
-use crate::model::{Block, ListItem};
+use crate::formats::ooxml::item;
+use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
 /// Link URLs by the zero-based row and column of the cell they start at.
@@ -74,12 +75,7 @@ fn paragraphs(blocks: &mut Vec<Block>, rows: impl IntoIterator<Item = (Vec<Strin
             blocks.push(Block::Paragraph(text));
             continue;
         }
-        let item = ListItem {
-            depth: 0,
-            ordered: false,
-            label: None,
-            text,
-        };
+        let item = item(0, None, text);
         match blocks.last_mut() {
             Some(Block::List(items)) => items.push(item),
             _ => blocks.push(Block::List(vec![item])),
@@ -88,9 +84,13 @@ fn paragraphs(blocks: &mut Vec<Block>, rows: impl IntoIterator<Item = (Vec<Strin
 }
 
 pub(in crate::formats) fn without_empty_columns(mut table: Vec<Vec<String>>) -> Vec<Vec<String>> {
-    let width = table.first().map_or(0, Vec::len);
+    let width = table.iter().map(Vec::len).max().unwrap_or(0);
     let used: Vec<bool> = (0..width)
-        .map(|column| table.iter().any(|row| !row[column].is_empty()))
+        .map(|column| {
+            table
+                .iter()
+                .any(|row| row.get(column).is_some_and(|cell| !cell.is_empty()))
+        })
         .collect();
     if used.iter().all(|&used| used) {
         return table;
@@ -119,7 +119,7 @@ fn grid(
         mut cells, merges, ..
     } = sheet;
     cells.retain(|cell| {
-        !cell.invisible
+        !cell.look.invisible
             || headers.iter().any(|header| {
                 header.top == cell.row && (header.left..=header.right).contains(&cell.column)
             })
@@ -141,7 +141,7 @@ fn grid(
     )?;
     let emphasized = cells
         .iter()
-        .filter(|cell| cell.emphasis != Emphasis::default())
+        .filter(|cell| cell.look.emphasis != Emphasis::default())
         .count();
     let plain_look = emphasized * 2 > cells.len();
     let mut grid: Vec<Vec<String>> = Vec::with_capacity(rows);
@@ -151,13 +151,13 @@ fn grid(
         if current != Some(cell.row) {
             current = Some(cell.row);
             grid.push(vec![String::new(); columns.len()]);
-            indents.push(cell.indented);
+            indents.push(cell.look.indented);
         }
         let link = links.get(&(cell.row, cell.column)).map(String::as_str);
         let emphasis = if plain_look {
             Emphasis::default()
         } else {
-            cell.emphasis
+            cell.look.emphasis
         };
         let text = match cell.text {
             Text::Shared(index) => match (strings.styled(index), link) {

@@ -1,8 +1,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use super::text::escape;
 use super::xml::{Node, Result, Xml, attr, local, number};
+use crate::formats::ooxml::{escape, item};
 use crate::model::{Block, ListItem};
 
 struct Point {
@@ -102,7 +102,7 @@ fn list(points: &[Point], children: &HashMap<String, Vec<(i64, String)>>) -> Vec
         return points
             .iter()
             .filter(|point| !point.text.is_empty())
-            .map(|point| item(0, &point.text))
+            .map(|point| item(0, None, escape(&point.text)))
             .collect();
     };
     let mut stack = vec![(root.id.as_str(), 0u8, true)];
@@ -114,7 +114,7 @@ fn list(points: &[Point], children: &HashMap<String, Vec<(i64, String)>>) -> Vec
         }
         let mut child_depth = depth;
         if !is_root && let Some(point) = by_id.get(id).filter(|point| !point.text.is_empty()) {
-            items.push(item(depth, &point.text));
+            items.push(item(depth, None, escape(&point.text)));
             child_depth = depth.saturating_add(1);
         }
         for (_, child) in children.get(id).into_iter().flatten().rev() {
@@ -124,15 +124,6 @@ fn list(points: &[Point], children: &HashMap<String, Vec<(i64, String)>>) -> Vec
         }
     }
     items
-}
-
-fn item(depth: u8, text: &str) -> ListItem {
-    ListItem {
-        depth,
-        ordered: false,
-        label: None,
-        text: escape(text),
-    }
 }
 
 #[cfg(test)]

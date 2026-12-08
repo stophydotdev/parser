@@ -1,9 +1,7 @@
 use std::borrow::Cow;
 
-use quick_xml::events::Event;
-
 use super::latex::{FUNCTIONS, delimiter, push_symbol};
-use super::xml::{XmlReader, next, read_text, skip};
+use super::xml::{XmlReader, read_text, scan, skip};
 use crate::ExtractError;
 use crate::formats::ooxml::attr;
 
@@ -43,92 +41,72 @@ fn content(
     if depth > MAX_DEPTH {
         return Err(ExtractError::TooLarge);
     }
-    loop {
-        match next(reader)? {
-            Event::Start(element) => {
-                let name = element.local_name();
-                match name.as_ref() {
-                    "r" => run(reader, latex)?,
-                    "oMath" => {
-                        if !latex.is_empty() {
-                            latex.push_str(" \\\\ ");
-                        }
-                        content(reader, "oMath", latex, depth + 1)?;
-                    }
-                    structure @ ("f" | "sSub" | "sSup" | "sSubSup" | "sPre" | "nary" | "rad"
-                    | "d" | "acc" | "bar" | "func" | "limLow" | "limUpp"
-                    | "groupChr" | "box" | "borderBox" | "phant" | "eqArr" | "m") => {
-                        let structure = structure.to_owned();
-                        let parts = read_parts(reader, &structure, depth + 1)?;
-                        compose(&structure, &parts, latex);
-                    }
-                    _ => skip(reader, &element)?,
+    scan(reader, end, |reader, element, open| {
+        match element.local_name().as_ref() {
+            _ if !open => {}
+            "r" => run(reader, latex)?,
+            "oMath" => {
+                if !latex.is_empty() {
+                    latex.push_str(" \\\\ ");
                 }
+                content(reader, "oMath", latex, depth + 1)?;
             }
-            Event::End(element) if element.local_name().as_ref() == end => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
-            _ => {}
+            structure @ ("f" | "sSub" | "sSup" | "sSubSup" | "sPre" | "nary" | "rad" | "d"
+            | "acc" | "bar" | "func" | "limLow" | "limUpp" | "groupChr" | "box"
+            | "borderBox" | "phant" | "eqArr" | "m") => {
+                let parts = read_parts(reader, structure, depth + 1)?;
+                compose(structure, &parts, latex);
+            }
+            _ => skip(reader, &element)?,
         }
-    }
+        Ok(())
+    })
 }
 
 fn run(reader: &mut XmlReader<'_>, latex: &mut String) -> Result<(), ExtractError> {
-    loop {
-        match next(reader)? {
-            Event::Start(element) if element.local_name().as_ref() == "t" => {
-                for ch in read_text(reader)?.chars() {
-                    push_symbol(latex, ch);
-                }
-            }
-            Event::Start(element) => skip(reader, &element)?,
-            Event::End(element) if element.local_name().as_ref() == "r" => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+    scan(reader, "r", |reader, element, open| {
+        match element.local_name().as_ref() {
+            "t" if open => read_text(reader)?
+                .chars()
+                .for_each(|ch| push_symbol(latex, ch)),
+            _ if open => skip(reader, &element)?,
             _ => {}
         }
-    }
+        Ok(())
+    })
 }
 
 fn read_parts(reader: &mut XmlReader<'_>, end: &str, depth: usize) -> Result<Parts, ExtractError> {
     let mut parts = Parts::default();
-    loop {
-        match next(reader)? {
-            Event::Start(element) => {
-                let name = element.local_name();
-                let name = name.as_ref();
-                let mut latex = String::new();
-                match name {
-                    "e" | "num" | "den" | "sub" | "sup" | "deg" | "fName" | "lim" => {
-                        content(reader, name, &mut latex, depth + 1)?;
-                    }
-                    "mr" => {
-                        let row = read_parts(reader, "mr", depth + 1)?;
-                        parts.elements.push(row.elements.join(" & "));
-                        continue;
-                    }
-                    name if name.ends_with("Pr") => {
-                        properties(reader, name, &mut parts)?;
-                        continue;
-                    }
-                    _ => {
-                        skip(reader, &element)?;
-                        continue;
-                    }
-                }
-                match name {
-                    "num" => parts.numerator = latex,
-                    "den" => parts.denominator = latex,
-                    "sub" | "lim" => parts.lower = latex,
-                    "sup" => parts.upper = latex,
-                    "deg" => parts.degree = latex,
-                    "fName" => parts.name = latex,
-                    _ => parts.elements.push(latex),
-                }
+    scan(reader, end, |reader, element, open| {
+        let name = element.local_name();
+        let name = name.as_ref();
+        let mut latex = String::new();
+        match name {
+            _ if !open => return Ok(()),
+            "e" | "num" | "den" | "sub" | "sup" | "deg" | "fName" | "lim" => {
+                content(reader, name, &mut latex, depth + 1)?;
             }
-            Event::End(element) if element.local_name().as_ref() == end => return Ok(parts),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
-            _ => {}
+            "mr" => {
+                let row = read_parts(reader, "mr", depth + 1)?;
+                parts.elements.push(row.elements.join(" & "));
+                return Ok(());
+            }
+            name if name.ends_with("Pr") => return properties(reader, name, &mut parts),
+            _ => return skip(reader, &element),
         }
-    }
+        match name {
+            "num" => parts.numerator = latex,
+            "den" => parts.denominator = latex,
+            "sub" | "lim" => parts.lower = latex,
+            "sup" => parts.upper = latex,
+            "deg" => parts.degree = latex,
+            "fName" => parts.name = latex,
+            _ => parts.elements.push(latex),
+        }
+        Ok(())
+    })?;
+    Ok(parts)
 }
 
 fn properties(
@@ -136,25 +114,19 @@ fn properties(
     end: &str,
     parts: &mut Parts,
 ) -> Result<(), ExtractError> {
-    loop {
-        match next(reader)? {
-            Event::Start(element) | Event::Empty(element) => {
-                let value = attr(&element, "val").map(Cow::into_owned);
-                match element.local_name().as_ref() {
-                    "chr" => parts.character = value,
-                    "begChr" => parts.begin = value,
-                    "endChr" => parts.close = value,
-                    "sepChr" => parts.separator = value,
-                    "degHide" => parts.hide_degree = value.is_none_or(|value| value != "0"),
-                    "pos" => parts.top = value.as_deref() == Some("top"),
-                    _ => {}
-                }
-            }
-            Event::End(element) if element.local_name().as_ref() == end => return Ok(()),
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+    scan(reader, end, |_, element, _| {
+        let value = attr(&element, "val").map(Cow::into_owned);
+        match element.local_name().as_ref() {
+            "chr" => parts.character = value,
+            "begChr" => parts.begin = value,
+            "endChr" => parts.close = value,
+            "sepChr" => parts.separator = value,
+            "degHide" => parts.hide_degree = value.is_none_or(|value| value != "0"),
+            "pos" => parts.top = value.as_deref() == Some("top"),
             _ => {}
         }
-    }
+        Ok(())
+    })
 }
 
 fn compose(structure: &str, parts: &Parts, latex: &mut String) {
@@ -263,7 +235,9 @@ fn compose(structure: &str, parts: &Parts, latex: &mut String) {
 #[cfg(test)]
 mod tests {
     use quick_xml::Reader;
+    use quick_xml::events::Event;
 
+    use super::super::xml::next;
     use super::*;
 
     fn convert(xml: &str) -> String {

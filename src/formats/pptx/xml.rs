@@ -5,6 +5,8 @@ use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
+use crate::ExtractError;
+
 /// A pull parser over one XML part that reports only what the converter reads.
 pub(super) struct Xml<'a> {
     reader: Reader<&'a [u8]>,
@@ -20,17 +22,10 @@ pub(super) enum Node<'a> {
     Eof,
 }
 
-/// The part is not well-formed XML.
-#[derive(Debug)]
-pub(super) struct Malformed;
+/// A part that is not well-formed XML is an unreadable presentation part.
+pub(super) type Result<T> = std::result::Result<T, ExtractError>;
 
-impl From<quick_xml::Error> for Malformed {
-    fn from(_: quick_xml::Error) -> Self {
-        Self
-    }
-}
-
-pub(super) type Result<T> = std::result::Result<T, Malformed>;
+pub(super) const MALFORMED: ExtractError = ExtractError::InvalidPresentation;
 
 impl<'a> Xml<'a> {
     pub fn new(text: &'a str) -> Self {
@@ -41,16 +36,18 @@ impl<'a> Xml<'a> {
 
     pub fn next(&mut self) -> Result<Node<'a>> {
         loop {
-            return Ok(match self.reader.read_event()? {
+            return Ok(match self.reader.read_event().map_err(|_| MALFORMED)? {
                 Event::Start(element) => Node::Open(element),
                 Event::Empty(element) => Node::Leaf(element),
                 Event::End(_) => Node::Close,
                 Event::Text(text) => Node::Text(text.xml10_content()),
                 Event::CData(text) => Node::Text(text.xml10_content()),
-                Event::GeneralRef(reference) => Node::Text(match reference.resolve_char_ref()? {
-                    Some(character) => Cow::Owned(character.to_string()),
-                    None => Cow::Borrowed(resolve_predefined_entity(&reference).unwrap_or("")),
-                }),
+                Event::GeneralRef(reference) => {
+                    Node::Text(match reference.resolve_char_ref().map_err(|_| MALFORMED)? {
+                        Some(character) => Cow::Owned(character.to_string()),
+                        None => Cow::Borrowed(resolve_predefined_entity(&reference).unwrap_or("")),
+                    })
+                }
                 Event::Eof => Node::Eof,
                 Event::Comment(_) | Event::Decl(_) | Event::PI(_) | Event::DocType(_) => continue,
             });
@@ -59,7 +56,9 @@ impl<'a> Xml<'a> {
 
     /// Skips the rest of an element whose [`Node::Open`] was just read.
     pub fn skip(&mut self, element: &BytesStart) -> Result<()> {
-        self.reader.read_to_end(element.name())?;
+        self.reader
+            .read_to_end(element.name())
+            .map_err(|_| MALFORMED)?;
         Ok(())
     }
 
@@ -86,7 +85,7 @@ impl<'a> Xml<'a> {
                 Node::Close if depth == 0 => return Ok(()),
                 Node::Close => depth -= 1,
                 Node::Text(_) => {}
-                Node::Eof => return Err(Malformed),
+                Node::Eof => return Err(MALFORMED),
             }
         }
     }
@@ -102,7 +101,7 @@ impl<'a> Xml<'a> {
                 Node::Close if depth == 0 => return Ok(text),
                 Node::Close => depth -= 1,
                 Node::Leaf(_) => {}
-                Node::Eof => return Err(Malformed),
+                Node::Eof => return Err(MALFORMED),
             }
         }
     }

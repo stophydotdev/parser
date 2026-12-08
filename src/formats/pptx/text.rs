@@ -1,7 +1,7 @@
 use super::numbering::Scheme;
 use super::slide::{Bullet, Level, Paragraph, Run, Style};
-use crate::formats::ooxml::Relationships;
-use crate::model::{Block, ListItem};
+use crate::formats::ooxml::{Relationships, item, item_line};
+use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
 /// Whether a hyperlink goes to a web page or a mail address.
@@ -74,12 +74,7 @@ pub(super) fn text_blocks(
             }
             blocks.push(Block::Paragraph(text));
         } else {
-            items.push(ListItem {
-                depth: paragraph.level,
-                ordered: label.is_some(),
-                label,
-                text,
-            });
+            items.push(item(paragraph.level, label, text));
         }
     }
     if !items.is_empty() {
@@ -174,20 +169,9 @@ pub(super) fn cell_text(paragraphs: &[Paragraph], links: &Relationships) -> Stri
     for block in blocks {
         match block {
             Block::Paragraph(text) => parts.push(text),
-            Block::List(items) => parts.extend(
-                items
-                    .into_iter()
-                    .map(|item| format!("{} {}", item.label.as_deref().unwrap_or("•"), item.text)),
-            ),
+            Block::List(items) => parts.extend(items.iter().map(item_line)),
             _ => {}
         }
     }
     parts.join(" ")
-}
-
-/// Text as Markdown that shows it literally.
-pub(super) fn escape(text: &str) -> String {
-    let mut inline = Inline::default();
-    inline.text(text, Emphasis::default());
-    inline.finish()
 }

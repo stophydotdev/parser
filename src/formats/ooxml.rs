@@ -4,12 +4,15 @@ use std::io::{self, BufReader, Cursor, Read};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-use quick_xml::events::{BytesStart, Event};
+use quick_xml::escape::resolve_predefined_entity;
+use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use zip::ZipArchive;
 use zip::read::ZipFile;
 
 use crate::ExtractError;
+use crate::model::ListItem;
+use crate::render::{Emphasis, Inline};
 
 /// The most XML a package may inflate, across all parts.
 pub(super) const MAX_INFLATED: u64 = 512 << 20;
@@ -121,6 +124,13 @@ impl Relationships {
             .find(|relationship| relationship.id == id && relationship.external == external)
             .map(|relationship| relationship.target.as_str())
     }
+}
+
+/// Whether `bytes` is a package whose content types declare a main part of `kind`.
+pub(super) fn detect(bytes: &[u8], kind: Kind) -> bool {
+    Package::open(bytes, kind)
+        .and_then(|mut package| package.main_part())
+        .is_ok_and(|main| main.is_some())
 }
 
 impl<'a> Package<'a> {
@@ -325,6 +335,37 @@ pub(super) fn attr<'e>(element: &'e BytesStart<'_>, name: &str) -> Option<Cow<'e
         .flatten()
         .find(|attribute| attribute.key.local_name().as_ref() == name)
         .and_then(|attribute| attribute.normalized_value(XmlVersion::Implicit1_0).ok())
+}
+
+/// Appends the text of a character or predefined entity reference, or nothing for any other.
+pub(super) fn push_reference(output: &mut String, reference: &BytesRef<'_>) {
+    if let Ok(Some(char)) = reference.resolve_char_ref() {
+        output.push(char);
+    } else if let Some(text) = resolve_predefined_entity(reference) {
+        output.push_str(text);
+    }
+}
+
+/// Text as Markdown that shows it literally.
+pub(super) fn escape(text: &str) -> String {
+    let mut inline = Inline::default();
+    inline.text(text, Emphasis::default());
+    inline.finish()
+}
+
+/// A list item, numbered when it has a label.
+pub(super) fn item(depth: u8, label: Option<String>, text: String) -> ListItem {
+    ListItem {
+        depth,
+        ordered: label.is_some(),
+        label,
+        text,
+    }
+}
+
+/// A list item on one line, after its label or a bullet.
+pub(super) fn item_line(item: &ListItem) -> String {
+    format!("{} {}", item.label.as_deref().unwrap_or("•"), item.text)
 }
 
 /// Resolves a relationship target against the source part's directory.

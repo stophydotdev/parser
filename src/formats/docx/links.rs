@@ -59,27 +59,12 @@ pub(super) fn resolve_all(
 fn resolve_block(block: &mut Block, targets: &HashMap<&str, &str>) {
     match block {
         Block::Heading { text, .. } | Block::Paragraph(text) => resolve(text, targets),
-        Block::List(items) => {
-            for item in items {
-                resolve(&mut item.text, targets);
-            }
-        }
         Block::Table(rows) => {
             for cell in rows.iter_mut().flatten() {
                 resolve(cell, targets);
             }
         }
-        Block::Grid(rows) => {
-            for cell in rows.iter_mut().flatten() {
-                resolve(&mut cell.text, targets);
-            }
-        }
-        Block::Quote(blocks) => {
-            for block in blocks {
-                resolve_block(block, targets);
-            }
-        }
-        Block::Image { .. } | Block::Code { .. } => {}
+        _ => {}
     }
 }
 
