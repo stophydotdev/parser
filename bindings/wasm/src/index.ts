@@ -19,13 +19,19 @@ export type Output = "markdown" | "html" | "text";
 export type ParsedPage = {
   number: number;
   content: string;
+  /** The page has no text but is mostly images, as a scan is; only OCR can read it. */
+  needsOcr: boolean;
 };
 
 export type ParsedDocument = {
   format: Format;
   output: Output;
+  /** The title from the document's metadata, never from its body. */
+  title: string | null;
   totalPages: number;
   pages: ParsedPage[];
+  /** Absolute link URLs in document order, filled for web pages when `links` is set. */
+  links: string[];
 };
 
 export type ParseOptions = {
@@ -34,6 +40,8 @@ export type ParseOptions = {
   baseUrl?: string;
   /** Converts only a web page's main content. Defaults to true. */
   mainContent?: boolean;
+  /** Collects the document's links into `links`. */
+  links?: boolean;
 };
 
 export async function parse(
@@ -61,6 +69,7 @@ export async function parse(
       pages?.end,
       options.baseUrl,
       options.mainContent ?? true,
+      options.links ?? false,
     ),
   );
 }

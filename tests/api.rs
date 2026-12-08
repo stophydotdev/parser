@@ -56,11 +56,14 @@ fn documents_serialize_in_camel_case() {
         serde_json::json!({
             "format": "csv",
             "output": "markdown",
+            "title": null,
             "totalPages": 1,
             "pages": [{
                 "number": 1,
-                "content": "| id | name |\n| --- | --- |\n| 1 | Ada |\n| 2 | Grace |\n| 3 | Edsger |"
-            }]
+                "content": "| id | name |\n| --- | --- |\n| 1 | Ada |\n| 2 | Grace |\n| 3 | Edsger |",
+                "needsOcr": false
+            }],
+            "links": []
         })
     );
 }

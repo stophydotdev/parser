@@ -8,8 +8,9 @@ pub fn parse_document(
     end: Option<u32>,
     base_url: Option<String>,
     main_content: bool,
+    links: bool,
 ) -> Result<String, JsError> {
-    let mut options = Options::new().main_content(main_content);
+    let mut options = Options::new().main_content(main_content).links(links);
     match (start, end) {
         (None, None) => {}
         (Some(start), Some(end)) => options = options.pages(start as usize..=end as usize),

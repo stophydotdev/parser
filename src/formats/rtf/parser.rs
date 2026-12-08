@@ -24,10 +24,12 @@ const MAX_TABLE_CELLS: usize = 1 << 22;
 const MAX_NAME: usize = 256;
 const MAX_LABEL: usize = 64;
 const MAX_PROPERTY: usize = 4096;
+const MAX_TITLE: usize = 1024;
 const MAX_LEVELS: usize = 9;
 const DEFAULT_SIZE: u16 = 24;
 
-pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Vec<Block>>, Error> {
+/// The document's pages, and the `\title` its `\info` group declares.
+pub(super) fn parse(bytes: &[u8]) -> Result<(Vec<Vec<Block>>, String), Error> {
     let mut parser = Parser::new(bytes);
     parser.run()?;
     parser.finish()
@@ -54,6 +56,9 @@ enum Destination {
     Property,
     PropertyName,
     PropertyValue,
+    /// The `\info` group, whose only text kept is its title.
+    Info,
+    InfoTitle,
 }
 
 impl Destination {
@@ -68,6 +73,7 @@ impl Destination {
                 | Self::Overrides
                 | Self::Override
                 | Self::Property
+                | Self::Info
         )
     }
 }
@@ -258,6 +264,7 @@ struct Parser<'a> {
     sizes: HashMap<u16, usize>,
     heading_sizes: BTreeMap<u8, u16>,
     title: bool,
+    info_title: String,
     text_bytes: usize,
     cell_budget: usize,
 }
@@ -310,6 +317,7 @@ impl<'a> Parser<'a> {
             sizes: HashMap::new(),
             heading_sizes: BTreeMap::new(),
             title: false,
+            info_title: String::new(),
             text_bytes: 0,
             cell_budget: MAX_TABLE_CELLS,
         }
@@ -344,7 +352,7 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn finish(mut self) -> Result<Vec<Vec<Block>>, Error> {
+    fn finish(mut self) -> Result<(Vec<Vec<Block>>, String), Error> {
         self.flush()?;
         while self.stack.len() > 1 {
             self.close()?;
@@ -354,7 +362,8 @@ impl<'a> Parser<'a> {
         let notes = self.footnotes_waiting.drain(..).map(Mark::Note);
         self.body.marks.extend(notes);
         promote(&mut self.body.marks, &self.sizes, &self.heading_sizes);
-        Ok(paginate(self.body.marks, self.endnotes, self.title))
+        let pages = paginate(self.body.marks, self.endnotes, self.title);
+        Ok((pages, self.info_title))
     }
 
     fn current(&mut self) -> &mut Context {
@@ -540,6 +549,7 @@ impl<'a> Parser<'a> {
             }
             Destination::PropertyName => push_limited(&mut self.property.0, text, MAX_NAME),
             Destination::PropertyValue => push_limited(&mut self.property.1, text, MAX_PROPERTY),
+            Destination::InfoTitle => push_limited(&mut self.info_title, text, MAX_TITLE),
             _ => {}
         }
         Ok(())
@@ -637,6 +647,11 @@ impl<'a> Parser<'a> {
         let current = self.state.destination;
         let root = self.stack.len() <= 1;
         let next = match name {
+            b"title" if current == Destination::Info && self.info_title.is_empty() => {
+                Destination::InfoTitle
+            }
+            _ if current == Destination::Info => return Ok(true),
+            b"info" => Destination::Info,
             b"fonttbl" => Destination::FontTable,
             b"stylesheet" => Destination::Stylesheet,
             b"listtable" => Destination::ListTable,
@@ -938,7 +953,6 @@ fn is_skipped(name: &[u8]) -> bool {
     matches!(
         name,
         b"colortbl"
-            | b"info"
             | b"header"
             | b"headerl"
             | b"headerr"

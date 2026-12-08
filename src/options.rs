@@ -20,6 +20,7 @@ pub struct Options {
     pub(crate) main_content: bool,
     pub(crate) include: Vec<String>,
     pub(crate) exclude: Vec<String>,
+    pub(crate) links: bool,
 }
 
 /// What each page's [`content`](crate::Page::content) is written as.
@@ -52,13 +53,14 @@ impl Default for Options {
             main_content: true,
             include: Vec::new(),
             exclude: Vec::new(),
+            links: false,
         }
     }
 }
 
 impl Options {
-    /// Every page, the format detected from the bytes, Markdown, and only the main content
-    /// of a web page.
+    /// Every page, the format detected from the bytes, Markdown, only the main content of
+    /// a web page, and no links.
     pub fn new() -> Self {
         Self::default()
     }
@@ -116,6 +118,14 @@ impl Options {
     #[must_use]
     pub fn exclude<S: Into<String>>(mut self, selectors: impl IntoIterator<Item = S>) -> Self {
         self.exclude = selectors.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Collects the absolute URLs the document links to in
+    /// [`Document::links`](crate::Document::links).
+    #[must_use]
+    pub fn links(mut self, links: bool) -> Self {
+        self.links = links;
         self
     }
 }

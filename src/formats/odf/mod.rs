@@ -52,7 +52,10 @@ pub(super) fn parse(
         .filter(|(number, _)| range.as_ref().is_none_or(|range| range.contains(number)))
         .map(|(number, blocks)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(crate::Document::new(format, total, pages))
+    Ok(crate::Document {
+        title: document.title(),
+        ..crate::Document::new(format, total, pages)
+    })
 }
 
 /// The pages a document has, and the blocks of those it converted, by page number.

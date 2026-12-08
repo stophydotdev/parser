@@ -51,6 +51,21 @@ pub(super) fn resolve(base: Option<&str>, reference: &str) -> String {
     format!("{scheme}{authority}{}{suffix}", without_dots(&merged))
 }
 
+/// The `href` of a link that leads somewhere: not blank, not a place on the same page, and
+/// not a script.
+pub(super) fn link_target(href: &str) -> Option<&str> {
+    let href = href.trim();
+    let script = href
+        .get(..11)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"));
+    (!href.is_empty() && !href.starts_with('#') && !script).then_some(href)
+}
+
+/// Whether a URL starts with a scheme, so it names a resource without a base.
+pub(super) fn is_absolute(url: &str) -> bool {
+    scheme(url).is_some()
+}
+
 /// Returns the index of the colon that ends a URL's scheme.
 fn scheme(url: &str) -> Option<usize> {
     let colon = url.find(':')?;

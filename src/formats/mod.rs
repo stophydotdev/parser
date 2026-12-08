@@ -9,6 +9,7 @@ mod pdf;
 mod pptx;
 mod rtf;
 mod text;
+mod title;
 mod xlsx;
 
 use crate::{Document, Error, Options, Output};

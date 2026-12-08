@@ -8,7 +8,7 @@ use zip::ZipArchive;
 use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
 use crate::Error;
-use crate::formats::Format;
+use crate::formats::{Format, title};
 
 /// Decompressed XML a package may contain, across all parts.
 const MAX_XML_BYTES: u64 = 512 << 20;
@@ -174,6 +174,17 @@ impl<'a> Document<'a> {
         let source: Box<dyn BufRead + '_> = Box::new(BufReader::with_capacity(1 << 16, limited));
         xml::read(&mut Reader::from_reader(source), styles, body)?;
         Ok(true)
+    }
+
+    /// The title in the document's metadata: `meta.xml` in a package, or the `office:meta`
+    /// that opens a flat document.
+    pub(super) fn title(&mut self) -> Option<String> {
+        match self {
+            Self::Package { archive, .. } => title::dublin_core(&small_entry(archive, "meta.xml")?),
+            Self::Flat(bytes) => {
+                title::dublin_core(bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes))
+            }
+        }
     }
 
     /// The embedded objects of a package, by directory, such as `Object 1`.

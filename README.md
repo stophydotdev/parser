@@ -42,12 +42,13 @@ The format comes from the bytes, not the file name. EPUB is next.
 use parser::{Options, parse_file};
 
 let document = parse_file("report.pdf", &Options::new())?;
+println!("{:?}: {}", document.format, document.title.as_deref().unwrap_or("untitled"));
 for page in &document.pages {
     println!("page {}\n{}", page.number, page.content);
 }
 ```
 
-`parser::parse` takes bytes instead of a path. Chain options to change the defaults: `Options::new().pages(2..=4)` reads a range, `.format(Format::Csv)` names a format the bytes cannot show, and for web pages `.base_url(url)` resolves relative links and `.main_content(false)` keeps the whole page. `document.format` says which format the bytes were read as. A scanned page comes back empty, so you can send just that page to OCR.
+`parser::parse` takes bytes instead of a path. Chain options to change the defaults: `Options::new().pages(2..=4)` reads a range, `.format(Format::Csv)` names a format the bytes cannot show, and for web pages `.base_url(url)` resolves relative links, `.main_content(false)` keeps the whole page, and `.links(true)` lists every link in `document.links`. A scanned page comes back empty with `needs_ocr` set, so you can send just that page to OCR.
 
 From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-process in Bun, Node.js and browsers:
 
@@ -55,7 +56,7 @@ From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-proc
 import { readFile } from "node:fs/promises";
 import { parse } from "parser-wasm";
 
-const { format, pages } = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+const { title, pages } = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
 ## Benchmarks

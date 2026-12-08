@@ -98,7 +98,10 @@ pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> 
             )
         })
         .collect();
-    Ok(Document::new(Format::Pptx, total_pages, pages))
+    Ok(Document {
+        title: package.title(),
+        ..Document::new(Format::Pptx, total_pages, pages)
+    })
 }
 
 /// The slide relationship IDs in presentation order, the master relationship

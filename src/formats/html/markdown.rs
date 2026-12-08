@@ -89,16 +89,9 @@ impl<'a> Renderer<'a> {
             Tag::Br => self.inline.space(Gap::Line),
             Tag::Img => self.image(index),
             Tag::A => {
-                let href = self.document.str(node.value).trim();
-                let mark = if href.is_empty()
-                    || href.starts_with('#')
-                    || href
-                        .get(..11)
-                        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
-                {
-                    Mark::Plain
-                } else {
-                    Mark::Link(url::resolve(self.base, href))
+                let mark = match url::link_target(self.document.str(node.value)) {
+                    Some(href) => Mark::Link(url::resolve(self.base, href)),
+                    None => Mark::Plain,
                 };
                 self.marked(index, mark);
             }

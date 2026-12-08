@@ -5,7 +5,11 @@ mod parse;
 mod tag;
 mod url;
 
-use super::Format;
+use std::collections::HashSet;
+
+use self::parse::Document;
+use self::tag::Tag;
+use super::{Format, title};
 use crate::{Error, Options, Page, decode, render};
 
 const SNIFF_BYTES: usize = 1024;
@@ -69,9 +73,28 @@ pub(super) fn parse(
         &selection.removed,
         base,
     ));
-    Ok(crate::Document::new(
-        Format::Html,
-        1,
-        vec![Page::new(1, markdown)],
-    ))
+    Ok(crate::Document {
+        title: title::clean(document.str(document.title))
+            .or_else(|| title::clean(document.str(document.og_title))),
+        links: if options.links {
+            links(&document, base)
+        } else {
+            Vec::new()
+        },
+        ..crate::Document::new(Format::Html, 1, vec![Page::new(1, markdown)])
+    })
+}
+
+/// The absolute URLs of every link on the page that the Markdown would show as a link,
+/// each once, in document order.
+fn links(document: &Document, base: Option<&str>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    document
+        .nodes
+        .iter()
+        .filter(|node| node.tag == Tag::A)
+        .filter_map(|node| url::link_target(document.str(node.value)))
+        .map(|href| url::resolve(base, href))
+        .filter(|url| url::is_absolute(url) && seen.insert(url.clone()))
+        .collect()
 }

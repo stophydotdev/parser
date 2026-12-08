@@ -124,7 +124,10 @@ pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> 
             Ok(Page::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<_, Error>>()?;
-    Ok(Document::new(Format::Xlsx, total_pages, pages))
+    Ok(Document {
+        title: package.title(),
+        ..Document::new(Format::Xlsx, total_pages, pages)
+    })
 }
 
 /// Resolves a sheet's hyperlinks to the URLs of their external relationships.

@@ -155,6 +155,36 @@ fn the_headline_that_repeats_the_title_is_metadata() {
     let page = markdown(html, &Options::default());
     assert!(page.starts_with("Something happened today"), "{page}");
     assert!(page.contains("\n\n## What comes next\n\n"), "{page}");
+    let document = parse(html.as_bytes(), &Options::new()).unwrap();
+    assert_eq!(document.title.as_deref(), Some("Big news | Daily"));
+}
+
+#[test]
+fn lists_every_link_on_the_page_when_asked() {
+    let html = r##"<html><head><base href="/news/"></head><body><nav><a href="/">Home</a></nav>
+        <article><p>Read <a href="story">the story</a>, <a href="#top">the top</a>,
+        <a href="javascript:void(0)">nothing</a>, <a href=" https://example.org/x ">a source</a>
+        and <a href="mailto:desk@example.com">the desk</a>.</p><a href="story">Again</a></article>
+        </body></html>"##;
+    let options = Options::new().base_url("https://example.com/2024/rain");
+    let document = parse(html.as_bytes(), &options.clone().links(true)).unwrap();
+    assert_eq!(
+        document.links,
+        [
+            "https://example.com/",
+            "https://example.com/news/story",
+            "https://example.org/x",
+            "mailto:desk@example.com",
+        ]
+    );
+    let without = parse(html.as_bytes(), &options).unwrap();
+    assert!(without.links.is_empty());
+    assert_eq!(without.pages, document.pages);
+    let unresolved = parse(html.as_bytes(), &Options::new().links(true)).unwrap();
+    assert_eq!(
+        unresolved.links,
+        ["https://example.org/x", "mailto:desk@example.com"]
+    );
 }
 
 #[test]

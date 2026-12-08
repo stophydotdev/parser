@@ -4,7 +4,7 @@ mod parse;
 use parse::{Document, Entry, Feed, Sitemap};
 use quick_xml::reader::Reader;
 
-use super::{Format, text};
+use super::{Format, text, title};
 use crate::model::Block;
 use crate::{Error, Options, Page, render};
 
@@ -30,12 +30,15 @@ pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<crate::Document, 
     }
     let bytes = text::without_bom(bytes);
     let document = parse::parse(&text::decode(&bytes)).ok_or(Error::InvalidFeed)?;
-    let blocks = match document {
-        Document::Feed(feed) => feed_blocks(&feed),
-        Document::Sitemap(sitemap) => sitemap_blocks(&sitemap),
+    let (blocks, title) = match document {
+        Document::Feed(feed) => (feed_blocks(&feed), title::clean(&feed.title)),
+        Document::Sitemap(sitemap) => (sitemap_blocks(&sitemap), None),
     };
     let page = Page::new(1, render::markdown(&blocks));
-    Ok(crate::Document::new(Format::Feed, 1, vec![page]))
+    Ok(crate::Document {
+        title,
+        ..crate::Document::new(Format::Feed, 1, vec![page])
+    })
 }
 
 fn feed_blocks(feed: &Feed) -> Vec<Block> {

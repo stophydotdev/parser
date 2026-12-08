@@ -97,7 +97,10 @@ pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> 
         .filter(|(_, number)| range.contains(number))
         .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(Document::new(Format::Docx, total_pages, pages))
+    Ok(Document {
+        title: package.title(),
+        ..Document::new(Format::Docx, total_pages, pages)
+    })
 }
 
 fn read(

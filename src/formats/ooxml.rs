@@ -182,6 +182,18 @@ impl<'a> Package<'a> {
             .map(|relationship| relationship.target.clone()))
     }
 
+    /// The title in the package's core properties, read after everything else so that it
+    /// cannot take from the budget the content needs.
+    pub(super) fn title(&mut self) -> Option<String> {
+        let path = self
+            .relationships("")
+            .ok()?
+            .part("core-properties")?
+            .to_owned();
+        let xml = self.text(&path).ok()??;
+        super::title::dublin_core(xml.as_bytes())
+    }
+
     /// Reads a part as text, or `None` when the package has no such part.
     pub(super) fn text(&mut self, name: &str) -> Result<Option<String>, Error> {
         let kind = self.kind;

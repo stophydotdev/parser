@@ -1,6 +1,7 @@
 mod blocks;
 mod headings;
 mod lines;
+mod metadata;
 mod page;
 mod tables;
 
@@ -41,27 +42,32 @@ pub(super) fn parse(pdf: &[u8], options: &Options) -> Result<Document, Error> {
                 _ => Error::PageFailed { page: number },
             };
             let spans = page::spans(&document, number - 1).map_err(failed)?;
+            let scanned = spans.is_empty() && metadata::covered_by_images(&document, number - 1);
             let drawing = tables::drawing(&document, number - 1).map_err(failed)?;
             let bounds = document
                 .get_page_media_box(number - 1)
                 .ok()
                 .map(|(_, bottom, _, top)| (bottom, top));
-            Ok((number, lines::lines(spans), drawing, bounds))
+            Ok((number, lines::lines(spans), drawing, bounds, scanned))
         })
         .collect::<Result<Vec<_>, _>>()?;
     let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, ..)| lines));
     let pages = pages
         .into_par_iter()
-        .map(|(number, lines, drawing, bounds)| {
+        .map(|(number, lines, drawing, bounds, scanned)| {
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
-            Page::new(
+            Page {
                 number,
-                render::markdown(&blocks::blocks(&lines, &tables, &headings)),
-            )
+                content: render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+                needs_ocr: scanned,
+            }
         })
         .collect();
-    Ok(Document::new(Format::Pdf, total_pages, pages))
+    Ok(Document {
+        title: metadata::title(&document),
+        ..Document::new(Format::Pdf, total_pages, pages)
+    })
 }
 
 fn open_error(error: &pdf_oxide::Error) -> Error {

@@ -5,7 +5,7 @@ mod parser;
 mod table;
 mod text;
 
-use super::Format;
+use super::{Format, title};
 use crate::{Document, Error, Options, Page, render};
 
 /// Where the `{\rtf` header starts, after an optional byte order mark and whitespace.
@@ -31,7 +31,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> {
     let range = &options.pages;
     let start = header(bytes).ok_or(Error::InvalidRtf)?;
-    let pages = parser::parse(&bytes[start..])?;
+    let (pages, info_title) = parser::parse(&bytes[start..])?;
     let total_pages = pages.len();
     if let Some(range) = &range
         && *range.end() > total_pages
@@ -48,5 +48,8 @@ pub(super) fn parse(bytes: &[u8], options: &Options) -> Result<Document, Error> 
         .filter(|(_, number)| range.contains(number))
         .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(Document::new(Format::Rtf, total_pages, pages))
+    Ok(Document {
+        title: title::clean(&info_title),
+        ..Document::new(Format::Rtf, total_pages, pages)
+    })
 }

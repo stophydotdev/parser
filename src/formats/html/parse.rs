@@ -50,6 +50,8 @@ pub(super) struct Document {
     pub nodes: Vec<Node>,
     pub text: String,
     pub title: Span,
+    /// The `content` of `<meta property="og:title">`.
+    pub og_title: Span,
     pub base: Span,
 }
 
@@ -71,6 +73,7 @@ pub(super) fn parse(html: &str) -> Document {
             nodes: Vec::with_capacity(html.len() / 40),
             text: String::with_capacity(html.len() / 4),
             title: Span::default(),
+            og_title: Span::default(),
             base: Span::default(),
         },
         stack: vec![0],
@@ -122,6 +125,8 @@ struct Attributes {
     srcset: Option<(usize, usize)>,
     alt: Option<(usize, usize)>,
     aria_hidden: Option<(usize, usize)>,
+    property: Option<(usize, usize)>,
+    content: Option<(usize, usize)>,
     hidden: bool,
 }
 
@@ -267,8 +272,17 @@ impl Parser<'_> {
             | Tag::Html
             | Tag::Head
             | Tag::Body
-            | Tag::Meta
             | Tag::Link => at,
+            Tag::Meta => {
+                if let (Some(property), Some((start, end))) =
+                    (attributes.property, attributes.content)
+                    && self.document.og_title.is_empty()
+                    && src[property.0..property.1].eq_ignore_ascii_case(b"og:title")
+                {
+                    self.document.og_title = self.decoded(start, end, true);
+                }
+                at
+            }
             Tag::Base => {
                 if let Some((start, end)) = attributes.href
                     && self.document.base.is_empty()
@@ -664,6 +678,8 @@ impl Attributes {
                 return;
             }
             b"aria-hidden" => &mut self.aria_hidden,
+            b"property" => &mut self.property,
+            b"content" => &mut self.content,
             _ => return,
         };
         if slot.is_none() {
