@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use super::super::pages::{Mark, flatten, is_heading_like};
-use super::super::table::Table;
+use super::super::table::{Table, count_cells};
 use super::{Destination, Kind, Paragraph, ParagraphFormat, Parser, Style};
 use crate::ExtractError;
-use crate::model::{Block, ListItem};
+use crate::model::ListItem;
 use crate::render::{Emphasis, Inline};
 
 const BULLET: i32 = 23;
@@ -79,7 +81,7 @@ impl Parser<'_> {
             self.footnotes += 1;
             self.footnotes.to_string()
         };
-        let definition = Block::Paragraph(format!("[^{label}]: {text}"));
+        let definition = format!("[^{label}]: {text}");
         if context.kind == Kind::Endnote {
             self.endnotes.push(definition);
         } else {
@@ -146,28 +148,24 @@ impl Parser<'_> {
     }
 
     pub(super) fn end_cell(&mut self, depth: usize) -> Result<(), ExtractError> {
-        let depth_u8 = u8::try_from(depth).unwrap_or(u8::MAX);
-        self.end_paragraph(ParagraphFormat {
-            depth: depth_u8,
-            ..self.state.paragraph
-        })?;
+        self.end_paragraph_in(depth)?;
         self.table(depth).end_cell();
         Ok(())
     }
 
     pub(super) fn end_row(&mut self, depth: usize) -> Result<(), ExtractError> {
-        let depth_u8 = u8::try_from(depth).unwrap_or(u8::MAX);
-        self.end_paragraph(ParagraphFormat {
-            depth: depth_u8,
-            ..self.state.paragraph
-        })?;
+        self.end_paragraph_in(depth)?;
         let definition = self.rows.get(depth - 1).cloned().unwrap_or_default();
-        self.cell_budget = self
-            .cell_budget
-            .checked_sub(definition.len().max(1))
-            .ok_or(ExtractError::TooLarge)?;
+        count_cells(&mut self.cells, definition.len().max(1))?;
         self.table(depth).end_row(definition);
         Ok(())
+    }
+
+    fn end_paragraph_in(&mut self, depth: usize) -> Result<(), ExtractError> {
+        self.end_paragraph(ParagraphFormat {
+            depth: u8::try_from(depth).unwrap_or(u8::MAX),
+            ..self.state.paragraph
+        })
     }
 
     pub(super) fn table(&mut self, depth: usize) -> &mut Table {
@@ -184,7 +182,7 @@ impl Parser<'_> {
             let Some(table) = self.current().tables.pop() else {
                 break;
             };
-            let marks = table.finish(&mut self.cell_budget)?;
+            let marks = table.finish(&mut self.cells)?;
             let parent = self.current().tables.len();
             for mark in marks {
                 self.place(parent, mark);
@@ -251,22 +249,23 @@ impl Parser<'_> {
             .filter(|label| !label.is_empty());
         let style = self.styles.get(&format.style);
         if !paragraph.continued {
-            let title = style.is_some_and(|style| style.title);
-            let heading = format
-                .outline
-                .filter(|outline| *outline < 9)
-                .map(|outline| outline + 1)
-                .or(style.and_then(|style| style.heading));
-            if (title || heading.is_some()) && reads_as_heading(&paragraph.plain) {
+            let styled = style.and_then(|style| style.heading);
+            let level = match styled {
+                Some(0) => Some(0),
+                _ => format
+                    .outline
+                    .filter(|outline| *outline < 9)
+                    .map(|outline| outline + 1)
+                    .or(styled),
+            };
+            if let Some(level) = level
+                && reads_as_heading(&paragraph.plain)
+            {
                 if text.is_empty() {
                     return None;
                 }
-                let level = if title {
-                    0
-                } else {
-                    heading.unwrap_or(1).min(6)
-                };
-                self.title |= title;
+                let level = level.min(6);
+                self.title |= level == 0;
                 self.heading_sizes
                     .entry(level)
                     .or_insert(dominant_size(&paragraph.sizes));
@@ -277,10 +276,10 @@ impl Parser<'_> {
                 }
                 heading.text(&paragraph.plain, Emphasis::default());
                 let heading = heading.finish();
-                return Some(Mark::Block(Block::Heading {
+                return Some(Mark::Heading(
                     level,
-                    text: if heading.is_empty() { text } else { heading },
-                }));
+                    if heading.is_empty() { text } else { heading },
+                ));
             }
             if let Some(item) = self.list_item(format, style, label, &text) {
                 return (!item.text.is_empty()).then_some(Mark::Item(item, format.indent));
@@ -299,13 +298,13 @@ impl Parser<'_> {
             return None;
         }
         if !top {
-            return Some(Mark::Block(Block::Paragraph(text)));
+            return Some(Mark::Paragraph(text));
         }
-        for &(size, count) in &paragraph.sizes {
+        for (&size, &count) in &paragraph.sizes {
             *self.sizes.entry(size).or_default() += count;
         }
         if paragraph.raw || !self.fields.is_empty() || !is_heading_like(&paragraph.plain) {
-            return Some(Mark::Block(Block::Paragraph(text)));
+            return Some(Mark::Paragraph(text));
         }
         let mut heading = Inline::default();
         heading.text(&paragraph.plain, Emphasis::default());
@@ -352,22 +351,14 @@ impl Parser<'_> {
     }
 }
 
-/// The font size that most of a paragraph's text is set in.
-fn dominant_size(sizes: &[(u16, usize)]) -> u16 {
-    let mut sizes = sizes.to_vec();
-    sizes.sort_unstable();
-    let mut best = (0, 0);
-    let mut run = (0, 0);
-    for (size, count) in sizes {
-        run = if run.0 == size {
-            (size, run.1 + count)
-        } else {
-            (size, count)
-        };
-        if run.1 > best.1 {
-            best = run;
-        }
-    }
+/// The font size that most of a paragraph's text is set in, the smallest on a tie.
+fn dominant_size(sizes: &BTreeMap<u16, usize>) -> u16 {
+    let best = sizes.iter().fold(
+        (0, 0),
+        |best, (&size, &count)| {
+            if count > best.1 { (size, count) } else { best }
+        },
+    );
     best.0
 }
 

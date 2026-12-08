@@ -17,6 +17,7 @@ pub(super) enum Token<'a> {
 const MAX_WORD: usize = 32;
 const MAX_DIGITS: usize = 10;
 
+#[derive(Default)]
 pub(super) struct Lexer<'a> {
     bytes: &'a [u8],
     position: usize,
