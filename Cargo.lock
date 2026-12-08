@@ -894,6 +894,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "parser-cli"
+version = "0.1.0"
+dependencies = [
+ "parser",
+ "serde_json",
+]
+
+[[package]]
 name = "parser-wasm"
 version = "0.1.0"
 dependencies = [
