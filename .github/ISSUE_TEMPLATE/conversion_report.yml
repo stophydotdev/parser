@@ -1,0 +1,42 @@
+name: Conversion report
+description: A public document converts to the wrong Markdown.
+title: "conversion: "
+labels: [conversion]
+body:
+  - type: input
+    id: document
+    attributes:
+      label: Document
+      description: A public link to the document. Never share a private or confidential file.
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: Format
+      options: [PDF, Word, PowerPoint, Excel, OpenDocument, RTF, HTML, CSV, RSS or Atom, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: problem
+    attributes:
+      label: What's wrong
+      multiple: true
+      options:
+        - Missing text
+        - Text in the wrong order
+        - Broken or missing table
+        - Wrong or missing heading
+        - Broken list
+        - Garbled characters
+        - Too slow
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: The page, what parser wrote, and what the correct Markdown would be.
+    validations:
+      required: true

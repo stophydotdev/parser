@@ -1,100 +1,149 @@
-# parser
+<h1 align="center">parser</h1>
 
-**PDF text into Markdown, one page at a time.**
+<p align="center">
+  <strong>Documents into page-cited Markdown for AI tools.</strong><br>
+  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV and feeds. Rust, no models, no network.
+</p>
 
-`parser` turns embedded PDF text into Markdown with the original page numbers. Use it for document search or AI tools that cite their sources. It reads the whole PDF by default and accepts a page range when you only need an excerpt.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT"></a>
+  <img src="https://img.shields.io/badge/status-pre--release-orange" alt="pre-release">
+  <img src="https://img.shields.io/badge/opendataloader--bench-%231%20%C2%B7%200.924-2ea44f" alt="#1 on opendataloader-bench">
+</p>
 
-## Web pages
+---
 
-With the default `html` feature, `extract` also reads web pages. Pass the raw HTTP response, with its status line and headers, or just the body. The parser removes chunked framing and gzip, deflate, Brotli or zstd encoding, and picks the character set from the byte order mark, the `Content-Type` header, a `<meta>` tag, or detection. A web page converts to one page of Markdown: the main content, without navigation, sidebars, related links, comments or the headline that repeats the page title.
+- **Most accurate on PDF and web pages.** Overall 0.924 on [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), the highest of 14 engines, ahead of tools that run machine-learning layout models; F1 0.980 on the article extraction benchmark, ahead of Trafilatura and Readability.
+- **Fast without a GPU.** 3.2 ms per PDF on a 4-vCPU cloud box, 2.5x faster than pdf-inspector head to head, and 4x to 6x faster than anydoc on office files.
+- **Cites its pages.** Every page comes back with the number the reader sees: PDF pages, page breaks, slides, sheets. An AI tool can quote page 14 and be right.
+- **Safe on untrusted files.** Every format bounds memory, nesting and decompressed size, and returns an error instead of panicking. No network, no files, no environment variables.
+
+> Pre-release. Nothing is published yet, and the API will change before 0.1.
+
+## Formats
+
+| Format | Files | One page per | What you get |
+|---|---|---|---|
+| PDF | `.pdf` | page | headings, paragraphs, columns in reading order, tables with merged cells |
+| Web pages | HTML, raw HTTP responses | document | the main article only: headings, lists, tables, code, quotes, links, images |
+| Word | `.docx` `.docm` | page break | headings, lists with the source's numbering, tables, links, footnotes |
+| PowerPoint | `.pptx` `.pptm` `.ppsx` | slide | title, nested bullets, tables, chart data, SmartArt, speaker notes |
+| Excel | `.xlsx` `.xlsm` | sheet | tables with values as Excel displays them |
+| OpenDocument | `.odt` `.ods` `.odp` | page break, sheet, slide | the same structure as Word, Excel and PowerPoint |
+| Rich Text | `.rtf` | page break | headings, lists, tables, links, footnotes, legacy code pages and CJK |
+| CSV | `.csv` `.tsv` | 1,000 rows | tables, header repeated on each page |
+| Feeds | RSS, Atom, sitemaps | document | items with titles, links and dates; URL tables |
+
+The format comes from the bytes, not the file name. EPUB is next.
+
+## Use it
 
 ```rust
-use parser::{ExtractOptions, extract};
-
-let options = ExtractOptions {
-    base_url: Some("https://example.com/news/story".into()),
-    ..ExtractOptions::default()
-};
-let markdown = &extract(&response, options)?.pages[0].markdown;
+let document = parser::extract(&bytes, parser::ExtractOptions::default())?;
+for page in &document.pages {
+    println!("page {}\n{}", page.number, page.markdown);
+}
 ```
 
-`base_url` resolves relative links and images. Set `whole_page` to convert everything a reader sees instead of only the main content.
+Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned page comes back empty, so you can send just that page to OCR.
 
-## TypeScript
+From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-process in Bun, Node.js and browsers:
 
 ```ts
 import { readFile } from "node:fs/promises";
 import { extractPdf } from "parser-wasm";
 
-const { pages } = await extractPdf(await readFile("document.pdf"));
+const { pages } = await extractPdf(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
-[Build and install the package](bindings/wasm). It runs Rust in-process in Bun and Node.js. Pass a Blob, ArrayBuffer, or Uint8Array. Add `{ pages: { start: 2, end: 4 } }` to read a range.
+## Benchmarks
 
-## AI SDK tool
+Every number below is measured, and every harness is in this repository so you can run it yourself.
 
-In your app, install `ai` and `zod` alongside `parser-wasm`. Attach the PDF to the tool so the model selects pages from that document.
+### PDF
 
-```ts
-import { readFile } from "node:fs/promises";
-import { extractPdf } from "parser-wasm";
-import { tool } from "ai";
-import { z } from "zod";
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/pdf-benchmark-dark.svg">
+  <img src="assets/pdf-benchmark-light.svg" alt="Overall score on opendataloader-bench: parser 0.924, the highest of 14 engines">
+</picture>
 
-const pdf = await readFile("document.pdf");
-const tools = {
-  readPdf: tool({
-    description: "Read a page range from the attached PDF.",
-    inputSchema: z.object({
-      start: z.number().int().positive(),
-      end: z.number().int().positive(),
-    }),
-    execute: (pages) => extractPdf(pdf, { pages }),
-  }),
-};
-```
+| Engine | Overall | Reading order | Tables | Headings |
+|---|---:|---:|---:|---:|
+| **parser** | **0.924** | **0.948** | 0.899 | **0.869** |
+| opendataloader hybrid | 0.907 | 0.934 | **0.928** | 0.821 |
+| nutrient | 0.885 | 0.925 | 0.708 | 0.819 |
+| docling | 0.882 | 0.898 | 0.887 | 0.824 |
+| pdf-inspector | 0.870 | 0.911 | 0.800 | 0.777 |
+| marker | 0.867 | 0.890 | 0.808 | 0.819 |
+| mineru | 0.835 | 0.857 | 0.873 | 0.759 |
+| opendataloader | 0.831 | 0.902 | 0.489 | 0.739 |
+| pymupdf4llm | 0.735 | 0.885 | 0.401 | 0.424 |
+| markitdown | 0.589 | 0.844 | 0.273 | 0.000 |
 
-Pass `tools` to `generateText` or `streamText`. The tool returns the original page numbers and Markdown.
+200 real-world PDFs, scored 0 to 1 by the benchmark's own evaluator. parser and pdf-inspector ran on our hardware; every other engine's scores come from the predictions its maintainers committed to the benchmark, re-scored with the same evaluator version. Run ours with `bench/score.sh <opendataloader-bench checkout>`.
 
-## Benchmark
+Speed, head to head on one 4-vCPU AMD EPYC cloud machine, both libraries in one Rust process, same 200 files:
 
-| Runtime | Pages extracted | Median | p95 |
-| --- | ---: | ---: | ---: |
-| Native Rust | 64 | 72 ms | 83 ms |
-| Native Rust | 100 | 130 ms | 142 ms |
-| Native Rust | 1,337 · whole document | 1,145 ms | 1,263 ms |
-| Bun with WebAssembly | 64 | 283 ms | 304 ms |
-| Bun with WebAssembly | 100 | 454 ms | 495 ms |
-
-Each row covers 30 extractions from a 1,337-page PDF loaded into memory on a four-CPU AMD EPYC 7713 cloud host. Native Rust extracts pages in parallel across the four cores. WebAssembly has no threads, so it extracts one page at a time. The Bun timings start after the module loads and one warm-up extraction. They include the call into WebAssembly and decoding the result. [Benchmark PDF](https://www.govinfo.gov/content/pkg/USCODE-2023-title5/pdf/USCODE-2023-title5.pdf)
-
-Run the native benchmark on your own PDF with `cargo bench --locked --bench extraction -- file.pdf 64`. Omit the ending page to benchmark the whole document.
+| | parser | pdf-inspector |
+|---|---:|---:|
+| Whole corpus | **0.65 s** | 1.65 s |
+| Per document, median | **2.7 ms** | 4.4 ms |
+| Per document, p95 | **6.3 ms** | 25 ms |
+| Slowest document | **84 ms** | 290 ms |
+| Documents with no output | **0** | 2 |
 
 ### Web pages
 
-`bench/articles.sh` scores main content extraction on the 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark) and prints the benchmark's table, which includes Readability, Trafilatura, newspaper and commercial services.
+| Extractor | F1 | Precision | Recall |
+|---|---:|---:|---:|
+| **parser** | **0.980** | 0.972 | 0.987 |
+| rs-trafilatura | 0.970 | 0.951 | 0.990 |
+| Zyte AutoExtract | 0.970 | 0.984 | 0.956 |
+| Trafilatura 2.0 | 0.958 | 0.938 | 0.978 |
+| Readability.js | 0.947 | 0.914 | 0.982 |
 
-| Extractor | F1 | Precision | Recall | Instructions per median page |
-| --- | ---: | ---: | ---: | ---: |
-| parser | 0.980 | 0.972 | 0.987 | 2.4 million |
-| rs-trafilatura | 0.970 | 0.951 | 0.990 | |
-| Zyte AutoExtract (2019) | 0.970 | 0.984 | 0.956 | |
-| Trafilatura 2.0 | 0.958 | 0.938 | 0.978 | |
-| Readability.js 0.6 | 0.947 | 0.914 | 0.982 | |
+The 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark), scored by its own evaluator against every extractor in its published table. parser takes 2.4 million CPU instructions on the median page, single-threaded. Run it with `bench/articles.sh <checkout>`.
 
-Run it with `bench/articles.sh path/to/article-extraction-benchmark`. Scores use the benchmark's plain text, so the script drops image syntax and link destinations from the Markdown first. The median page takes 2.4 million CPU instructions, single-threaded.
+### Word, Excel, PowerPoint
+
+| Format | parser | anydoc | parser median | anydoc median |
+|---|---:|---:|---:|---:|
+| Word | **79.1** | 76.1 | **4.0 ms** | 16.0 ms |
+| Excel | **72.3** | 65.8 | **13.2 ms** | 55.0 ms |
+| PowerPoint | 62.8 | **69.1** | **2.6 ms** | 16.5 ms |
+
+77 public US-government documents. A blind LLM judge (`gpt-6.2-sol`) compared both tools' Markdown against each document's first six pages rendered by LibreOffice, twice with the positions swapped, on completeness, structure, formatting and cleanliness (0 to 100). Both tools ran on the same 4-vCPU cloud machine. PowerPoint is the one format where we trail; work on it is in progress. Harness, corpus manifest and judge prompt: [`bench/office`](bench/office).
+
+### Rich Text, CSV and feeds
+
+| Format | Result |
+|---|---|
+| Rich Text | 722 of 722 public files convert (Word, LibreOffice, TextEdit, WordPad; Cyrillic and Japanese). 0.2 ms median, 2.5 ms p95. 2,166 corrupted copies: no panics. |
+| CSV | 67 to 150 MB/s single-threaded on 53 to 74 MB public datasets |
+| RSS, Atom, sitemaps | 0.35 to 0.8 ms for typical agency feeds |
+
+These three were measured on a busy 8-core machine, so treat them as conservative. Judged runs come next.
 
 ## How it works
 
-PDF Oxide reads the text and its position on each page. The library uses that layout to assemble readable lines and paragraphs. A scanned page can return empty Markdown, so applications can send it through a separate OCR step.
+Each reader turns its format into one set of blocks: headings, paragraphs, lists, tables, images. One renderer writes them as Markdown, so a table looks the same whether it came from a PDF or a spreadsheet. For PDF, parser takes positioned text from [pdf_oxide](https://crates.io/crates/pdf_oxide), finds columns and table regions from the page geometry, orders the text the way a person reads it, and promotes headings from the document's own font statistics. Pages run in parallel.
 
-## Workspace
+## Layout
 
-- [`src`](src) contains the Rust engine. [`src/formats/pdf`](src/formats/pdf) reads each page in stages: text spans, lines, tables, headings, then blocks that [`src/render.rs`](src/render.rs) writes as Markdown. [`src/formats/html`](src/formats/html) tokenizes a web page in one pass into a flat node list, scores its containers to find the main content, and builds the same blocks; [`src/decode.rs`](src/decode.rs) unwraps HTTP responses first.
-- [`bindings/wasm`](bindings/wasm) packages the engine as WebAssembly for direct TypeScript imports.
-- [`tests`](tests) and [`benches`](benches) hold the regression test and the speed benchmark.
-- [`bench/score.sh`](bench/score.sh) scores the engine on the [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) corpus for reading order, tables, and headings. [`bench/articles.sh`](bench/articles.sh) scores web page extraction.
+- [`src`](src) the library. [`src/formats`](src/formats) has one reader per format; [`src/model.rs`](src/model.rs) is the shared block model and [`src/render.rs`](src/render.rs) the only Markdown writer.
+- [`bindings/wasm`](bindings/wasm) the WebAssembly package for TypeScript.
+- [`bench`](bench) quality benchmarks; [`benches`](benches) speed.
 
 ## Development
 
-The regression test covers whole-document extraction through page 101, page-range selection, and invalid input. Score quality changes with `bench/score.sh path/to/opendataloader-bench`. Run `cargo test --locked --all-features` and `cargo clippy --all-targets --all-features --locked -- -D warnings`. The TypeScript package build checks types and emits declarations. The Rust lint settings follow Stophy's configuration.
+```sh
+cargo fmt --all --check
+cargo clippy --all-targets --all-features --locked -- -D warnings
+cargo test --locked --all-features
+```
+
+[AGENTS.md](AGENTS.md) has the code rules, [CONTRIBUTING.md](CONTRIBUTING.md) the process, and [SECURITY.md](SECURITY.md) how to report a document that crashes or hangs parser.
+
+## License
+
+[MIT](LICENSE). The Stophy name and logo are covered by [TRADEMARK.md](TRADEMARK.md).

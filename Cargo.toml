@@ -6,6 +6,7 @@ resolver = "3"
 name = "parser"
 version = "0.1.0"
 description = "Documents into page-cited Markdown for AI tools."
+license = "MIT"
 edition = "2024"
 rust-version = "1.100"
 publish = false
