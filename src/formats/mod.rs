@@ -16,6 +16,7 @@ mod pptx;
 mod properties;
 mod rtf;
 mod subtitles;
+mod tar;
 mod text;
 mod warc;
 mod xlsx;
@@ -73,6 +74,9 @@ pub enum Format {
     Warc,
     /// A web page saved with its resources in one file (`.mht`, `.mhtml`).
     Mhtml,
+    /// A tar archive, plain or compressed (`.tar`, `.tar.gz`, `.tgz`), whose documents convert
+    /// one after another.
+    Tar,
 }
 
 impl Format {
@@ -105,6 +109,9 @@ impl Format {
         }
         if bytes.starts_with(b"PK\x03\x04") {
             return Some(Self::Zip);
+        }
+        if tar::detect(bytes) {
+            return Some(Self::Tar);
         }
         if warc::detect(bytes) {
             return Some(Self::Warc);
@@ -196,6 +203,7 @@ fn read(
         Some(Format::Zip) => archive::extract(bytes, options),
         Some(Format::Warc) => warc::extract(bytes, options),
         Some(Format::Mhtml) => mhtml::extract(bytes, options),
+        Some(Format::Tar) => tar::extract(bytes, options),
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }?;
     if let Some(

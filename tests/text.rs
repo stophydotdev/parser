@@ -74,3 +74,65 @@ fn archives_convert_each_document_in_order() {
         ]
     );
 }
+
+fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut archive = Vec::new();
+    for (name, data) in files {
+        let mut header = [0u8; 512];
+        header[..name.len()].copy_from_slice(name.as_bytes());
+        header[100..107].copy_from_slice(b"0000644");
+        header[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+        header[156] = b'0';
+        header[257..263].copy_from_slice(b"ustar\0");
+        header[263..265].copy_from_slice(b"00");
+        header[148..156].copy_from_slice(b"        ");
+        let sum: u32 = header.iter().map(|&byte| u32::from(byte)).sum();
+        header[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+        archive.extend_from_slice(&header);
+        archive.extend_from_slice(data);
+        archive.resize(archive.len().next_multiple_of(512), 0);
+    }
+    archive.resize(archive.len() + 1024, 0);
+    archive
+}
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn tar_archives_convert_like_zip_archives_and_gzip_files_convert_their_file() {
+    let bytes = tar(&[
+        ("notes/readme.md", b"# Read me\n\nHello."),
+        ("blob.bin", b"\0\x01\x02"),
+        ("inner.tar", &tar(&[("a.txt", b"nested")])),
+        ("data.csv.gz", &gzip(b"a,b\n1,2\n3,4\n5,6\n")),
+    ]);
+    assert_eq!(Format::detect(&bytes), Some(Format::Tar));
+    let expected = [
+        "# notes/readme.md\n\n# Read me\n\nHello.",
+        "# data.csv.gz\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |",
+    ];
+    assert_eq!(markdown(&bytes), expected);
+    assert_eq!(markdown(&gzip(&bytes)), expected);
+    assert_eq!(markdown(&gzip(b"User-agent: *\n")), ["User-agent: *"]);
+
+    let cut = &bytes[..512 + 10];
+    assert_eq!(Format::detect(cut), Some(Format::Tar));
+    assert!(markdown(cut).is_empty());
+}
+
+#[test]
+fn old_v7_tar_archives_are_recognized_by_their_checksum() {
+    let mut bytes = tar(&[("README", b"Plain words.")]);
+    bytes[257..265].fill(0);
+    bytes[148..156].copy_from_slice(b"        ");
+    let sum: u32 = bytes[..512].iter().map(|&byte| u32::from(byte)).sum();
+    bytes[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+    assert_eq!(Format::detect(&bytes), Some(Format::Tar));
+    assert_eq!(markdown(&bytes), ["# README\n\nPlain words."]);
+    bytes[0] = b'r';
+    assert_ne!(Format::detect(&bytes), Some(Format::Tar));
+}

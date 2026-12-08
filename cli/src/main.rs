@@ -9,13 +9,13 @@ use parser::{ExtractOptions, Format, extract};
 const USAGE: &str = "usage: parser [options] <file | ->
 
 Converts PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB,
-text, Markdown, JSON, XML, subtitles, notebooks, web archives (WARC, MHTML) and ZIP archives to
-Markdown on stdout. `-` reads stdin.
+text, Markdown, JSON, XML, subtitles, notebooks, web archives (WARC, MHTML), ZIP and tar archives, and
+gzip files to Markdown on stdout. `-` reads stdin.
 
 options:
   --pages <a-b>       convert pages a through b (or one page: --pages 3)
   --format <name>     read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed, html, epub,
-                      txt, md, json, xml, srt, vtt, ipynb, zip, warc or mhtml
+                      txt, md, json, xml, srt, vtt, ipynb, zip, tar, warc or mhtml
   --base-url <url>    web page address, for resolving relative links and images
   --whole-page        convert the whole web page, not just its main content
   --include <css>     convert only web page parts matching the selector (repeatable)
@@ -133,6 +133,7 @@ fn format(name: &str) -> Result<Format, String> {
         "srt" | "vtt" | "subtitles" => Format::Subtitles,
         "ipynb" | "notebook" => Format::Notebook,
         "zip" => Format::Zip,
+        "tar" | "tgz" => Format::Tar,
         "warc" => Format::Warc,
         "mhtml" | "mht" => Format::Mhtml,
         _ => return Err(format!("unknown format `{name}`\n\n{USAGE}")),
@@ -155,7 +156,7 @@ mod tests {
     fn names_every_format() {
         for name in [
             "pdf", "DOCX", "xlsx", "pptx", "odt", "ods", "odp", "rtf", "csv", "tsv", "rss", "html",
-            "warc", "mht",
+            "warc", "mht", "tgz",
         ] {
             assert!(format(name).is_ok(), "{name}");
         }
