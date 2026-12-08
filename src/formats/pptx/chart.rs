@@ -209,7 +209,9 @@ fn table(series: &[Series]) -> Option<Vec<Vec<String>>> {
         return None;
     }
     let lookup = |points: &BTreeMap<i64, String>, index: i64| {
-        points.get(&index).map_or_else(String::new, |value| escape(value))
+        points
+            .get(&index)
+            .map_or_else(String::new, |value| escape(value))
     };
     let mut header = vec![String::new()];
     header.extend(

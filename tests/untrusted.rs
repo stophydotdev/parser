@@ -93,6 +93,24 @@ fn pdf_nesting_too_deep_to_parse_is_rejected() {
 }
 
 #[test]
+fn bytes_without_the_pdf_signature_are_not_rebuilt_as_a_pdf() {
+    let mut objects: Vec<u8> = (1..=8)
+        .flat_map(|number| format!("{number} 0 obj\n<< /A 1 >>\n").into_bytes())
+        .collect();
+    objects.extend(format!("{}\n", "x".repeat(63)).repeat(4000).into_bytes());
+    assert_eq!(
+        extract(&objects, ExtractOptions::default()),
+        Err(ExtractError::InvalidPdf)
+    );
+    let mut late = vec![b' '; 1024];
+    late.extend(pdf("", &stream("BT /F1 12 Tf 72 700 Td (Hello) Tj ET")));
+    assert_eq!(
+        extract(&late, ExtractOptions::default()),
+        Err(ExtractError::InvalidPdf)
+    );
+}
+
+#[test]
 fn csv_rows_shorter_than_the_widest_are_not_padded() {
     let mut csv = b"h\n".to_vec();
     csv.extend(b"x,".repeat(100_000));

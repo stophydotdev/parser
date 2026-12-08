@@ -80,8 +80,7 @@ impl Format {
         if rtf::detect(bytes) {
             return Some(Self::Rtf);
         }
-        let head = &bytes[..bytes.len().min(1024)];
-        if head.windows(5).any(|window| window == b"%PDF-") {
+        if pdf::detect(bytes) {
             return Some(Self::Pdf);
         }
         if feed::detect(bytes) {

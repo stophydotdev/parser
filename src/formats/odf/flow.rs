@@ -1152,9 +1152,11 @@ fn text_bytes(blocks: &[Block]) -> usize {
     blocks
         .iter()
         .map(|block| match block {
-            Block::Heading { text, .. } | Block::Paragraph(text) | Block::Image { alt: text } => {
-                text.len()
-            }
+            Block::Heading { text, .. }
+            | Block::Paragraph(text)
+            | Block::Image { alt: text }
+            | Block::Code { text, .. } => text.len(),
+            Block::Quote(blocks) => text_bytes(blocks),
             Block::List(items) => items.iter().map(|item| item.text.len()).sum(),
             Block::Table(rows) => rows.iter().flatten().map(String::len).sum(),
             Block::Grid(rows) => rows.iter().flatten().map(|cell| cell.text.len()).sum(),

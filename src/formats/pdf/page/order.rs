@@ -2,6 +2,10 @@ use super::Span;
 
 /// Gaps narrower than this many ems never separate columns.
 const GUTTER_EMS: f32 = 0.9;
+/// How many times a region may be divided before its rows are read as they are. Real
+/// layouts nest a few levels deep; a split that leaves a region whole would otherwise
+/// recurse until the stack overflows.
+const MAX_DEPTH: usize = 64;
 
 /// Puts a page's spans in reading order.
 pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
@@ -20,7 +24,7 @@ pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
         .then(|| rows.pop())
         .flatten();
     let mut order = header.unwrap_or_default();
-    region(&spans, rows.concat(), &mut order);
+    region(&spans, rows.concat(), &mut order, 0);
     order.extend(footer.into_iter().flatten());
     let mut spans: Vec<Option<Span>> = spans.into_iter().map(Some).collect();
     order
@@ -31,8 +35,8 @@ pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
 
 /// Orders a region. Columns on either side of a gutter are read one after the
 /// other, the rows of a table top to bottom, and the cells of a row in turn.
-fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
-    if ids.len() > 1 {
+fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>, depth: usize) {
+    if ids.len() > 1 && depth < MAX_DEPTH {
         let em = median_font_size(spans, &ids);
         let mut cells = None;
         let mut table = false;
@@ -41,7 +45,7 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
             match sides.layout(spans, em) {
                 Some(Layout::Columns) => {
                     for section in sides.sections(spans) {
-                        region(spans, section, order);
+                        region(spans, section, order, depth + 1);
                     }
                     return;
                 }
@@ -60,7 +64,7 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
         });
         if let Some(parts) = parts {
             for part in parts {
-                region(spans, part, order);
+                region(spans, part, order, depth + 1);
             }
             return;
         }
@@ -491,6 +495,20 @@ mod tests {
 
     fn texts(spans: Vec<Span>) -> Vec<String> {
         spans.into_iter().map(|span| span.text).collect()
+    }
+
+    #[test]
+    fn stops_dividing_columns_that_a_band_of_crossing_lines_swallows() {
+        let mut spans = Vec::new();
+        for line in 0..40 {
+            let y = 1.2 * line as f32;
+            spans.push(span("left", 0.0, y, 150.0, 10.0));
+            spans.push(span("right", 250.0, y, 150.0, 10.0));
+        }
+        for line in 0..7 {
+            spans.push(span("across", 0.0, 8.0 * line as f32, 400.0, 10.0));
+        }
+        assert_eq!(reading_order(spans).len(), 87);
     }
 
     #[test]

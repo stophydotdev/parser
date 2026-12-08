@@ -10,6 +10,13 @@ use rayon::prelude::*;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
+/// Whether the bytes carry the `%PDF-` signature in their first kilobyte, as PDF readers
+/// require. pdf_oxide would otherwise rebuild a cross-reference table from any bytes, and
+/// that rebuild is quadratic in object size, so a misnamed archive can take minutes.
+pub(super) fn detect(bytes: &[u8]) -> bool {
+    memchr::memmem::find(&bytes[..bytes.len().min(1024)], b"%PDF-").is_some()
+}
+
 pub(super) fn extract(
     pdf: &[u8],
     options: ExtractOptions,
@@ -20,6 +27,9 @@ pub(super) fn extract(
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
         return Err(ExtractError::InvalidPageRange);
+    }
+    if !detect(pdf) {
+        return Err(ExtractError::InvalidPdf);
     }
     if nesting::too_deep(pdf) {
         return Err(ExtractError::TooLarge);
