@@ -1,5 +1,5 @@
-use parser::{ExtractOptions, Format, extract};
 use serde::Deserialize;
+use stophy_parser::{ExtractOptions, Format, extract};
 use wasm_bindgen::prelude::*;
 
 /// Converts a document with options written as the JSON of the TypeScript `ExtractOptions`,

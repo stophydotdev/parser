@@ -1,4 +1,4 @@
-use parser::{ExtractOptions, Ocr, extract};
+use stophy_parser::{ExtractOptions, Ocr, extract};
 
 fn pdf(objects: &[String]) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n".to_vec();

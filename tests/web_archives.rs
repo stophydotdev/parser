@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
 
 const PAGE: &str = "<!doctype html><html><head><title>Guide</title></head><body><main><article>\
 <h1>Getting started</h1><p>Install the tool, then read the <a href=\"reference\">reference</a> \

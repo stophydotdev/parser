@@ -11,7 +11,7 @@ name = "parser"
 path = "src/main.rs"
 
 [dependencies]
-parser = { path = "..", features = ["serialization"] }
+stophy-parser = { path = "..", features = ["serialization"] }
 serde_json = "1"
 
 [lints]

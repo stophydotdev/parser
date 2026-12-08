@@ -875,40 +875,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
-name = "parser"
-version = "0.1.0"
-dependencies = [
- "aho-corasick",
- "brotli-decompressor",
- "chardetng",
- "encoding_rs",
- "flate2",
- "memchr",
- "pdf_oxide",
- "quick-xml",
- "rayon",
- "ruzstd",
- "serde",
- "serde_json",
- "thiserror",
- "zip",
-]
-
-[[package]]
 name = "parser-cli"
 version = "0.1.0"
 dependencies = [
- "parser",
  "serde_json",
+ "stophy-parser",
 ]
 
 [[package]]
 name = "parser-wasm"
 version = "0.1.0"
 dependencies = [
- "parser",
  "serde",
  "serde_json",
+ "stophy-parser",
  "wasm-bindgen",
 ]
 
@@ -1281,6 +1261,26 @@ name = "smallvec"
 version = "1.16.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b3dc8af474f516a851ff4bd12db780f948b9250ad37211e4eec0bccea54e01b"
+
+[[package]]
+name = "stophy-parser"
+version = "0.1.0"
+dependencies = [
+ "aho-corasick",
+ "brotli-decompressor",
+ "chardetng",
+ "encoding_rs",
+ "flate2",
+ "memchr",
+ "pdf_oxide",
+ "quick-xml",
+ "rayon",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "zip",
+]
 
 [[package]]
 name = "stringprep"

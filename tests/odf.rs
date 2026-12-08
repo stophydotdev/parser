@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 

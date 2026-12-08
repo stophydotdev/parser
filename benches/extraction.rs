@@ -4,7 +4,7 @@ use std::fs;
 use std::hint::black_box;
 use std::time::Instant;
 
-use parser::{ExtractOptions, extract};
+use stophy_parser::{ExtractOptions, extract};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1).filter(|arg| arg != "--bench");

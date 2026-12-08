@@ -1,4 +1,4 @@
-use parser::{ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, extract};
 
 fn with_format(format: Format) -> ExtractOptions {
     ExtractOptions {

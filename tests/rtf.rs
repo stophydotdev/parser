@@ -1,4 +1,4 @@
-use parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
 
 const FONTS: &str = r"{\fonttbl{\f0\froman\fcharset0 Times New Roman;}{\f1\fswiss\fcharset204 Arial;}{\f2\fnil\fcharset128 MS Mincho;}{\f3\fnil\fcharset2 Symbol;}{\f4\fmodern\fcharset0 Courier New;}}";
 

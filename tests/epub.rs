@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{ExtractError, ExtractOptions, extract};
+use stophy_parser::{ExtractError, ExtractOptions, extract};
 use zip::write::SimpleFileOptions;
 
 fn epub(files: &[(&str, &str)]) -> Vec<u8> {

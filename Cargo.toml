@@ -3,13 +3,18 @@ members = ["bindings/wasm", "cli"]
 resolver = "3"
 
 [package]
-name = "parser"
+name = "stophy-parser"
 version = "0.1.0"
-description = "Documents into page-cited Markdown for AI tools."
+description = "Documents into page-cited Markdown for AI tools: PDF, web pages, Office, OpenDocument, EPUB, archives and more."
 license = "MIT"
 edition = "2024"
 rust-version = "1.100"
-publish = false
+repository = "https://github.com/stophydotdev/parser"
+documentation = "https://docs.rs/stophy-parser"
+readme = "README.md"
+keywords = ["pdf", "markdown", "docx", "html", "extraction"]
+categories = ["parser-implementations", "text-processing", "encoding"]
+include = ["/src", "/README.md", "/LICENSE"]
 
 [features]
 serialization = ["dep:serde"]

@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use parser::{ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, extract};
 use zip::write::SimpleFileOptions;
 
 fn markdown(bytes: &[u8]) -> Vec<String> {

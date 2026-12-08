@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use parser::{ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, extract};
 
 fn markdown(pdf: &[u8]) -> Option<String> {
     let document = extract(pdf, ExtractOptions::default()).ok()?;
