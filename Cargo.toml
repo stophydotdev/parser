@@ -1,5 +1,5 @@
 [workspace]
-members = ["bindings/wasm", "cli"]
+members = ["bindings/python", "bindings/wasm", "cli"]
 resolver = "3"
 
 [package]

@@ -102,6 +102,16 @@ const { pages, outline } = await extract(await readFile("report.pdf"), { pages: 
 const article = await extract(html, { baseUrl: "https://news.example/a", chunkChars: 1500 });
 ```
 
+From Python 3.9 or later, use [the `stophy-parser` package](bindings/python). It takes a path or bytes, the same options as keyword arguments, and returns frozen, typed dataclasses. It releases the GIL while it converts:
+
+```python
+from stophy_parser import extract
+
+document = extract("report.pdf", pages=(2, 4))
+for page in document.pages:
+    print(page.number, page.markdown)
+```
+
 ## Benchmarks
 
 Every number below is measured, and every harness is in this repository so you can run it yourself.
@@ -179,6 +189,7 @@ Each reader turns its format into one set of blocks: headings, paragraphs, lists
 - [`src`](src) the library. [`src/formats`](src/formats) has one reader per format; [`src/model.rs`](src/model.rs) is the shared block model and [`src/render.rs`](src/render.rs) the only Markdown writer.
 - [`cli`](cli) the `parser` command.
 - [`bindings/wasm`](bindings/wasm) the `@stophy/parser` package for TypeScript, through WebAssembly.
+- [`bindings/python`](bindings/python) the Python package.
 - [`bench`](bench) quality benchmarks; [`benches`](benches) speed.
 
 ## Development
