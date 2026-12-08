@@ -4,8 +4,9 @@ use quick_xml::events::BytesStart;
 
 use super::numbering::Scheme;
 use super::xml::{
-    Malformed, Node, Result, Xml, attr, attrs, flag, integer, local, number, prefixed_attr, truthy,
+    MALFORMED, Node, Result, Xml, attr, attrs, flag, integer, local, number, prefixed_attr, truthy,
 };
+use crate::ExtractError;
 
 const MAX_SHAPES: usize = 10_000;
 const MAX_GROUP_DEPTH: usize = 64;
@@ -134,19 +135,9 @@ impl Level {
 
 pub(super) type Levels = [Level; 9];
 
-#[derive(Debug)]
-pub(super) enum Error {
-    Malformed,
-    TooManyShapes,
-}
-
-impl From<Malformed> for Error {
-    fn from(_: Malformed) -> Self {
-        Self::Malformed
-    }
-}
-
-pub(super) fn parse(text: &str) -> std::result::Result<Part, Error> {
+/// Parses a part, which is unreadable when it is malformed and too large when it has
+/// more shapes than the parser follows.
+pub(super) fn parse(text: &str) -> Result<Part> {
     let mut xml = Xml::new(text);
     let mut part = Part::default();
     let mut budget = MAX_SHAPES;
@@ -214,7 +205,7 @@ fn tree(
     depth: usize,
     shapes: &mut Vec<Shape>,
     budget: &mut usize,
-) -> std::result::Result<(), Error> {
+) -> Result<()> {
     let mut transform = outer;
     let mut hidden = false;
     let mut over_limit = false;
@@ -249,9 +240,8 @@ fn tree(
             }
             "grpSp" => {
                 match tree(xml, transform, depth + 1, shapes, budget) {
-                    Ok(()) => {}
-                    Err(Error::TooManyShapes) => over_limit = true,
-                    Err(Error::Malformed) => return Err(Malformed),
+                    Err(ExtractError::TooLarge) => over_limit = true,
+                    result => result?,
                 }
                 true
             }
@@ -271,7 +261,7 @@ fn tree(
         })
     })?;
     if over_limit {
-        return Err(Error::TooManyShapes);
+        return Err(ExtractError::TooLarge);
     }
     Ok(())
 }
@@ -463,7 +453,7 @@ fn levels(xml: &mut Xml) -> Result<Levels> {
                 continue;
             }
             Node::Text(_) => continue,
-            Node::Eof => return Err(Malformed),
+            Node::Eof => return Err(MALFORMED),
         };
         if depth == 0 {
             current = level_index(&element);

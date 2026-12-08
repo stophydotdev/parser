@@ -17,15 +17,13 @@ use self::body::{NoteSet, Notes, Part};
 use self::numbering::{NumberFormat, Numbering};
 use self::styles::Styles;
 use self::xml::next;
-use super::ooxml::{Kind, Package, Relationships, attr};
+use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
-    Package::open(bytes, Kind::Docx)
-        .and_then(|mut package| package.main_part())
-        .is_ok_and(|main| main.is_some())
+    ooxml::detect(bytes, Kind::Docx)
 }
 
 pub(super) fn extract(
@@ -158,30 +156,27 @@ fn notes(
 }
 
 fn note_formats(xml: &str) -> Result<(NumberFormat, NumberFormat), ExtractError> {
-    let mut formats = (NumberFormat::Decimal, NumberFormat::LowerRoman);
-    let mut endnotes = None;
+    let (mut footnotes, mut endnotes) = (NumberFormat::Decimal, NumberFormat::LowerRoman);
+    let mut current = None;
     let mut reader = Reader::from_str(xml);
     loop {
         match next(&mut reader)? {
             Event::Start(element) => match element.local_name().as_ref() {
-                "footnotePr" => endnotes = Some(false),
-                "endnotePr" => endnotes = Some(true),
+                "footnotePr" => current = Some(&mut footnotes),
+                "endnotePr" => current = Some(&mut endnotes),
                 _ => {}
             },
             Event::Empty(element) if element.local_name().as_ref() == "numFmt" => {
-                let format = NumberFormat::parse(&attr(&element, "val").unwrap_or_default());
-                match endnotes {
-                    Some(false) => formats.0 = format,
-                    Some(true) => formats.1 = format,
-                    None => {}
+                if let Some(format) = &mut current {
+                    **format = NumberFormat::parse(&attr(&element, "val").unwrap_or_default());
                 }
             }
             Event::End(element)
                 if matches!(element.local_name().as_ref(), "footnotePr" | "endnotePr") =>
             {
-                endnotes = None;
+                current = None;
             }
-            Event::Eof => return Ok(formats),
+            Event::Eof => return Ok((footnotes, endnotes)),
             _ => {}
         }
     }

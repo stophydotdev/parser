@@ -1,7 +1,5 @@
 use super::links;
 
-const MAX_URL: usize = 2048;
-
 /// Whether a field instruction shows a page number, which the Markdown has no pages for.
 pub(super) fn is_page_number(instruction: &str) -> bool {
     instruction
@@ -74,13 +72,4 @@ pub(super) fn hyperlink_target(instruction: &str) -> Option<String> {
     target
         .map(|target| target.replace("\\\\", "\\"))
         .or_else(|| bookmark.map(links::internal))
-}
-
-pub(super) fn is_safe_url(url: &str) -> bool {
-    let scheme = url
-        .split_once(':')
-        .map(|(scheme, _)| scheme.to_ascii_lowercase());
-    !url.is_empty()
-        && url.len() <= MAX_URL
-        && !matches!(scheme.as_deref(), Some("javascript" | "vbscript" | "data"))
 }

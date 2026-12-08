@@ -16,11 +16,11 @@ pub(super) struct Styles {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Look {
-    emphasis: Emphasis,
-    indented: bool,
+pub(super) struct Look {
+    pub emphasis: Emphasis,
+    pub indented: bool,
     /// Text in its fill color, or white on no fill, such as a placeholder for screen readers.
-    invisible: bool,
+    pub invisible: bool,
 }
 
 impl Styles {
@@ -31,19 +31,7 @@ impl Styles {
             .unwrap_or(&GENERAL)
     }
 
-    pub(super) fn emphasis(&self, style: usize) -> Emphasis {
-        self.look(style).emphasis
-    }
-
-    pub(super) fn invisible(&self, style: usize) -> bool {
-        self.look(style).invisible
-    }
-
-    pub(super) fn indented(&self, style: usize) -> bool {
-        self.look(style).indented
-    }
-
-    fn look(&self, style: usize) -> Look {
+    pub(super) fn look(&self, style: usize) -> Look {
         self.by_style
             .get(style)
             .map_or_else(Look::default, |&(_, look)| look)
@@ -68,8 +56,8 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
     let mut fonts = Vec::new();
     let mut font: Option<(Emphasis, Option<Color>)> = None;
     let mut in_fonts = false;
-    let mut fills: Vec<Option<Option<Color>>> = Vec::new();
-    let mut fill: Option<Option<Option<Color>>> = None;
+    let mut fills = Vec::new();
+    let mut fill = None;
     walk(xml, |tag| match tag {
         Tag::Open(element) => match element.local_name().as_ref() {
             "fonts" => in_fonts = true,
@@ -84,24 +72,24 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
                     *color = Color::read(element);
                 }
             }
-            "fill" => fill = Some(None),
+            "fill" => fill = Some(Fill::None),
             "gradientFill" => {
                 if let Some(fill) = &mut fill {
-                    *fill = Some(None);
+                    *fill = Fill::Pattern;
                 }
             }
             "patternFill" => {
                 if let Some(fill) = &mut fill {
                     *fill = match attr(element, "patternType").as_deref() {
-                        None | Some("none") => None,
-                        Some("solid") => Some(Some(Color::Unknown)),
-                        Some(_) => Some(None),
+                        None | Some("none") => Fill::None,
+                        Some("solid") => Fill::Solid(None),
+                        Some(_) => Fill::Pattern,
                     };
                 }
             }
             "fgColor" => {
-                if let Some(Some(Some(color))) = &mut fill {
-                    *color = Color::read(element).unwrap_or(Color::Unknown);
+                if let Some(Fill::Solid(color)) = &mut fill {
+                    *color = Color::read(element);
                 }
             }
             "numFmt" => {
@@ -143,9 +131,10 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
     let mut parsed: HashMap<u32, usize> = HashMap::new();
     for (id, font, fill, indented) in style_ids {
         let (emphasis, color) = fonts.get(font as usize).cloned().unwrap_or_default();
-        let invisible = match fills.get(fill as usize).cloned().flatten() {
-            None => color.as_ref().is_some_and(Color::is_white),
-            Some(background) => background.is_some() && background == color,
+        let invisible = match fills.get(fill as usize) {
+            None | Some(Fill::None) => color.as_ref().is_some_and(Color::is_white),
+            Some(Fill::Solid(background)) => background.is_some() && *background == color,
+            Some(Fill::Pattern) => false,
         };
         let look = Look {
             emphasis,
@@ -164,13 +153,22 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ExtractError> {
     Ok(styles)
 }
 
+/// A cell's background, as far as telling text from it needs.
+enum Fill {
+    /// No fill, so the sheet's white shows.
+    None,
+    /// A gradient or pattern of mixed colors.
+    Pattern,
+    /// One color, when it is known.
+    Solid(Option<Color>),
+}
+
 /// A font or fill color, as far as telling text from its background needs.
 #[derive(Clone, Debug, PartialEq)]
 enum Color {
     Rgb(String),
     Theme(String, String),
     Indexed(String),
-    Unknown,
 }
 
 impl Color {
@@ -194,7 +192,6 @@ impl Color {
                 theme == "0" && tint.parse::<f64>().map_or(true, |tint| tint > -0.1)
             }
             Self::Indexed(index) => index == "1" || index == "9",
-            Self::Unknown => false,
         }
     }
 }

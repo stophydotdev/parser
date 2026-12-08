@@ -12,18 +12,18 @@ use std::collections::HashMap;
 use rayon::prelude::*;
 
 use self::slide::{Content, Level, Paragraph, Part, Placeholder, Rect, Shape};
-use self::text::{cell_text, escape, heading, own, text_blocks};
+use self::text::{cell_text, heading, own, text_blocks};
 use self::title::{fallback_title, title_span};
 use self::xml::{Node, Xml, local, number, prefixed_attr};
-use super::ooxml::{Kind, Package, Relationships};
+use super::ooxml::{self, Kind, Package, Relationships, escape};
+use super::xlsx::table::without_empty_columns;
 use crate::model::Block;
 use crate::render;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
-    Package::open(bytes, Kind::Pptx)
-        .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
+    ooxml::detect(bytes, Kind::Pptx)
 }
 
 pub(super) fn extract(
@@ -134,6 +134,17 @@ fn read(package: &mut Package, name: &str) -> Result<Option<String>, ExtractErro
     }
 }
 
+/// Parses a slide-like part, treating one that cannot be read or parsed as missing.
+fn parse(package: &mut Package, name: &str) -> Result<Option<Part>, ExtractError> {
+    match read(package, name)?
+        .map(|text| slide::parse(&text))
+        .transpose()
+    {
+        Err(ExtractError::InvalidPresentation) => Ok(None),
+        part => part,
+    }
+}
+
 /// A visible slide with everything it references, ready to compose.
 struct Loaded {
     number: usize,
@@ -147,12 +158,7 @@ struct Loaded {
 }
 
 fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, ExtractError> {
-    let failed = || ExtractError::PageFailed { page: number };
-    let text = read(package, name)?.ok_or_else(failed)?;
-    let part = slide::parse(&text).map_err(|error| match error {
-        slide::Error::TooManyShapes => ExtractError::TooLarge,
-        slide::Error::Malformed => failed(),
-    })?;
+    let part = parse(package, name)?.ok_or(ExtractError::PageFailed { page: number })?;
     if part.hidden {
         return Ok(None);
     }
@@ -194,13 +200,8 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
 }
 
 fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, ExtractError> {
-    let Some(text) = read(package, name)? else {
+    let Some(part) = parse(package, name)? else {
         return Ok(Vec::new());
-    };
-    let part = match slide::parse(&text) {
-        Ok(part) => part,
-        Err(slide::Error::TooManyShapes) => return Err(ExtractError::TooLarge),
-        Err(slide::Error::Malformed) => return Ok(Vec::new()),
     };
     let bodies: Vec<&[Paragraph]> = part
         .shapes
@@ -254,11 +255,7 @@ fn load_templates(
 }
 
 fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template, ExtractError> {
-    let part = match read(package, name)?.map(|text| slide::parse(&text)) {
-        Some(Ok(part)) => part,
-        Some(Err(slide::Error::TooManyShapes)) => return Err(ExtractError::TooLarge),
-        Some(Err(slide::Error::Malformed)) | None => Part::default(),
-    };
+    let part = parse(package, name)?.unwrap_or_default();
     let master = if layout {
         package
             .relationships(name)?
@@ -270,7 +267,8 @@ fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template,
     Ok(Template { part, master })
 }
 
-/// What a slide placeholder inherits from its layout and master.
+/// What a slide placeholder inherits from its layout and master; other shapes inherit nothing.
+#[derive(Default)]
 struct Inherited<'p> {
     layout: Option<&'p Shape>,
     master: Option<&'p Shape>,
@@ -299,9 +297,12 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
         shape.placeholder.as_ref().is_some_and(|placeholder| category(&placeholder.kind) == "title")
             && matches!(&shape.content, Content::Text(paragraphs) if !slide::join(paragraphs).is_empty())
     });
-    let inherited: Vec<Option<Inherited>> = shapes
+    let inherited: Vec<Inherited> = shapes
         .iter()
-        .map(|shape| shape.placeholder.as_ref().map(inherit))
+        .map(|shape| {
+            let placeholder = shape.placeholder.as_ref();
+            placeholder.map_or_else(Inherited::default, inherit)
+        })
         .collect();
     let rects: Vec<Option<Rect>> = shapes
         .iter()
@@ -309,15 +310,15 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
         .map(|(shape, inherited)| {
             shape
                 .rect
-                .or_else(|| inherited.as_ref()?.layout?.rect)
-                .or_else(|| inherited.as_ref()?.master?.rect)
+                .or_else(|| inherited.layout?.rect)
+                .or_else(|| inherited.master?.rect)
         })
         .collect();
     let fallback = if titled {
         None
     } else {
         fallback_title(shapes, &rects, size, |index, paragraph| {
-            resolve(&shapes[index], inherited[index].as_ref(), paragraph)
+            resolve(&shapes[index], &inherited[index], paragraph)
         })
     };
     let mut titles = Vec::new();
@@ -335,7 +336,7 @@ fn compose(slide: &Loaded, templates: &HashMap<String, Template>, size: Rect) ->
             });
             from = count;
         }
-        let inherited = inherited[index].as_ref();
+        let inherited = &inherited[index];
         let rect = rects[index];
         if rect.is_some_and(|rect| off_slide(rect, size)) {
             continue;
@@ -419,7 +420,7 @@ fn content_blocks(
     shape: &Shape,
     content: &Content,
     from: usize,
-    inherited: Option<&Inherited>,
+    inherited: &Inherited,
     slide: &Loaded,
     blocks: &mut Vec<Block>,
 ) {
@@ -429,15 +430,16 @@ fn content_blocks(
             text_blocks(&paragraphs[from..], resolve, &slide.links, blocks);
         }
         Content::Table(rows) => {
-            let rows: Vec<Vec<String>> = rows
+            let rows = rows
                 .iter()
                 .map(|row| {
                     row.iter()
                         .map(|cell| cell_text(cell, &slide.links))
-                        .collect()
+                        .collect::<Vec<_>>()
                 })
+                .filter(|row| row.iter().any(|cell| !cell.is_empty()))
                 .collect();
-            let rows = compact(&rows);
+            let rows = without_empty_columns(rows);
             if !rows.is_empty() {
                 blocks.push(Block::Table(rows));
             }
@@ -456,39 +458,16 @@ fn content_blocks(
 
 /// What a paragraph sets or inherits from its shape's list style and, for a
 /// placeholder, its layout, master, and master text style.
-fn resolve(shape: &Shape, inherited: Option<&Inherited>, paragraph: &Paragraph) -> Level {
+fn resolve(shape: &Shape, inherited: &Inherited, paragraph: &Paragraph) -> Level {
     let index = usize::from(paragraph.level);
-    let mut level = own(paragraph).or(shape.levels[index]);
-    if let Some(inherited) = inherited {
-        let layout = inherited.layout.map(|shape| &shape.levels);
-        let master = inherited.master.map(|shape| &shape.levels);
-        for levels in [layout, master, inherited.styles].into_iter().flatten() {
-            level = level.or(levels[index]);
-        }
-    }
-    level
-}
-
-/// A table without the rows and columns that hold no text, such as the
-/// columns that merged cells cover.
-fn compact(rows: &[Vec<String>]) -> Vec<Vec<String>> {
-    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-    let used: Vec<bool> = (0..columns)
-        .map(|column| {
-            rows.iter()
-                .any(|row| row.get(column).is_some_and(|cell| !cell.is_empty()))
+    let layout = inherited.layout.map(|shape| &shape.levels);
+    let master = inherited.master.map(|shape| &shape.levels);
+    [layout, master, inherited.styles]
+        .into_iter()
+        .flatten()
+        .fold(own(paragraph).or(shape.levels[index]), |level, levels| {
+            level.or(levels[index])
         })
-        .collect();
-    rows.iter()
-        .filter(|row| row.iter().any(|cell| !cell.is_empty()))
-        .map(|row| {
-            row.iter()
-                .zip(&used)
-                .filter(|(_, used)| **used)
-                .map(|(cell, _)| cell.clone())
-                .collect()
-        })
-        .collect()
 }
 
 /// The layout or master placeholder a placeholder inherits from: by index

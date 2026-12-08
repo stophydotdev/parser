@@ -8,6 +8,7 @@ use super::styles::Styles;
 use super::xml::{is_on, next, number, skip};
 use crate::ExtractError;
 use crate::formats::ooxml::attr;
+use crate::formats::rtf::parser::blocks::roman;
 
 const LEVELS: usize = 9;
 /// The longest level text and label kept, so one definition cannot inflate every list item.
@@ -57,11 +58,11 @@ impl NumberFormat {
                 std::iter::repeat_n(letter, ((number - 1) / 26 + 1) as usize).collect()
             }
             Self::LowerRoman | Self::UpperRoman if (1..4000).contains(&number) => {
-                let roman = roman(number);
+                let roman = roman(number as usize);
                 if self == Self::UpperRoman {
-                    roman
+                    roman.to_ascii_uppercase()
                 } else {
-                    roman.to_ascii_lowercase()
+                    roman
                 }
             }
             Self::Ordinal => {
@@ -82,32 +83,6 @@ impl NumberFormat {
             _ => number.to_string(),
         }
     }
-}
-
-fn roman(mut number: u32) -> String {
-    const NUMERALS: [(u32, &str); 13] = [
-        (1000, "M"),
-        (900, "CM"),
-        (500, "D"),
-        (400, "CD"),
-        (100, "C"),
-        (90, "XC"),
-        (50, "L"),
-        (40, "XL"),
-        (10, "X"),
-        (9, "IX"),
-        (5, "V"),
-        (4, "IV"),
-        (1, "I"),
-    ];
-    let mut output = String::new();
-    for (value, numeral) in NUMERALS {
-        while number >= value {
-            output.push_str(numeral);
-            number -= value;
-        }
-    }
-    output
 }
 
 #[derive(Clone, Debug, Default)]

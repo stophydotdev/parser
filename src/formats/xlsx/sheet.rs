@@ -3,12 +3,11 @@ use std::borrow::Cow;
 use quick_xml::events::{BytesStart, Event};
 
 use super::numfmt;
-use super::strings::{SharedStrings, push_clean, push_reference};
-use super::styles::Styles;
+use super::strings::{SharedStrings, push_clean};
+use super::styles::{Look, Styles};
 use super::xml::{truthy, xml_error};
 use super::{Budget, ExtractError};
-use crate::formats::ooxml::{Xml, attr};
-use crate::render::Emphasis;
+use crate::formats::ooxml::{Xml, attr, push_reference};
 
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1_048_576;
@@ -18,9 +17,7 @@ pub(super) struct Cell {
     pub row: u32,
     pub column: u32,
     pub text: Text,
-    pub emphasis: Emphasis,
-    pub invisible: bool,
-    pub indented: bool,
+    pub look: Look,
 }
 
 /// Cell text; shared strings stay indexes so repeated long strings cost nothing until rendered.
@@ -227,9 +224,7 @@ impl State {
                 row: cell.row,
                 column: cell.column,
                 text,
-                emphasis: context.styles.emphasis(cell.style),
-                invisible: context.styles.invisible(cell.style),
-                indented: context.styles.indented(cell.style),
+                look: context.styles.look(cell.style),
             });
         }
         Ok(())

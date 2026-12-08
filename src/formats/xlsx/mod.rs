@@ -14,7 +14,7 @@ use strings::SharedStrings;
 use styles::Styles;
 use xml::{Tag, walk};
 
-use super::ooxml::{Kind, Package, Relationships, attr};
+use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
@@ -26,8 +26,7 @@ const MAX_URL: usize = 2048;
 
 /// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
-    Package::open(bytes, Kind::Xlsx)
-        .is_ok_and(|mut package| matches!(package.main_part(), Ok(Some(_))))
+    ooxml::detect(bytes, Kind::Xlsx)
 }
 
 /// Converts each visible worksheet, in workbook order, to one page.
@@ -91,7 +90,7 @@ pub(super) fn extract(
                 None => sheet::Sheet::default(),
             };
             let invisible =
-                !sheet.tables.is_empty() && sheet.cells.iter().any(|cell| cell.invisible);
+                !sheet.tables.is_empty() && sheet.cells.iter().any(|cell| cell.look.invisible);
             let own = if sheet.links.is_empty() && !sheet.drawn && !invisible {
                 Relationships::default()
             } else {

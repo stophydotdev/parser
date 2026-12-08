@@ -1,7 +1,7 @@
-mod fields;
+pub(super) mod fields;
 mod lexer;
 pub(super) mod pages;
-mod parser;
+pub(super) mod parser;
 mod table;
 mod text;
 

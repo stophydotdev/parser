@@ -4,18 +4,19 @@ use std::collections::{BTreeMap, HashMap};
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
-use super::fields::{hyperlink_target, is_page_label, is_page_number, is_safe_url};
+use super::fields::{hyperlink_target, is_page_label, is_page_number};
 use super::numbering::{Counters, Marker, NumberFormat, Numbering};
 use super::pages::{Mark, paginate, promote};
 use super::styles::{
     ParagraphProperties, RunProperties, Section, Style, Styles, read_paragraph_properties,
     read_run_properties, read_section,
 };
-use super::xml::{XmlReader, is_on, next, number, read_text, skip};
+use super::xml::{Source, XmlReader, is_on, next, number, read_text, scan, skip};
 use super::{links, math};
 use crate::ExtractError;
-use crate::formats::ooxml::{Relationships, attr};
-use crate::model::{Block, ListItem};
+use crate::formats::ooxml::{Relationships, attr, escape, item, item_line};
+use crate::formats::rtf::fields::is_safe_url;
+use crate::model::Block;
 use crate::render::{self, Emphasis, Inline};
 
 /// The deepest nesting of tables and text boxes the parser follows.
@@ -191,20 +192,15 @@ enum Kind {
     Body,
 }
 
-#[derive(Debug, Default)]
-struct Field {
-    instruction: String,
-    result: bool,
-    link: bool,
+/// A field or hyperlink, from its instruction to the end of its result.
+#[derive(Debug)]
+enum Field {
+    /// The instruction of a complex field, read until its result starts.
+    Instruction(String),
+    Shown,
+    /// The result is a link, which closes with the field.
+    Linked,
     /// The result is a page number, which the Markdown has no pages for.
-    hidden: bool,
-}
-
-/// What closes when a hyperlink or simple field ends.
-#[derive(Clone, Copy, Debug)]
-enum Span {
-    Plain,
-    Link,
     Hidden,
 }
 
@@ -246,7 +242,7 @@ struct Paragraph {
     in_field: bool,
     base: RunProperties,
     run: RunProperties,
-    spans: Vec<Span>,
+    spans: Vec<Field>,
     alternates: Vec<bool>,
     floating: Stream,
     bookmarks: Vec<String>,
@@ -301,6 +297,12 @@ struct Parser<'x, 'a> {
     title: bool,
     /// The index in the top stream of the heading each bookmark sits in.
     bookmarks: HashMap<String, usize>,
+}
+
+impl<'x> Source<'x> for Parser<'x, '_> {
+    fn reader(&mut self) -> &mut XmlReader<'x> {
+        &mut self.reader
+    }
 }
 
 impl<'x, 'a> Parser<'x, 'a> {
@@ -375,11 +377,8 @@ impl<'x, 'a> Parser<'x, 'a> {
                         let section = read_section(&mut self.reader)?;
                         self.section(section);
                     }
-                    "AlternateContent" => alternates.push(false),
-                    "Choice" | "Fallback" => {
-                        if !take_alternate(&mut alternates) {
-                            self.skip(&element)?;
-                        }
+                    "AlternateContent" | "Choice" | "Fallback" => {
+                        self.alternate(&mut alternates, &element)?;
                     }
                     "sdtPr" | "sdtEndPr" | "del" | "moveFrom" | "customXmlPr" => {
                         self.skip(&element)?
@@ -419,6 +418,9 @@ impl<'x, 'a> Parser<'x, 'a> {
         }
         let styles = self.part.styles;
         let style = styles.paragraph(properties.style.as_deref());
+        if let Some(style) = style {
+            properties = properties.or(&style.paragraph);
+        }
         let base = style
             .map_or_else(RunProperties::default, |style| style.run)
             .or(styles.defaults());
@@ -442,11 +444,10 @@ impl<'x, 'a> Parser<'x, 'a> {
                 Event::Empty(element) => self.paragraph_empty(out, &mut paragraph, &element),
                 Event::End(element) => match element.local_name().as_ref() {
                     "p" => break,
-                    "hyperlink" | "fldSimple" => match paragraph.spans.pop() {
-                        Some(Span::Link) => paragraph.text.end_link(),
-                        Some(Span::Hidden) => self.instructions -= 1,
-                        Some(Span::Plain) | None => {}
-                    },
+                    "hyperlink" | "fldSimple" => {
+                        let span = paragraph.spans.pop();
+                        self.close(&mut paragraph, span.as_ref());
+                    }
                     "AlternateContent" => drop(paragraph.alternates.pop()),
                     _ => {}
                 },
@@ -474,22 +475,14 @@ impl<'x, 'a> Parser<'x, 'a> {
         style: Option<&Style>,
         out: &mut Stream,
     ) -> Kind {
-        let inherited = style.map(|style| &style.paragraph);
-        let page_break_before = properties
-            .page_break_before
-            .or(inherited.and_then(|inherited| inherited.page_break_before));
-        if page_break_before == Some(true) && out.page_has_content() {
+        if properties.page_break_before == Some(true) && out.page_has_content() {
             self.page_break(out);
         }
-        let numbering = properties
+        let level = properties.level.unwrap_or(0);
+        let marker = properties
             .numbering
-            .or(inherited.and_then(|inherited| inherited.numbering))
-            .filter(|id| *id != 0);
-        let level = properties
-            .level
-            .or(inherited.and_then(|inherited| inherited.level))
-            .unwrap_or(0);
-        let marker = numbering.and_then(|id| self.counters.next(id, level));
+            .filter(|id| *id != 0)
+            .and_then(|id| self.counters.next(id, level));
         if let Some(depth) = style.and_then(|style| style.toc) {
             return Kind::Item { depth, label: None };
         }
@@ -500,10 +493,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                 label: None,
             };
         }
-        let outline = properties
-            .outline
-            .or(inherited.and_then(|inherited| inherited.outline));
-        if let Some(outline) = outline.filter(|outline| *outline < 9) {
+        if let Some(outline) = properties.outline.filter(|outline| *outline < 9) {
             let label = match marker {
                 Some(Marker::Number(label)) => Some(label),
                 _ => None,
@@ -546,12 +536,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     },
                 })
             }
-            Kind::Item { depth, label } => Mark::Item(ListItem {
-                depth,
-                ordered: label.is_some(),
-                label,
-                text,
-            }),
+            Kind::Item { depth, label } => Mark::Item(item(depth, label, text)),
             Kind::Body
                 if out.top
                     && !raw
@@ -559,11 +544,9 @@ impl<'x, 'a> Parser<'x, 'a> {
                     && self.fields.is_empty()
                     && is_heading_like(&plain) =>
             {
-                let mut heading = Inline::default();
-                heading.text(&plain, Emphasis::default());
                 Mark::Candidate {
                     size,
-                    heading: heading.finish(),
+                    heading: escape(&plain),
                     paragraph: text,
                 }
             }
@@ -610,11 +593,10 @@ impl<'x, 'a> Parser<'x, 'a> {
             }
             "instrText" => {
                 let text = read_text(&mut self.reader)?;
-                if let Some(field) = self.fields.last_mut()
-                    && !field.result
-                    && field.instruction.len() < MAX_INSTRUCTION
+                if let Some(Field::Instruction(instruction)) = self.fields.last_mut()
+                    && instruction.len() < MAX_INSTRUCTION
                 {
-                    field.instruction.push_str(&text);
+                    instruction.push_str(&text);
                 }
             }
             "hyperlink" => {
@@ -629,7 +611,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                 let instruction = attr(element, "instr").unwrap_or_default();
                 let span = if is_page_number(&instruction) {
                     self.instructions += 1;
-                    Span::Hidden
+                    Field::Hidden
                 } else {
                     self.link_span(paragraph, hyperlink_target(&instruction).as_deref())
                 };
@@ -651,11 +633,8 @@ impl<'x, 'a> Parser<'x, 'a> {
                 }
             }
             "pict" | "object" => self.vml(paragraph, element.local_name().as_ref())?,
-            "AlternateContent" => paragraph.alternates.push(false),
-            "Choice" | "Fallback" => {
-                if !take_alternate(&mut paragraph.alternates) {
-                    self.skip(element)?;
-                }
+            "AlternateContent" | "Choice" | "Fallback" => {
+                self.alternate(&mut paragraph.alternates, element)?;
             }
             "pPr" | "del" | "moveFrom" | "delText" | "delInstrText" | "sdtPr" | "sdtEndPr"
             | "customXmlPr" | "rPrChange" => self.skip(element)?,
@@ -717,12 +696,35 @@ impl<'x, 'a> Parser<'x, 'a> {
         self.instructions == 0 && !paragraph.run.hidden()
     }
 
-    fn link_span(&self, paragraph: &mut Paragraph, target: Option<&str>) -> Span {
+    fn link_span(&self, paragraph: &mut Paragraph, target: Option<&str>) -> Field {
         if self.start_link(paragraph, target) {
-            Span::Link
+            Field::Linked
         } else {
-            Span::Plain
+            Field::Shown
         }
+    }
+
+    fn close(&mut self, paragraph: &mut Paragraph, field: Option<&Field>) {
+        match field {
+            Some(Field::Instruction(_) | Field::Hidden) => self.instructions -= 1,
+            Some(Field::Linked) => paragraph.text.end_link(),
+            Some(Field::Shown) | None => {}
+        }
+    }
+
+    /// Reads the first branch of markup-compatibility alternatives and skips the others.
+    fn alternate(
+        &mut self,
+        taken: &mut Vec<bool>,
+        element: &BytesStart<'_>,
+    ) -> Result<(), ExtractError> {
+        match taken.last_mut() {
+            _ if element.local_name().as_ref() == "AlternateContent" => taken.push(false),
+            Some(true) => self.skip(element)?,
+            Some(branch) => *branch = true,
+            None => {}
+        }
+        Ok(())
     }
 
     fn start_link(&self, paragraph: &mut Paragraph, target: Option<&str>) -> bool {
@@ -773,35 +775,24 @@ impl<'x, 'a> Parser<'x, 'a> {
                 {
                     paragraph.push(if checked { "☒" } else { "☐" });
                 }
-                self.fields.push(Field::default());
+                self.fields.push(Field::Instruction(String::new()));
                 self.instructions += 1;
             }
-            Some("separate") => {
-                let Some(field) = self.fields.last_mut().filter(|field| !field.result) else {
-                    return;
-                };
-                field.result = true;
-                if is_page_number(&field.instruction) {
-                    field.hidden = true;
-                    return;
-                }
-                self.instructions -= 1;
-                let target = hyperlink_target(&field.instruction);
-                if self.start_link(paragraph, target.as_deref())
-                    && let Some(field) = self.fields.last_mut()
-                {
-                    field.link = true;
-                }
-            }
-            Some("end") => {
-                if let Some(field) = self.fields.pop() {
-                    if !field.result || field.hidden {
+            Some("separate") => match self.fields.pop() {
+                Some(Field::Instruction(instruction)) => {
+                    let field = if is_page_number(&instruction) {
+                        Field::Hidden
+                    } else {
                         self.instructions -= 1;
-                    }
-                    if field.link {
-                        paragraph.text.end_link();
-                    }
+                        self.link_span(paragraph, hyperlink_target(&instruction).as_deref())
+                    };
+                    self.fields.push(field);
                 }
+                field => self.fields.extend(field),
+            },
+            Some("end") => {
+                let field = self.fields.pop();
+                self.close(paragraph, field.as_ref());
             }
             _ => {}
         }
@@ -809,59 +800,38 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     /// Reads the form field data inside a `fldChar` just opened, returning a checkbox's state.
     fn form_checkbox(&mut self) -> Result<Option<bool>, ExtractError> {
-        let mut checkbox = false;
-        let mut default = false;
-        let mut checked = None;
-        loop {
-            match self.next()? {
-                Event::Start(element) | Event::Empty(element) => {
-                    match element.local_name().as_ref() {
-                        "checkBox" => checkbox = true,
-                        "default" if checkbox => default = is_on(&element),
-                        "checked" => checked = Some(is_on(&element)),
-                        _ => {}
-                    }
-                }
-                Event::End(element) if element.local_name().as_ref() == "fldChar" => {
-                    return Ok(checkbox.then(|| checked.unwrap_or(default)));
-                }
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+        let (mut checkbox, mut default, mut checked) = (false, false, None);
+        scan(self, "fldChar", |_, element, _| {
+            match element.local_name().as_ref() {
+                "checkBox" => checkbox = true,
+                "default" if checkbox => default = is_on(&element),
+                "checked" => checked = Some(is_on(&element)),
                 _ => {}
             }
-        }
+            Ok(())
+        })?;
+        Ok(checkbox.then(|| checked.unwrap_or(default)))
     }
 
     fn drawing(&mut self, paragraph: &mut Paragraph) -> Result<(), ExtractError> {
-        let mut description = String::new();
-        let mut decorative = false;
-        let mut picture = false;
-        loop {
-            match self.next()? {
-                Event::Start(element) if element.local_name().as_ref() == "txbxContent" => {
-                    self.nested(&mut paragraph.floating, "txbxContent")?;
+        let (mut description, mut decorative, mut picture) = (String::new(), false, false);
+        scan(self, "drawing", |parser, element, open| {
+            match element.local_name().as_ref() {
+                "txbxContent" if open => parser.nested(&mut paragraph.floating, "txbxContent")?,
+                "Fallback" if open => parser.skip(&element)?,
+                "docPr" => {
+                    description = attr(&element, "descr")
+                        .filter(|text| !text.trim().is_empty())
+                        .or_else(|| attr(&element, "title"))
+                        .unwrap_or_default()
+                        .into_owned();
                 }
-                Event::Start(element) if element.local_name().as_ref() == "Fallback" => {
-                    self.skip(&element)?
-                }
-                Event::Start(element) | Event::Empty(element) => {
-                    match element.local_name().as_ref() {
-                        "docPr" => {
-                            description = attr(&element, "descr")
-                                .filter(|text| !text.trim().is_empty())
-                                .or_else(|| attr(&element, "title"))
-                                .unwrap_or_default()
-                                .into_owned();
-                        }
-                        "decorative" => decorative = is_on(&element),
-                        "blip" | "chart" | "relIds" => picture = true,
-                        _ => {}
-                    }
-                }
-                Event::End(element) if element.local_name().as_ref() == "drawing" => break,
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                "decorative" => decorative = is_on(&element),
+                "blip" | "chart" | "relIds" => picture = true,
                 _ => {}
             }
-        }
+            Ok(())
+        })?;
         if picture && !decorative {
             self.image(paragraph, &description);
         }
@@ -870,38 +840,27 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     /// Reads legacy VML content, such as `w:pict`, through the end tag named `end`.
     fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ExtractError> {
-        let mut description = String::new();
-        let mut picture = false;
-        loop {
-            match self.next()? {
-                Event::Start(element) if element.local_name().as_ref() == "txbxContent" => {
-                    self.nested(&mut paragraph.floating, "txbxContent")?;
-                }
-                Event::Start(element) | Event::Empty(element) => {
-                    match element.local_name().as_ref() {
-                        "shape" | "rect" => {
-                            if let Some(alt) =
-                                attr(&element, "alt").filter(|alt| !alt.trim().is_empty())
-                            {
-                                description = alt.into_owned();
-                            }
-                        }
-                        "imagedata" => {
-                            if description.is_empty()
-                                && let Some(title) = attr(&element, "title")
-                            {
-                                description = title.into_owned();
-                            }
-                            picture = true;
-                        }
-                        _ => {}
+        let (mut description, mut picture) = (String::new(), false);
+        scan(self, end, |parser, element, open| {
+            match element.local_name().as_ref() {
+                "txbxContent" if open => parser.nested(&mut paragraph.floating, "txbxContent")?,
+                "shape" | "rect" => {
+                    if let Some(alt) = attr(&element, "alt").filter(|alt| !alt.trim().is_empty()) {
+                        description = alt.into_owned();
                     }
                 }
-                Event::End(element) if element.local_name().as_ref() == end => break,
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                "imagedata" => {
+                    if description.is_empty()
+                        && let Some(title) = attr(&element, "title")
+                    {
+                        description = title.into_owned();
+                    }
+                    picture = true;
+                }
                 _ => {}
             }
-        }
+            Ok(())
+        })?;
         if picture {
             self.image(paragraph, &description);
         }
@@ -938,51 +897,30 @@ impl<'x, 'a> Parser<'x, 'a> {
 
     fn cell_properties(&mut self) -> Result<CellProperties, ExtractError> {
         let mut properties = CellProperties::default();
-        loop {
-            match self.next()? {
-                Event::Start(element) if element.local_name().as_ref() == "tcPrChange" => {
-                    self.skip(&element)?
+        scan(self, "tcPr", |parser, element, open| {
+            match element.local_name().as_ref() {
+                "tcPrChange" if open => parser.skip(&element)?,
+                "gridSpan" => properties.span = number(&element).unwrap_or(1).clamp(1, MAX_SPAN),
+                "vMerge" | "hMerge" if attr(&element, "val").as_deref() != Some("restart") => {
+                    properties.merge = Merge::Continue;
                 }
-                Event::Start(element) | Event::Empty(element) => {
-                    match element.local_name().as_ref() {
-                        "gridSpan" => {
-                            properties.span = number(&element).unwrap_or(1).clamp(1, MAX_SPAN)
-                        }
-                        "vMerge" | "hMerge"
-                            if attr(&element, "val").as_deref() != Some("restart") =>
-                        {
-                            properties.merge = Merge::Continue;
-                        }
-                        _ => {}
-                    }
-                }
-                Event::End(element) if element.local_name().as_ref() == "tcPr" => {
-                    return Ok(properties);
-                }
-                Event::Eof => return Err(ExtractError::InvalidDocx),
                 _ => {}
             }
-        }
+            Ok(())
+        })?;
+        Ok(properties)
     }
 
     fn row_properties(&mut self, row: &mut Row) -> Result<(), ExtractError> {
-        loop {
-            match self.next()? {
-                Event::Start(element) if element.local_name().as_ref() == "trPrChange" => {
-                    self.skip(&element)?
-                }
-                Event::Start(element) | Event::Empty(element) => {
-                    match element.local_name().as_ref() {
-                        "gridBefore" => row.before = number(&element).unwrap_or(0).min(MAX_SPAN),
-                        "gridAfter" => row.after = number(&element).unwrap_or(0).min(MAX_SPAN),
-                        _ => {}
-                    }
-                }
-                Event::End(element) if element.local_name().as_ref() == "trPr" => return Ok(()),
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+        scan(self, "trPr", |parser, element, open| {
+            match element.local_name().as_ref() {
+                "trPrChange" if open => parser.skip(&element)?,
+                "gridBefore" => row.before = number(&element).unwrap_or(0).min(MAX_SPAN),
+                "gridAfter" => row.after = number(&element).unwrap_or(0).min(MAX_SPAN),
                 _ => {}
             }
-        }
+            Ok(())
+        })
     }
 
     fn table(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
@@ -1008,11 +946,8 @@ impl<'x, 'a> Parser<'x, 'a> {
                             row.cells.push((properties, cell.marks));
                         }
                     }
-                    "AlternateContent" => alternates.push(false),
-                    "Choice" | "Fallback" => {
-                        if !take_alternate(&mut alternates) {
-                            self.skip(&element)?;
-                        }
+                    "AlternateContent" | "Choice" | "Fallback" => {
+                        self.alternate(&mut alternates, &element)?;
                     }
                     "tblPr" | "tblGrid" | "tblPrEx" | "sdtPr" | "sdtEndPr" | "del" | "moveFrom"
                     | "customXmlPr" => self.skip(&element)?,
@@ -1071,13 +1006,9 @@ impl<'x, 'a> Parser<'x, 'a> {
             .flatten()
             .flatten()
             .filter(|text| !text.is_empty());
-        if let (Some(_), None) = (texts.next(), texts.next()) {
-            let text = grid
-                .into_iter()
-                .flatten()
-                .flatten()
-                .find(|text| !text.is_empty());
-            self.emit(out, Mark::Block(Block::Paragraph(text.unwrap_or_default())));
+        if let (Some(text), None) = (texts.next(), texts.next()) {
+            let text = text.clone();
+            self.emit(out, Mark::Block(Block::Paragraph(text)));
             return Ok(());
         }
         let grid: Vec<Vec<Option<String>>> = grid
@@ -1112,17 +1043,6 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 }
 
-fn take_alternate(alternates: &mut [bool]) -> bool {
-    match alternates.last_mut() {
-        Some(taken) if *taken => false,
-        Some(taken) => {
-            *taken = true;
-            true
-        }
-        None => true,
-    }
-}
-
 /// Renders a note's content as the body of a Markdown footnote, which indents the blocks
 /// after its first.
 fn note(marks: Vec<Mark>) -> String {
@@ -1152,43 +1072,23 @@ fn flatten(marks: Vec<Mark>) -> String {
     let mut parts = Vec::new();
     for mark in marks {
         match mark {
-            Mark::Block(
-                Block::Paragraph(text) | Block::Heading { text, .. } | Block::Code { text, .. },
-            ) => parts.push(text),
+            Mark::Block(Block::Paragraph(text) | Block::Heading { text, .. }) => parts.push(text),
             Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
                 row.into_iter()
                     .filter(|cell| !cell.is_empty())
                     .collect::<Vec<_>>()
                     .join(" ")
             })),
-            Mark::Block(Block::Grid(rows)) => parts.extend(rows.into_iter().map(|row| {
-                row.into_iter()
-                    .map(|cell| cell.text)
-                    .filter(|text| !text.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })),
-            Mark::Block(Block::Quote(blocks)) => parts.push(crate::render::markdown(&blocks)),
+
             Mark::Block(Block::List(items)) => {
-                parts.extend(
-                    items
-                        .into_iter()
-                        .map(|item| item_line(item.label.as_deref(), &item.text)),
-                );
+                parts.extend(items.iter().map(item_line));
             }
-            Mark::Item(item) => parts.push(item_line(item.label.as_deref(), &item.text)),
+            Mark::Item(item) => parts.push(item_line(&item)),
             Mark::Candidate { paragraph, .. } => parts.push(paragraph),
-            Mark::Block(Block::Image { .. })
-            | Mark::Note(_)
-            | Mark::PageBreak
-            | Mark::SectionEnd(_) => {}
+            _ => {}
         }
     }
     parts.join(" ").replace('\n', " ")
-}
-
-fn item_line(label: Option<&str>, text: &str) -> String {
-    format!("{} {text}", label.unwrap_or("•"))
 }
 
 fn is_heading_like(text: &str) -> bool {
