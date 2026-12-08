@@ -45,7 +45,8 @@ From the command line:
 cargo install --path cli
 parser report.pdf > report.md
 parser --pages 2-4 slides.pptx
-parser --json --base-url https://news.example/a page.html   # pages, metadata, links, images
+parser --json --base-url https://news.example/a page.html   # pages, metadata, links, images, outline
+parser --json --chunks 1500 book.epub                       # adds cited chunks
 curl -s https://news.example/a | parser --base-url https://news.example/a -
 ```
 
@@ -64,6 +65,8 @@ Every document also comes back with what it says about itself and what it points
 
 - `document.metadata`: title, description, author, language, published and modified dates, keywords, from web page tags, Office and OpenDocument properties, PDF document info or a feed's channel. Web pages add site name, canonical URL, preview image, favicon and every `<meta>` tag.
 - `document.links` and `document.images`: each address in the Markdown once, with its link text or alternative text. Embedded office images have no address, so they are not listed.
+- `document.outline`: every heading with its level and page.
+- `document.chunks`, with `chunk_chars: Some(1500)`: the Markdown in pieces for search and retrieval. Each starts at a heading or before the size limit, never splits a paragraph, table or code block, and names its first and last page and the headings it sits under.
 
 Options for web pages:
 

@@ -100,3 +100,25 @@ pub struct Image {
     pub url: String,
     pub alt: String,
 }
+
+/// A heading of the converted Markdown and the page it is on.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+pub struct Heading {
+    /// 1 for `#` through 6 for `######`.
+    pub level: u8,
+    pub text: String,
+    pub page: usize,
+}
+
+/// A piece of the Markdown sized for search and retrieval, with what to cite it by.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+pub struct Chunk {
+    pub text: String,
+    pub first_page: usize,
+    pub last_page: usize,
+    /// The headings the chunk sits under, outermost first.
+    pub headings: Vec<String>,
+}

@@ -104,6 +104,7 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
     }
     let body = crate::decode::body(bytes)?;
     let (bytes, content_type) = (body.bytes.as_ref(), body.content_type);
+    let chunk_chars = options.chunk_chars;
     let format = options
         .format
         .or_else(|| Format::sniff(bytes, content_type));
@@ -128,6 +129,7 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         document.metadata = properties::package(bytes);
     }
     (document.links, document.images) = crate::references::references(&document.pages);
+    (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
     Ok(document)
 }
 
