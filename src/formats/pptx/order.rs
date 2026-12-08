@@ -3,7 +3,7 @@ use super::slide::Rect;
 /// The indices of `rects` in reading order. The slide is cut into rows along
 /// horizontal gaps, rows into columns along vertical gaps, and so on; shapes
 /// that cannot be separated read top to bottom, then left to right.
-pub(super) fn reading_order(rects: &[Rect]) -> Vec<usize> {
+pub(in crate::formats) fn reading_order(rects: &[Rect]) -> Vec<usize> {
     let mut order = Vec::with_capacity(rects.len());
     cut(rects, (0..rects.len()).collect(), &mut order);
     order

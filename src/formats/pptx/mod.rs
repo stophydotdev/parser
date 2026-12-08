@@ -1,7 +1,7 @@
 mod chart;
 mod diagram;
-mod order;
-mod slide;
+pub(super) mod order;
+pub(super) mod slide;
 mod xml;
 
 use std::collections::HashMap;

@@ -52,4 +52,6 @@ pub enum ExtractError {
     InvalidDocx,
     #[error("RTF document is unreadable")]
     InvalidRtf,
+    #[error("OpenDocument file is unreadable")]
+    InvalidOpenDocument,
 }

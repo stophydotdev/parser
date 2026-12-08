@@ -1,6 +1,7 @@
 mod csv;
 mod docx;
 mod feed;
+mod odf;
 mod ooxml;
 mod pdf;
 mod pptx;
@@ -29,6 +30,12 @@ pub enum Format {
     Feed,
     /// A Rich Text Format document.
     Rtf,
+    /// An OpenDocument text document or template, packaged or flat (`.odt`, `.ott`, `.fodt`).
+    Odt,
+    /// An OpenDocument spreadsheet or template, packaged or flat (`.ods`, `.ots`, `.fods`).
+    Ods,
+    /// An OpenDocument presentation or template, packaged or flat (`.odp`, `.otp`, `.fodp`).
+    Odp,
 }
 
 impl Format {
@@ -44,6 +51,9 @@ impl Format {
         }
         if bytes.starts_with(b"PK\x03\x04") && docx::detect(bytes) {
             return Some(Self::Docx);
+        }
+        if let Some(format) = odf::detect(bytes) {
+            return Some(format);
         }
         if rtf::detect(bytes) {
             return Some(Self::Rtf);
@@ -69,6 +79,9 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
         Some(format @ (Format::Csv | Format::Tsv)) => csv::extract(bytes, options, format),
         Some(Format::Feed) => feed::extract(bytes, options),
         Some(Format::Rtf) => rtf::extract(bytes, options),
+        Some(format @ (Format::Odt | Format::Ods | Format::Odp)) => {
+            odf::extract(bytes, format, options)
+        }
         Some(Format::Pdf) | None => pdf::extract(bytes, options),
     }
 }

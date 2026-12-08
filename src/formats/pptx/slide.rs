@@ -44,7 +44,7 @@ pub(super) struct Placeholder {
 
 /// A rectangle in slide coordinates, in English Metric Units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Rect {
+pub(in crate::formats) struct Rect {
     pub x: f64,
     pub y: f64,
     pub width: f64,
