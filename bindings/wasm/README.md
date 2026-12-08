@@ -1,79 +1,154 @@
 # @stophy/parser
 
-Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, web archives, and ZIP and tar archives. The Rust [parser](https://github.com/stophydotdev/parser) compiled to WebAssembly: it runs in-process in Node.js, Bun and browsers, with no native build, no models and no network.
+Documents into page-cited Markdown for AI tools, in Node.js, Bun and browsers. The Rust [parser](https://github.com/stophydotdev/parser) compiled to WebAssembly: one `extract` call reads PDF, HTML, Office, OpenDocument, EPUB, archives and more, in-process, with no native build, no models and no network.
+
+## Features
+
+- **Every format, one call:** PDF, HTML and HTTP responses, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, RSS/Atom/sitemaps, EPUB, text, Markdown, JSON, XML, subtitles, notebooks, ZIP, tar and gzip, WARC and MHTML. The format comes from the bytes, not the file name.
+- **Cites its pages:** every page keeps the number a reader sees (PDF page, page break, slide, sheet), so an AI tool can quote page 14 and be right.
+- **Ready for retrieval:** metadata, links, images, a heading outline, and cited chunks that never split a paragraph, table or code block.
+- **Scanned pages flagged:** a PDF page with images but no text comes back with `ocr: "needed"`, so only that page goes to OCR.
+- **Safe on untrusted files:** memory, nesting and decompressed size are bounded; a hostile document rejects with an error instead of hanging the process.
+- **Runs anywhere JavaScript does:** the same package in Node.js, Bun and browsers, fully typed.
+
+## Benchmark
+
+| Benchmark | parser | Next best |
+|---|---:|---:|
+| PDF, [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench) (200 PDFs), overall | **0.928** | 0.907 (opendataloader hybrid) |
+| PDF tables (TEDS) | 0.927 | **0.928** (opendataloader hybrid) |
+| HTML to Markdown, main-content extraction, [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark) (181 pages), F1 | **0.980** | 0.970 (rs-trafilatura) |
+
+Scores are from the native library; the WebAssembly build produces the same Markdown. Method and every engine's scores: [the repository README](https://github.com/stophydotdev/parser#benchmarks).
+
+## Install
 
 ```sh
 npm install @stophy/parser
+bun add @stophy/parser
 ```
+
+No native build and no postinstall step: the engine is a WebAssembly file inside the package. Node.js 22.12 or later.
+
+## API
+
+### `extract(input: Uint8Array | ArrayBuffer | Blob, options?: ExtractOptions): Promise<ExtractedDocument>`
+
+Converts a document to Markdown, one page at a time. The first call loads the engine; later calls reuse it.
 
 ```ts
 import { readFile } from "node:fs/promises";
 import { extract } from "@stophy/parser";
 
-const { pages, metadata, outline } = await extract(await readFile("report.pdf"));
-for (const page of pages) {
-  console.log(`page ${page.number}\n${page.markdown}`);
-}
+const document = await extract(await readFile("report.pdf"));
+console.log(document.totalPages);            // 14
+console.log(document.pages[0].number);       // 1
+console.log(document.pages[0].markdown);     // "# Annual report\n\nRevenue grew…"
+console.log(document.metadata.title);        // "Annual report 2025"
+console.log(document.outline[1]);            // { level: 2, text: "Results", page: 3 }
+console.log(document.pages.filter((page) => page.ocr === "needed").map((page) => page.number)); // [9]
 ```
 
-Every page comes back with the number a reader sees: PDF pages, page breaks, slides, sheets. The format comes from the bytes, not the file name.
-
-## Options
+An HTML page, with its address and retrieval chunks:
 
 ```ts
+const html = await (await fetch("https://news.example/a")).arrayBuffer();
 const article = await extract(html, {
-  baseUrl: "https://news.example/2024/03/rain", // resolves relative links and images
-  include: ["article"],                         // convert only these; replaces main-content detection
-  exclude: [".newsletter", "aside"],            // leave these out
-  cleanedHtml: true,                            // also fill page.html with semantic HTML
-  chunkChars: 1500,                             // also split the Markdown into cited chunks
+  baseUrl: "https://news.example/a", // resolves relative links and images
+  exclude: [".newsletter", "aside"], // leaves these out
+  chunkChars: 1500,                  // also returns cited chunks
 });
+console.log(article.metadata.author);      // "Ana Diaz"
+console.log(article.links[0]);             // { url: "https://news.example/rules", text: "watering limits" }
+console.log(article.chunks?.[0].headings); // ["Rain returns to the valley"]
+```
 
+A page range, or a format the bytes cannot show:
+
+```ts
 const slides = await extract(deck, { pages: { start: 2, end: 4 } });
 const table = await extract(bytes, { format: "csv" });
 ```
 
+### Options
+
 | Option | Type | What it does |
 |---|---|---|
-| `pages` | `{ start, end }` | Converts only this one-based, inclusive page range. |
+| `pages` | `{ start: number; end: number }` | Converts only this one-based, inclusive page range. `totalPages` still counts every page. |
 | `format` | `Format` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
 | `baseUrl` | `string` | The web page's address, used to resolve relative links and images. |
-| `wholePage` | `boolean` | Converts the whole web page instead of only its main content. |
-| `include` | `string[]` | CSS selectors for the parts of a web page to convert. |
-| `exclude` | `string[]` | CSS selectors for parts of a web page to leave out. |
-| `cleanedHtml` | `boolean` | Also writes each web page as cleaned HTML in `page.html`. |
+| `wholePage` | `boolean` | Converts the whole HTML page instead of only its main content. |
+| `include` | `string[]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
+| `exclude` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
+| `cleanedHtml` | `boolean` | Also writes each HTML page as semantic HTML in `page.html`. |
 | `chunkChars` | `number` | Also splits the Markdown into `chunks` of at most about this many characters. |
 
-Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`.
+Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else rejects.
 
-## Result
+### Errors
 
-`extract` resolves to an `ExtractedDocument`:
+`extract` rejects with an `Error` whose message says why: a document that cannot be read, a page range outside the document, a document over the size, nesting or decompression limits, an unknown option or format, or an unsupported selector.
 
-- `totalPages`, and `pages`: each with its `number`, `markdown`, `html` when `cleanedHtml` asks for it, and `ocr: "needed"` when it is a scanned page with no text, so you can send just that page to OCR.
-- `metadata`: title, description, author, language, published and modified dates, keywords; web pages add site name, canonical URL, preview image, favicon and every `<meta>` tag.
-- `links` and `images`: each address in the Markdown once, with its text.
-- `outline`: every heading with its level and page.
-- `chunks`, when `chunkChars` asks for them: pieces of the Markdown that start at a heading or before the size limit, each with its first and last page and the headings it sits under.
+```ts
+try {
+  await extract(deck, { pages: { start: 9, end: 9 } });
+} catch (error) {
+  console.log((error as Error).message); // "page 9 is outside a document with 6 pages"
+}
+```
 
-Every type is exported: `ExtractOptions`, `Format`, `ExtractedDocument`, `Page`, `Metadata`, `Link`, `Image`, `Heading` and `Chunk`.
+## Types
 
-A document that cannot be read, a page range outside the document, an unknown option or format, or an unsupported selector rejects with an `Error` that says why.
+Every type is exported:
+
+```ts
+type Format =
+  | "pdf" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "csv" | "tsv" | "feed" | "html"
+  | "epub" | "text" | "markdown" | "json" | "xml" | "subtitles" | "notebook" | "zip" | "tar" | "warc" | "mhtml";
+
+interface ExtractedDocument {
+  totalPages: number;   // every page, including those outside `pages`
+  pages: Page[];
+  metadata: Metadata;
+  links: Link[];        // each address in the Markdown once
+  images: Image[];      // images with an address, each once
+  outline: Heading[];   // every heading with its page
+  chunks?: Chunk[];     // when `chunkChars` asks for them
+}
+
+interface Page {
+  number: number;       // the number a reader sees: PDF page, page break, slide, sheet
+  markdown: string;
+  html?: string;        // when `cleanedHtml` asks for it
+  ocr?: "needed";       // a scanned page: images but no text
+}
+
+interface Metadata {
+  title?: string; description?: string; language?: string; author?: string;
+  published?: string; modified?: string; siteName?: string; canonicalUrl?: string;
+  image?: string; favicon?: string; keywords?: string[];
+  tags?: { name: string; content: string }[]; // every <meta> tag of an HTML page
+}
+
+interface Link { url: string; text: string }
+interface Image { url: string; alt: string }
+interface Heading { level: number; text: string; page: number } // level 1 for `#` through 6
+interface Chunk { text: string; firstPage: number; lastPage: number; headings: string[] }
+```
 
 ## Runtimes
 
-- **Node.js 22.12 or later** and **Bun**: the engine reads its WebAssembly from the package's files. Both `import` and `require` work.
-- **Browsers**: the engine fetches its WebAssembly from `new URL("./engine_bg.wasm", import.meta.url)`, which bundlers that follow that pattern, such as Vite, copy as an asset. Pass a `File`, `Blob` or `ArrayBuffer`.
+| Runtime | Version | How the engine loads |
+|---|---|---|
+| Node.js | 22.12 or later | read from the package's files; `import` and `require` both work |
+| Bun | current | read from the package's files |
+| Browsers | with WebAssembly and ES modules | fetched from `new URL("./engine_bg.wasm", import.meta.url)`; bundlers that follow that pattern, such as Vite, copy it as an asset |
 
-The input is a `Uint8Array` (including a Node.js `Buffer`), an `ArrayBuffer` or a `Blob`. The first call loads the engine; extraction then runs on the calling thread, so in a browser run large documents in a Web Worker to keep the page responsive.
-
-## License
-
-[MIT](https://github.com/stophydotdev/parser/blob/main/LICENSE).
+Extraction runs on the calling thread. In a browser, convert large documents in a Web Worker to keep the page responsive.
 
 ## Build from source
 
-Install the Rust `wasm32-unknown-unknown` target, wasm-bindgen CLI 0.2.130 and Node.js 22.18 or later, which runs the TypeScript tests directly. From `bindings/wasm`:
+Install the Rust `wasm32-unknown-unknown` target, wasm-bindgen CLI 0.2.130 and Node.js 22.18 or later. From `bindings/wasm`:
 
 ```sh
 npm ci
@@ -81,5 +156,8 @@ npm run build          # dist/: the engine, its WebAssembly and the TypeScript e
 npm test               # types with tsc --strict, then node --test
 npm run test:bun       # the same tests under Bun
 npm run test:browser   # converts a PDF in headless Chromium; pass another browser binary after --
-npm pack
 ```
+
+## License
+
+MIT
