@@ -1,5 +1,8 @@
 use std::borrow::Cow;
 
+use crate::model::Block;
+use crate::render::{Emphasis, Inline};
+
 const WINDOWS_1252_C1: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
@@ -41,6 +44,29 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
     char::decode_utf16(units)
         .map(|character| character.unwrap_or(char::REPLACEMENT_CHARACTER))
         .collect()
+}
+
+/// One paragraph of escaped plain text that keeps the given line breaks, or `None` when the
+/// lines hold no text.
+pub(super) fn paragraph<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Block> {
+    let mut inline = Inline::default();
+    for line in lines
+        .into_iter()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        inline.line_break();
+        inline.text(line, Emphasis::default());
+    }
+    let markdown = inline.finish();
+    (!markdown.is_empty()).then_some(Block::Paragraph(markdown))
+}
+
+/// Decoded text with Windows and old Mac line endings made `\n`.
+pub(super) fn lines(bytes: &[u8]) -> String {
+    decode(&without_bom(bytes))
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
 }
 
 #[cfg(test)]

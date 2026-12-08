@@ -8,12 +8,13 @@ use parser::{ExtractOptions, Format, extract};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
-Converts a PDF, web page, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feed or
-EPUB document to Markdown on stdout. `-` reads stdin.
+Converts PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB,
+text, Markdown, JSON, XML, subtitles, notebooks and ZIP archives to Markdown on stdout. `-` reads stdin.
 
 options:
   --pages <a-b>       convert pages a through b (or one page: --pages 3)
-  --format <name>     read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed, html or epub
+  --format <name>     read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed, html, epub,
+                      txt, md, json, xml, srt, vtt, ipynb or zip
   --base-url <url>    web page address, for resolving relative links and images
   --whole-page        convert the whole web page, not just its main content
   --include <css>     convert only web page parts matching the selector (repeatable)
@@ -124,6 +125,13 @@ fn format(name: &str) -> Result<Format, String> {
         "feed" | "rss" | "atom" | "sitemap" => Format::Feed,
         "html" | "web" => Format::Html,
         "epub" => Format::Epub,
+        "txt" | "text" => Format::Text,
+        "md" | "markdown" => Format::Markdown,
+        "json" => Format::Json,
+        "xml" => Format::Xml,
+        "srt" | "vtt" | "subtitles" => Format::Subtitles,
+        "ipynb" | "notebook" => Format::Notebook,
+        "zip" => Format::Zip,
         _ => return Err(format!("unknown format `{name}`\n\n{USAGE}")),
     })
 }
