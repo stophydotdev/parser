@@ -1,22 +1,65 @@
 {
-  "name": "parser-wasm",
+  "name": "@stophy/parser",
   "version": "0.1.0",
-  "description": "In-process document-to-Markdown extraction from Rust WebAssembly.",
-  "type": "module",
-  "imports": {
-    "#engine": "./dist/engine.cjs"
+  "description": "Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, EPUB, archives and more, in-process through WebAssembly.",
+  "keywords": [
+    "pdf",
+    "markdown",
+    "docx",
+    "pptx",
+    "xlsx",
+    "html",
+    "epub",
+    "document",
+    "extraction",
+    "wasm",
+    "llm",
+    "rag"
+  ],
+  "homepage": "https://github.com/stophydotdev/parser/tree/main/bindings/wasm#readme",
+  "bugs": "https://github.com/stophydotdev/parser/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stophydotdev/parser.git",
+    "directory": "bindings/wasm"
   },
+  "license": "MIT",
+  "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "browser": "./dist/index.js",
+      "bun": "./dist/node.js",
+      "node": "./dist/node.js",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
-  "files": ["dist/index.d.ts", "dist/index.js", "dist/engine.cjs", "dist/engine_bg.wasm"],
+  "files": [
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/node.js",
+    "dist/types.d.ts",
+    "dist/extract.js",
+    "dist/engine.js",
+    "dist/engine_bg.wasm"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=22.12"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "scripts": {
-    "build": "cargo build --release --locked --target wasm32-unknown-unknown -p parser-wasm && wasm-bindgen ../../target/wasm32-unknown-unknown/release/parser_wasm.wasm --target nodejs --out-dir dist --out-name engine && mv dist/engine.js dist/engine.cjs && mv dist/engine.d.ts dist/engine.d.cts && tsc -p tsconfig.json"
+    "build": "cargo build --release --locked --target wasm32-unknown-unknown -p parser-wasm && wasm-bindgen \"$(cargo metadata --format-version=1 --no-deps | node -p 'JSON.parse(fs.readFileSync(0, \"utf8\")).target_directory')/wasm32-unknown-unknown/release/parser_wasm.wasm\" --target web --out-dir dist --out-name engine && tsc -p tsconfig.json",
+    "test": "tsc -p test && node --test 'test/*.test.ts'",
+    "test:bun": "bun test ./test/",
+    "test:browser": "node test/browser.ts"
   },
   "devDependencies": {
+    "@types/node": "22.20.7",
     "typescript": "5.9.3"
   }
 }

@@ -92,13 +92,14 @@ let options = stophy_parser::ExtractOptions {
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else is an `InvalidSelector` error. `whole_page: true` converts the whole page instead of the main content, which also lists every link on it.
 
-From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-process in Bun, Node.js and browsers:
+From TypeScript, use [`@stophy/parser`](bindings/wasm), the library compiled to WebAssembly. It runs in-process in Node.js, Bun and browsers, takes the same options in camelCase and returns the same document:
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extract } from "parser-wasm";
+import { extract } from "@stophy/parser";
 
 const { pages, outline } = await extract(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+const article = await extract(html, { baseUrl: "https://news.example/a", chunkChars: 1500 });
 ```
 
 ## Benchmarks
@@ -177,7 +178,7 @@ Each reader turns its format into one set of blocks: headings, paragraphs, lists
 
 - [`src`](src) the library. [`src/formats`](src/formats) has one reader per format; [`src/model.rs`](src/model.rs) is the shared block model and [`src/render.rs`](src/render.rs) the only Markdown writer.
 - [`cli`](cli) the `parser` command.
-- [`bindings/wasm`](bindings/wasm) the WebAssembly package for TypeScript.
+- [`bindings/wasm`](bindings/wasm) the `@stophy/parser` package for TypeScript, through WebAssembly.
 - [`bench`](bench) quality benchmarks; [`benches`](benches) speed.
 
 ## Development
