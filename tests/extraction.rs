@@ -78,3 +78,19 @@ fn extracts_a_two_row_table_with_aligned_bold_headers() {
         )
     );
 }
+
+#[test]
+fn extracts_table_rows_from_aligned_boxes() {
+    let pdf = include_bytes!("fixtures/boxed-table.pdf");
+    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    assert_eq!(
+        document.pages[0].markdown,
+        concat!(
+            "<table>\n",
+            "<tr> <td> Material </td> <td> Density </td> <td> Site </td> </tr>\n",
+            "<tr> <td> Aggregate </td> <td> 3.1 </td> <td> North storage building </td> </tr>\n",
+            "<tr> <td> Sand </td> <td> 2.5 </td> <td> East yard </td> </tr>\n",
+            "</table>",
+        )
+    );
+}

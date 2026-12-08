@@ -1,4 +1,5 @@
 mod aligned;
+mod boxes;
 mod grid;
 mod paths;
 mod ruled;
@@ -86,6 +87,16 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
                         && !stream::running_text(rows)
                 })
             },
+        );
+    }
+    if found.tables.is_empty()
+        && let Some(table) = &drawing.boxed_table
+    {
+        let area = table.area();
+        found.claim(
+            &area,
+            |item| area.contains(item),
+            |inside| table.rows(inside),
         );
     }
     let mut tables = found.tables;
