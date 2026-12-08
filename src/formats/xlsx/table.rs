@@ -173,9 +173,12 @@ fn grid(
     Ok((grid, indents))
 }
 
-/// Writes cell text as Markdown when it is emphasized or linked, and as it is otherwise.
+/// Writes literal cell text without treating markup typed into a cell as HTML.
 fn decorate(text: &str, emphasis: Emphasis, link: Option<&str>) -> String {
-    if emphasis == Emphasis::default() && link.is_none() {
+    if emphasis == Emphasis::default()
+        && link.is_none()
+        && memchr::memchr(b'<', text.as_bytes()).is_none()
+    {
         return text.to_owned();
     }
     let mut inline = Inline::default();
@@ -209,4 +212,18 @@ fn unmerge(cells: &mut Vec<Cell>, mut merges: Vec<Range>) {
         }
         true
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Emphasis, decorate};
+
+    #[test]
+    fn keeps_literal_tags_visible_in_plain_cells() {
+        assert_eq!(
+            decorate(r#"<a href="x">Visit</a>"#, Emphasis::default(), None),
+            r#"\<a href="x">Visit\</a>"#
+        );
+        assert_eq!(decorate("x < 7", Emphasis::default(), None), "x < 7");
+    }
 }
