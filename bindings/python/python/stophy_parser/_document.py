@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from enum import Enum
+from typing import Any
+
+
+class Ocr(str, Enum):
+    """Whether a page needs optical character recognition (OCR) to be read, judged from what
+    the page draws. Only PDF pages are judged; every other page is `NOT_NEEDED`."""
+
+    NOT_NEEDED = "notNeeded"
+    """The Markdown holds the page's text, or the page draws neither text nor images."""
+    NEEDED = "needed"
+    """The page draws no text, but images that cover a tenth of it or more, as a scanned page
+    does. Its Markdown is empty until OCR reads the images."""
+
+
+@dataclass(frozen=True)
+class Page:
+    """One page of Markdown."""
+
+    number: int
+    """The number a reader sees: the PDF page, page break, slide or sheet, counting from 1."""
+    markdown: str
+    html: str | None
+    """The page as cleaned HTML, when `cleaned_html` asks for it."""
+    ocr: Ocr
+
+
+@dataclass(frozen=True)
+class MetaTag:
+    name: str
+    content: str
+
+
+@dataclass(frozen=True)
+class Metadata:
+    """What a document says about itself: a web page's `<title>`, `<meta>` and `<link>` tags,
+    the properties of Office and OpenDocument files, a PDF's information dictionary, or a
+    feed's title. RTF, CSV and sitemaps have none."""
+
+    title: str | None
+    description: str | None
+    language: str | None
+    """The `lang` of the `<html>` element, such as `en` or `pt-BR`."""
+    author: str | None
+    published: str | None
+    """When the document was first published, as the document writes it."""
+    modified: str | None
+    """When the document last changed, as the document writes it."""
+    site_name: str | None
+    canonical_url: str | None
+    """The address the page names as its own, resolved against the base URL."""
+    image: str | None
+    """The preview image the page offers for sharing, resolved against the base URL."""
+    favicon: str | None
+    keywords: tuple[str, ...]
+    tags: tuple[MetaTag, ...]
+    """Every `<meta>` tag with content, keyed by its `name`, `property`, `itemprop` or
+    `http-equiv`."""
+
+
+@dataclass(frozen=True)
+class Link:
+    """A link in the converted content, once per address, in the order it first appears."""
+
+    url: str
+    """The address, resolved against the base URL."""
+    text: str
+    """The link's visible text, or the alternative text of the image it wraps."""
+
+
+@dataclass(frozen=True)
+class Image:
+    """An image in the converted content, once per address, in the order it first appears.
+    Inline `data:` images and embedded office images have no address and are left out."""
+
+    url: str
+    alt: str
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A heading of the converted Markdown and the page it is on."""
+
+    level: int
+    """1 for `#` through 6 for `######`."""
+    text: str
+    page: int
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """A piece of the Markdown sized for search and retrieval, with what to cite it by."""
+
+    text: str
+    first_page: int
+    last_page: int
+    headings: tuple[str, ...]
+    """The headings the chunk sits under, outermost first."""
+
+
+@dataclass(frozen=True)
+class Document:
+    """A converted document: its pages, what it says about itself, and what it points to."""
+
+    total_pages: int
+    """Every page of the document, including those outside the requested `pages`."""
+    pages: tuple[Page, ...]
+    metadata: Metadata
+    links: tuple[Link, ...]
+    """Links in the converted content, each address once."""
+    images: tuple[Image, ...]
+    """Images with an address in the converted content, each address once."""
+    outline: tuple[Heading, ...]
+    """Every heading of the Markdown with its page."""
+    chunks: tuple[Chunk, ...]
+    """The Markdown in pieces, when `chunk_chars` asks for them."""
+
+
+def document_from_json(text: str) -> Document:
+    document = json.loads(text)
+    return Document(
+        total_pages=document["totalPages"],
+        pages=tuple(
+            Page(
+                number=page["number"],
+                markdown=page["markdown"],
+                html=page.get("html"),
+                ocr=Ocr(page.get("ocr", Ocr.NOT_NEEDED.value)),
+            )
+            for page in document["pages"]
+        ),
+        metadata=_metadata(document["metadata"]),
+        links=tuple(Link(url=link["url"], text=link["text"]) for link in document["links"]),
+        images=tuple(Image(url=image["url"], alt=image["alt"]) for image in document["images"]),
+        outline=tuple(
+            Heading(level=heading["level"], text=heading["text"], page=heading["page"])
+            for heading in document["outline"]
+        ),
+        chunks=tuple(
+            Chunk(
+                text=chunk["text"],
+                first_page=chunk["firstPage"],
+                last_page=chunk["lastPage"],
+                headings=tuple(chunk["headings"]),
+            )
+            for chunk in document.get("chunks", ())
+        ),
+    )
+
+
+def _metadata(metadata: dict[str, Any]) -> Metadata:
+    return Metadata(
+        title=metadata.get("title"),
+        description=metadata.get("description"),
+        language=metadata.get("language"),
+        author=metadata.get("author"),
+        published=metadata.get("published"),
+        modified=metadata.get("modified"),
+        site_name=metadata.get("siteName"),
+        canonical_url=metadata.get("canonicalUrl"),
+        image=metadata.get("image"),
+        favicon=metadata.get("favicon"),
+        keywords=tuple(metadata.get("keywords", ())),
+        tags=tuple(
+            MetaTag(name=tag["name"], content=tag["content"]) for tag in metadata.get("tags", ())
+        ),
+    )
