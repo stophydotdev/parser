@@ -71,6 +71,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "html"
+path = "fuzz_targets/html.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "feed"
 path = "fuzz_targets/feed.rs"
 test = false

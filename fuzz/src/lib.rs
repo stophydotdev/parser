@@ -6,7 +6,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 /// Extracts `bytes` as detected, as each hint that detection would not pick, and as the
-/// first hint with a page range, checking the page numbers of every result.
+/// first hint with a page range, the whole web page and a base URL, checking the page
+/// numbers of every result.
 pub fn check(bytes: &[u8], hints: &[Format]) {
     let detected = Format::detect(bytes).unwrap_or(Format::Pdf);
     run(bytes, None, None);
@@ -30,6 +31,10 @@ fn run(bytes: &[u8], format: Option<Format>, pages: Option<RangeInclusive<usize>
     let options = ExtractOptions {
         pages: pages.clone(),
         format,
+        whole_page: pages.is_some(),
+        base_url: pages
+            .is_some()
+            .then(|| "https://example.com/a/b?c#d".to_owned()),
     };
     let Ok(document) = extract(bytes, options) else {
         return;

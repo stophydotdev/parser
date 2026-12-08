@@ -13,10 +13,12 @@ that for every format. This directory is its own crate on nightly Rust
 | `rtf` | Rich Text Format |
 | `csv` | CSV and TSV |
 | `feed` | RSS, Atom and sitemaps |
+| `html` | Web pages, including raw HTTP responses with chunked and compressed bodies |
 | `detect` | `Format::detect` alone, on any bytes |
 
 Each format target calls `parser::extract` as detected, with the format hint, and with a page
-range, and checks that returned pages are in order and in range. The `docx`, `pptx`, `xlsx` and
+range, the whole web page and a base URL, and checks that returned pages are in order and in
+range. The `docx`, `pptx`, `xlsx` and
 `odf` targets also take a listing of parts, which they store in a ZIP before extracting, so
 mutations reach the XML instead of breaking ZIP checksums:
 

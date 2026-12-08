@@ -6,7 +6,7 @@ set -euo pipefail
 
 dest=${1:?usage: fetch-seeds.sh <new-dir> [target...]}
 shift
-targets=${*:-pdf docx pptx xlsx odf rtf csv feed}
+targets=${*:-pdf docx pptx xlsx odf rtf csv feed html}
 if [ -e "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
   echo "$dest is not empty" >&2
   exit 1
@@ -24,6 +24,7 @@ declare -A sources=(
   [rtf]="jgm/pandoc /test/rtf/*.rtf|LibreOffice/core /sw/qa/extras/rtfimport/data/ /sw/qa/core/data/rtf/"
   [csv]="maxogden/csv-spectrum /csvs/|BurntSushi/rust-csv /examples/data/|LibreOffice/core /sc/qa/unit/data/csv/"
   [feed]="kurtmckee/feedparser /tests/"
+  [html]="mozilla/readability /test/test-pages/"
 )
 declare -A extensions=(
   [pdf]="pdf"
@@ -34,6 +35,7 @@ declare -A extensions=(
   [rtf]="rtf"
   [csv]="csv tsv tab txt"
   [feed]="xml rss atom rdf"
+  [html]="html htm"
 )
 
 clone() {
