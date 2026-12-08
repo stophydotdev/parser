@@ -69,7 +69,7 @@ for page in &document.pages {
 }
 ```
 
-Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned page comes back empty, so you can send just that page to OCR.
+Read a range with `ExtractOptions { pages: Some(2..=4), ..Default::default() }`. A scanned PDF page, one that draws images but no text, comes back empty with `page.ocr == Ocr::Needed`, so you can send just that page to OCR.
 
 Every document also comes back with what it says about itself and what it points to:
 

@@ -7,7 +7,7 @@ mod render;
 mod sections;
 
 pub use formats::{Format, extract};
-pub use output::{Chunk, Heading, Image, Link, MetaTag, Metadata};
+pub use output::{Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr};
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ExtractOptions {
@@ -47,6 +47,12 @@ pub struct ExtractedPage {
         serde(skip_serializing_if = "Option::is_none")
     )]
     pub html: Option<String>,
+    /// Whether the page needs OCR to be read, as a scanned PDF page does.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Ocr::is_not_needed")
+    )]
+    pub ocr: Ocr,
 }
 
 impl ExtractedPage {
@@ -55,6 +61,7 @@ impl ExtractedPage {
             number,
             markdown,
             html: None,
+            ocr: Ocr::NotNeeded,
         }
     }
 }
