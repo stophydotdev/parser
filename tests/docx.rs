@@ -51,8 +51,13 @@ fn docx(body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
         <Relationship Id="rIdImage" Type="{RELATIONSHIP}/image" Target="media/image1.png"/>"#
     );
     for (kind, xml) in parts {
+        let relationship = match *kind {
+            "header2" => "header",
+            "footer2" => "footer",
+            kind => kind,
+        };
         relationships.push_str(&format!(
-            r#"<Relationship Id="rId{kind}" Type="{RELATIONSHIP}/{kind}" Target="{kind}.xml"/>"#
+            r#"<Relationship Id="rId{kind}" Type="{RELATIONSHIP}/{relationship}" Target="{kind}.xml"/>"#
         ));
         files.push((
             match *kind {
@@ -61,7 +66,9 @@ fn docx(body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
                 "footnotes" => "word/footnotes.xml",
                 "endnotes" => "word/endnotes.xml",
                 "header" => "word/header.xml",
+                "header2" => "word/header2.xml",
                 "footer" => "word/footer.xml",
+                "footer2" => "word/footer2.xml",
                 _ => "word/settings.xml",
             },
             xml.replace("<w:root>", &format!("<w:root {NAMESPACES}>")),
@@ -738,5 +745,40 @@ fn running_headers_and_footers_frame_the_first_page_without_page_numbers() {
     assert_eq!(
         pages,
         ["Form HUD-1\n\nFirst page\n\nRevised 2024", "Second page"]
+    );
+}
+
+#[test]
+fn displays_distinct_running_parts_at_section_starts() {
+    let running = |tag, label| format!(r#"<w:{tag} {NAMESPACES}>{}</w:{tag}>"#, p(&r(label)));
+    let section = |header, footer| {
+        format!(
+            r#"<w:sectPr><w:headerReference w:type="default" r:id="{header}"/><w:footerReference w:type="default" r:id="{footer}"/></w:sectPr>"#
+        )
+    };
+    let cover = section("rIdheader", "rIdfooter");
+    let report = section("rIdheader2", "rIdfooter2");
+    let bytes = docx(
+        &[
+            styled(&cover, &r("Cover")),
+            styled(&report, &r("Report")),
+            p(&r("Appendix")),
+            report,
+        ]
+        .concat(),
+        &[
+            ("header", &running("hdr", "Cover label")),
+            ("footer", &running("ftr", "Cover notice")),
+            ("header2", &running("hdr", "Report label")),
+            ("footer2", &running("ftr", "Report notice")),
+        ],
+    );
+    assert_eq!(
+        markdown(&bytes),
+        [
+            "Cover label\n\nCover\n\nCover notice",
+            "Report label\n\nReport\n\nReport notice",
+            "Appendix"
+        ]
     );
 }

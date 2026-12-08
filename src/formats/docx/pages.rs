@@ -1,6 +1,10 @@
 use std::collections::{BTreeMap, HashMap};
 
+use super::fields::is_page_label;
+use super::styles::Section;
+use crate::formats::ooxml::item_line;
 use crate::model::{Block, ListItem};
+use crate::render;
 
 /// Content in reading order, before it is grouped into pages.
 #[derive(Debug)]
@@ -87,15 +91,25 @@ pub(super) fn promote(
     }
 }
 
+pub(super) struct Pagination {
+    pub pages: Vec<Vec<Block>>,
+    /// Pairs of section and page indices, for sections that start a page.
+    pub starts: Vec<(usize, usize)>,
+}
+
 /// Groups marks into pages: lists gather their items and footnotes close their page. Line
 /// breaks inside paragraphs and list items become Markdown hard breaks.
 pub(super) fn paginate(
     marks: Vec<Mark>,
-    sections: &[bool],
+    sections: &[Section],
     endnotes: Vec<Block>,
     title: bool,
-) -> Vec<Vec<Block>> {
+) -> Pagination {
     let mut pages = Vec::new();
+    let mut starts = Vec::new();
+    if !sections.is_empty() {
+        starts.push((0, 0));
+    }
     let mut page = Page::default();
     for mark in marks {
         match mark {
@@ -123,8 +137,12 @@ pub(super) fn paginate(
                 page.blocks.push(Block::Paragraph(paragraph));
             }
             Mark::SectionEnd(index) => {
-                if sections.get(index + 1) == Some(&true) {
+                if sections
+                    .get(index + 1)
+                    .is_some_and(|section| section.new_page)
+                {
                     pages.push(page.finish());
+                    starts.push((index + 1, pages.len()));
                 }
             }
         }
@@ -132,7 +150,7 @@ pub(super) fn paginate(
     let mut last = page.finish();
     last.extend(endnotes);
     pages.push(last);
-    pages
+    Pagination { pages, starts }
 }
 
 #[derive(Default)]
@@ -178,6 +196,77 @@ fn nest(items: &mut [ListItem]) {
         }
         item.depth = u8::try_from(levels.len() - 1).unwrap_or(u8::MAX);
     }
+}
+
+/// Renders a note's content as the body of a Markdown footnote, which indents the blocks
+/// after its first.
+pub(super) fn note(marks: Vec<Mark>) -> String {
+    let blocks: Vec<Block> = paginate(marks, &[], Vec::new(), false)
+        .pages
+        .into_iter()
+        .flatten()
+        .map(|block| match block {
+            Block::Heading { text, .. } => Block::Paragraph(text),
+            block => block,
+        })
+        .collect();
+    let mut markdown = String::new();
+    for (index, line) in render::markdown(&blocks).lines().enumerate() {
+        if index > 0 {
+            markdown.push('\n');
+            if !line.is_empty() {
+                markdown.push_str("    ");
+            }
+        }
+        markdown.push_str(line);
+    }
+    markdown
+}
+
+/// Flattens the header or footer into paragraphs and removes page number labels.
+pub(super) fn running_blocks(marks: Vec<Mark>) -> Vec<Block> {
+    let mut texts = Vec::new();
+    for block in paginate(marks, &[], Vec::new(), false)
+        .pages
+        .into_iter()
+        .flatten()
+    {
+        match block {
+            Block::Heading { text, .. } | Block::Paragraph(text) => texts.push(text),
+            Block::Table(rows) => texts.extend(rows.into_iter().flatten()),
+            block => texts.push(flatten(vec![Mark::Block(block)])),
+        }
+    }
+    texts
+        .into_iter()
+        .map(|text| text.replace("Page of ", "").replace("PAGE OF ", ""))
+        .filter(|text| !is_page_label(text))
+        .map(Block::Paragraph)
+        .collect()
+}
+
+/// Joins nested content into one line of inline Markdown.
+pub(super) fn flatten(marks: Vec<Mark>) -> String {
+    let mut parts = Vec::new();
+    for mark in marks {
+        match mark {
+            Mark::Block(Block::Paragraph(text) | Block::Heading { text, .. }) => parts.push(text),
+            Mark::Block(Block::Table(rows)) => parts.extend(rows.into_iter().map(|row| {
+                row.into_iter()
+                    .filter(|cell| !cell.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })),
+
+            Mark::Block(Block::List(items)) => {
+                parts.extend(items.iter().map(item_line));
+            }
+            Mark::Item(item) => parts.push(item_line(&item)),
+            Mark::Candidate { paragraph, .. } => parts.push(paragraph),
+            _ => {}
+        }
+    }
+    parts.join(" ").replace('\n', " ")
 }
 
 #[cfg(test)]
