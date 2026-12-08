@@ -1,15 +1,24 @@
 # parser-wasm
 
-Run Rust PDF-to-Markdown extraction in-process from Bun or Node.js. The package returns the total page count and Markdown with original page numbers.
+Run the Rust document-to-Markdown converter in-process from Bun or Node.js. It reads every format the library reads and returns the same result: pages with their original numbers, metadata, links, images, outline and, when asked, cleaned HTML and cited chunks.
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "parser-wasm";
+import { extract } from "parser-wasm";
 
-const { pages } = await extractPdf(await readFile("document.pdf"));
+const { pages, metadata, links } = await extract(await readFile("report.pdf"));
+
+const page = await extract(await readFile("page.html"), {
+  baseUrl: "https://news.example/2024/03/rain",
+  exclude: [".newsletter", "aside"],
+  cleanedHtml: true,
+  chunkChars: 1500,
+});
 ```
 
-Pass a Blob, ArrayBuffer, or Uint8Array. In Node.js, pass the Buffer returned by `readFile`. To select a one-based inclusive range, pass `{ pages: { start: 2, end: 4 } }`. Extraction runs on the calling thread.
+Pass a Blob, ArrayBuffer, or Uint8Array. In Node.js, pass the Buffer returned by `readFile`. The options are those of the Rust `ExtractOptions`, in camelCase: `pages` takes a one-based inclusive range such as `{ start: 2, end: 4 }`, and `format` reads the bytes as a named format, such as `"csv"`, instead of detecting it. A page that needs OCR, such as a scanned PDF page, has `ocr: "needed"`. Extraction runs on the calling thread.
+
+`extractPdf` is the same function under its earlier name.
 
 ## Build and pack
 

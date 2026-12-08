@@ -96,9 +96,9 @@ From TypeScript, [build the WebAssembly package](bindings/wasm). It runs in-proc
 
 ```ts
 import { readFile } from "node:fs/promises";
-import { extractPdf } from "parser-wasm";
+import { extract } from "parser-wasm";
 
-const { pages } = await extractPdf(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+const { pages, outline } = await extract(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
 ## Benchmarks

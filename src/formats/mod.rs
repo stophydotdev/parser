@@ -26,8 +26,11 @@ use std::ops::RangeInclusive;
 
 use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
 
-/// A document format the parser reads.
+/// A document format the parser reads. With the `serialization` feature, it reads from its
+/// name in lowercase, such as `"pdf"` or `"mhtml"`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "lowercase"))]
 #[non_exhaustive]
 pub enum Format {
     Pdf,
