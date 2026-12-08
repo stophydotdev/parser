@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Documents into page-cited Markdown for AI tools.</strong><br>
-  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV and feeds. Rust, no models, no network.
+  PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds and EPUB. Rust, no models, no network.
 </p>
 
 <p align="center">
@@ -33,8 +33,9 @@
 | Rich Text | `.rtf` | page break | headings, lists, tables, links, footnotes, legacy code pages and CJK |
 | CSV | `.csv` `.tsv` | 1,000 rows | tables, header repeated on each page |
 | Feeds | RSS, Atom, sitemaps | document | items with titles, links and dates; URL tables |
+| EPUB | `.epub` | chapter | each document of the reading order, as web pages convert |
 
-The format comes from the bytes, not the file name. EPUB is next.
+The format comes from the bytes, not the file name.
 
 ## Use it
 

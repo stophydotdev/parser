@@ -12,9 +12,9 @@ use zip::read::ZipFile;
 use crate::ExtractError;
 
 /// The most XML a package may inflate, across all parts.
-const MAX_INFLATED: u64 = 512 << 20;
+pub(super) const MAX_INFLATED: u64 = 512 << 20;
 /// The most one part read as text may inflate.
-const MAX_PART: u64 = 256 << 20;
+pub(super) const MAX_PART: u64 = 256 << 20;
 /// The most memory reserved up front for a part, whatever size its header claims.
 const MAX_RESERVED: usize = 16 << 20;
 

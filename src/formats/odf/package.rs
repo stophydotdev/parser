@@ -73,7 +73,7 @@ pub(in crate::formats) fn detect(bytes: &[u8]) -> Option<Format> {
 }
 
 /// The content of a stored, nonempty `mimetype` entry at the start of the ZIP.
-fn leading_mimetype(bytes: &[u8]) -> Option<&str> {
+pub(in crate::formats) fn leading_mimetype(bytes: &[u8]) -> Option<&str> {
     let header = bytes.get(..30)?;
     let u16_at =
         |offset: usize| usize::from(u16::from_le_bytes([header[offset], header[offset + 1]]));
