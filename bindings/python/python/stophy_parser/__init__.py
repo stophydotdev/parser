@@ -1,6 +1,6 @@
 """Documents into page-cited Markdown for AI tools.
 
-`extract` reads PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB,
+`parse` reads PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB,
 text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. The format comes from the
 bytes. Every page comes back with the number a reader sees, alongside the document's metadata,
 links, images and outline.
@@ -40,8 +40,8 @@ __all__ = [
     "Metadata",
     "Ocr",
     "Page",
-    "ParserError",
-    "extract",
+    "ParseError",
+    "parse",
 ]
 
 
@@ -85,7 +85,7 @@ ErrorKind = Literal[
 ]
 
 
-class ParserError(ValueError):
+class ParseError(ValueError):
     """A document that could not be converted. The message says what went wrong; `kind` says
     which of these it is:
 
@@ -105,11 +105,11 @@ class ParserError(ValueError):
         super().__init__(message)
         self.kind = kind
 
-    def __reduce__(self) -> tuple[type[ParserError], tuple[ErrorKind, str]]:
+    def __reduce__(self) -> tuple[type[ParseError], tuple[ErrorKind, str]]:
         return (type(self), (self.kind, str(self)))
 
 
-def extract(
+def parse(
     data: bytes | bytearray | memoryview | str | os.PathLike[str],
     *,
     pages: tuple[int, int] | int | None = None,
@@ -138,7 +138,7 @@ def extract(
       characters, starting a new chunk at every heading.
 
     Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`. Raises
-    `ParserError` when the document cannot be converted, and `ValueError` for an unknown
+    `ParseError` when the document cannot be converted, and `ValueError` for an unknown
     format name. Runs without holding the GIL, so threads convert documents in parallel.
     """
     if isinstance(data, (str, os.PathLike)):
@@ -146,7 +146,7 @@ def extract(
     if isinstance(pages, int):
         pages = (pages, pages)
     return document_from_json(
-        _native.extract(
+        _native.parse(
             bytes(data),
             pages=pages,
             format=None if format is None else Format(format).value,

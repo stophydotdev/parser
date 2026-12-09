@@ -1,12 +1,12 @@
 use std::collections::HashSet;
 
-use crate::{ExtractedPage, Image, Link};
+use crate::{Image, Link, Page};
 
 /// Lists the links and images the pages' Markdown writes, each address once, in order. Every
 /// reader writes them as `[text](address)` and `![alt](address)`, with brackets in the text
 /// escaped and parentheses in the address percent-encoded, so they read back without a full
 /// Markdown parser. Code spans and fenced code are skipped.
-pub(crate) fn references(pages: &[ExtractedPage]) -> (Vec<Link>, Vec<Image>) {
+pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
     let mut found = Found::default();
     for page in pages {
         let mut fence: Option<&str> = None;
@@ -162,7 +162,7 @@ mod tests {
     type Pairs = Vec<(String, String)>;
 
     fn found(markdown: &str) -> (Pairs, Pairs) {
-        let (links, images) = references(&[ExtractedPage::new(1, markdown.to_owned())]);
+        let (links, images) = references(&[Page::new(1, markdown.to_owned())]);
         (
             links
                 .into_iter()

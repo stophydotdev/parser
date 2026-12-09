@@ -1,10 +1,10 @@
-use stophy_parser::{ExtractOptions, ParseError, extract};
+use stophy_parser::{ParseError, ParseOptions, parse};
 
 #[test]
 fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
     let pdf = include_bytes!("fixtures/sample.pdf");
 
-    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    let document = parse(pdf, ParseOptions::default()).expect("fixture should be readable");
     assert_eq!(document.total_pages, 101);
     assert_eq!(document.pages.len(), 101);
     assert_eq!(document.pages[0].number, 1);
@@ -17,11 +17,11 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
     assert_eq!(last.number, 101);
     assert_eq!(last.markdown, "Last page");
 
-    let selected = extract(
+    let selected = parse(
         pdf,
-        ExtractOptions {
+        ParseOptions {
             pages: Some(2..=2),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         },
     )
     .expect("second page should be readable");
@@ -31,20 +31,20 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
     assert_eq!(selected.pages[0].markdown, "Astra document\nSecond line");
 
     assert_eq!(
-        extract(b"\x00\x01 invalid PDF", ExtractOptions::default()),
+        parse(b"\x00\x01 invalid PDF", ParseOptions::default()),
         Err(ParseError::InvalidPdf)
     );
     assert_eq!(
-        extract(b"not a PDF", ExtractOptions::default())
+        parse(b"not a PDF", ParseOptions::default())
             .map(|document| document.pages[0].markdown.clone()),
         Ok("not a PDF".to_owned())
     );
     assert_eq!(
-        extract(
+        parse(
             pdf,
-            ExtractOptions {
+            ParseOptions {
                 pages: Some(102..=102),
-                ..ExtractOptions::default()
+                ..ParseOptions::default()
             }
         ),
         Err(ParseError::PageOutOfRange {
@@ -58,7 +58,7 @@ fn extracts_all_pages_by_default_and_supports_explicit_ranges() {
 fn marks_larger_and_bold_lines_as_headings() {
     let pdf = include_bytes!("fixtures/headings.pdf");
 
-    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    let document = parse(pdf, ParseOptions::default()).expect("fixture should be readable");
     let markdown = &document.pages[0].markdown;
     assert!(markdown.starts_with("# Results\n\nThe survey reached"));
     assert!(markdown.contains("census.\n\n## Method details\n\nEach office"));
@@ -67,7 +67,7 @@ fn marks_larger_and_bold_lines_as_headings() {
 #[test]
 fn extracts_a_two_row_table_with_aligned_bold_headers() {
     let pdf = include_bytes!("fixtures/short-table.pdf");
-    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    let document = parse(pdf, ParseOptions::default()).expect("fixture should be readable");
     assert_eq!(
         document.pages[0].markdown,
         concat!(
@@ -82,7 +82,7 @@ fn extracts_a_two_row_table_with_aligned_bold_headers() {
 #[test]
 fn extracts_table_rows_from_aligned_boxes() {
     let pdf = include_bytes!("fixtures/boxed-table.pdf");
-    let document = extract(pdf, ExtractOptions::default()).expect("fixture should be readable");
+    let document = parse(pdf, ParseOptions::default()).expect("fixture should be readable");
     assert_eq!(
         document.pages[0].markdown,
         concat!(

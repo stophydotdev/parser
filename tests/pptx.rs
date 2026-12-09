@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractOptions, Format, ParseError, extract};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -216,7 +216,7 @@ fn level(level: u8, properties: &str, text: &str) -> String {
 }
 
 fn markdown(deck: &[u8]) -> Vec<(usize, String)> {
-    extract(deck, ExtractOptions::default())
+    parse(deck, ParseOptions::default())
         .unwrap()
         .pages
         .into_iter()
@@ -246,29 +246,29 @@ fn numbers_visible_slides_in_presentation_order() {
         },
         slide(shape(r#"<p:ph type="title"/>"#, "", &para("Third"))),
     ]);
-    let document = extract(&presentation, ExtractOptions::default()).unwrap();
+    let document = parse(&presentation, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 3);
     assert_eq!(
         markdown(&presentation),
         [(1, "# First".to_owned()), (3, "# Third".to_owned())]
     );
 
-    let range = extract(
+    let range = parse(
         &presentation,
-        ExtractOptions {
+        ParseOptions {
             pages: Some(2..=3),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         },
     )
     .unwrap();
     assert_eq!(range.pages.len(), 1);
     assert_eq!(range.pages[0].number, 3);
     assert_eq!(
-        extract(
+        parse(
             &presentation,
-            ExtractOptions {
+            ParseOptions {
                 pages: Some(4..=4),
-                ..ExtractOptions::default()
+                ..ParseOptions::default()
             }
         ),
         Err(ParseError::PageOutOfRange {
@@ -645,7 +645,7 @@ fn reads_charts_through_slide_relationships() {
 fn rejects_slides_with_too_many_shapes() {
     let presentation = deck(&[slide(text_box(0, 0, "x").repeat(10_001))]);
     assert_eq!(
-        extract(&presentation, ExtractOptions::default()),
+        parse(&presentation, ParseOptions::default()),
         Err(ParseError::TooLarge)
     );
 }
@@ -655,10 +655,10 @@ fn the_first_broken_slide_names_the_error_every_time() {
     let mut slides: Vec<Slide> = (0..40).map(|_| slide("<p:sp></p:nvSpPr></p:sp>")).collect();
     slides[0] = slide(text_box(0, 0, "fine"));
     let bytes = deck(&slides);
-    let first = extract(&bytes, ExtractOptions::default());
+    let first = parse(&bytes, ParseOptions::default());
     assert_eq!(first, Err(ParseError::PageFailed { page: 2 }));
     for _ in 0..20 {
-        assert_eq!(extract(&bytes, ExtractOptions::default()), first);
+        assert_eq!(parse(&bytes, ParseOptions::default()), first);
     }
 }
 

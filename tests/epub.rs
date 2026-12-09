@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractOptions, ParseError, extract};
+use stophy_parser::{ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 
 fn epub(files: &[(&str, &str)]) -> Vec<u8> {
@@ -49,7 +49,7 @@ fn book() -> Vec<u8> {
 
 #[test]
 fn reads_the_spine_in_order_with_its_metadata() {
-    let document = extract(&book(), ExtractOptions::default()).unwrap();
+    let document = parse(&book(), ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 2);
     let pages: Vec<_> = document
         .pages
@@ -72,11 +72,11 @@ fn reads_the_spine_in_order_with_its_metadata() {
 
 #[test]
 fn selects_chapters_by_page() {
-    let options = ExtractOptions {
+    let options = ParseOptions {
         pages: Some(2..=2),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    let document = extract(&book(), options).unwrap();
+    let document = parse(&book(), options).unwrap();
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 2);
 }
@@ -84,16 +84,16 @@ fn selects_chapters_by_page() {
 #[test]
 fn broken_books_fail_cleanly() {
     assert_eq!(
-        extract(&epub(&[PACKAGE]), ExtractOptions::default()),
+        parse(&epub(&[PACKAGE]), ParseOptions::default()),
         Err(ParseError::InvalidEpub)
     );
     let missing_chapter = epub(&[CONTAINER, PACKAGE]);
     assert_eq!(
-        extract(&missing_chapter, ExtractOptions::default()),
+        parse(&missing_chapter, ParseOptions::default()),
         Err(ParseError::InvalidEpub)
     );
     let bytes = book();
     for end in (40..bytes.len()).step_by(97) {
-        let _ = extract(&bytes[..end], ExtractOptions::default());
+        let _ = parse(&bytes[..end], ParseOptions::default());
     }
 }

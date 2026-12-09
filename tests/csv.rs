@@ -1,17 +1,17 @@
-use stophy_parser::{ExtractOptions, Format, extract};
+use stophy_parser::{Format, ParseOptions, parse};
 
-fn with_format(format: Format) -> ExtractOptions {
-    ExtractOptions {
+fn with_format(format: Format) -> ParseOptions {
+    ParseOptions {
         format: Some(format),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     }
 }
 
 #[test]
 fn reads_csv_and_tsv_when_the_caller_names_the_format() {
-    let csv = extract(b"a,b\n1,2\n", with_format(Format::Csv)).unwrap();
+    let csv = parse(b"a,b\n1,2\n", with_format(Format::Csv)).unwrap();
     assert_eq!(csv.pages[0].markdown, "| a | b |\n| --- | --- |\n| 1 | 2 |");
-    let tsv = extract(b"a\tb\n1\t2\n", with_format(Format::Tsv)).unwrap();
+    let tsv = parse(b"a\tb\n1\t2\n", with_format(Format::Tsv)).unwrap();
     assert_eq!(tsv.pages[0].markdown, csv.pages[0].markdown);
 }
 
@@ -19,14 +19,14 @@ fn reads_csv_and_tsv_when_the_caller_names_the_format() {
 fn a_hint_overrides_detection() {
     let table = b"a,b,c\n1,2,3\n4,5,6\n";
     assert_eq!(Format::detect(table), Some(Format::Csv));
-    assert!(extract(table, with_format(Format::Pdf)).is_err());
+    assert!(parse(table, with_format(Format::Pdf)).is_err());
 }
 
 #[test]
 fn sniffs_clearly_delimited_text_without_a_hint() {
     let csv = b"id;name\n1;Ada\n2;Grace\n3;Edsger\n";
     assert_eq!(Format::detect(csv), Some(Format::Csv));
-    let document = extract(csv, ExtractOptions::default()).unwrap();
+    let document = parse(csv, ParseOptions::default()).unwrap();
     assert_eq!(
         document.pages[0].markdown,
         "| id | name |\n| --- | --- |\n| 1 | Ada |\n| 2 | Grace |\n| 3 | Edsger |"

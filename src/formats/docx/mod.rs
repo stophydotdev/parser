@@ -19,18 +19,15 @@ use self::styles::Styles;
 use self::xml::next;
 use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Docx)
 }
 
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages: range, .. } = options;
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages: range, .. } = options;
     let mut package = Package::open(bytes, Kind::Docx)?;
     let main = package.main_part()?.ok_or(ParseError::InvalidDocx)?;
     let relationships = package.relationships(&main)?;
@@ -104,9 +101,9 @@ pub(super) fn extract(
         .into_iter()
         .zip(1..)
         .filter(|(_, number)| range.contains(number))
-        .map(|(blocks, number)| ExtractedPage::new(number, render::markdown(&blocks)))
+        .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
         .collect();
-    Ok(ExtractedDocument::new(total_pages, pages))
+    Ok(Document::new(total_pages, pages))
 }
 
 fn read(

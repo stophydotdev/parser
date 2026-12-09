@@ -1,7 +1,7 @@
 use quick_xml::events::BytesStart;
 
 use super::flow::{Flow, Size, charts, is_shape};
-use super::package::Document;
+use super::package::OdfFile;
 use super::styles::Styles;
 use super::xml::{Body, attribute, length};
 use super::{Paged, Pages};
@@ -16,7 +16,7 @@ const MAX_SHAPES: usize = 10_000;
 /// Converts each visible slide, in presentation order, to one page: the title as a heading,
 /// then subtitles, other placeholders and free shapes each in reading order, then the notes.
 pub(super) fn read(
-    document: &mut Document<'_>,
+    document: &mut OdfFile<'_>,
     styles: &mut Styles,
     wanted: Pages,
 ) -> Result<Paged, ParseError> {

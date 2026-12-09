@@ -8,16 +8,16 @@ const browser = process.argv[2] ?? "chromium";
 const dist = new URL("../dist/", import.meta.url);
 
 const page = `<!doctype html><title>parser</title><body><script type="module">
-import { extract } from "/dist/index.js";
+import { parse } from "/dist/index.js";
 const pdf = await (await fetch("/sample.pdf")).blob();
-const { totalPages, pages } = await extract(pdf, { pages: { start: 1, end: 2 } });
+const { totalPages, pages } = await parse(pdf, { pages: { start: 1, end: 2 } });
 document.body.textContent = JSON.stringify({ totalPages, pages });
 </script></body>`;
 
 const files = new Map([
   ["/", { type: "text/html", body: () => Promise.resolve(page) }],
   ["/sample.pdf", { type: "application/pdf", body: () => readFile(new URL("../../../tests/fixtures/sample.pdf", import.meta.url)) }],
-  ...["index.js", "extract.js", "engine.js"].map((name) => [
+  ...["index.js", "parse.js", "engine.js"].map((name) => [
     `/dist/${name}`,
     { type: "text/javascript", body: () => readFile(new URL(name, dist)) },
   ] as const),

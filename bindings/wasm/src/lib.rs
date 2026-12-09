@@ -1,13 +1,13 @@
 use serde::Deserialize;
-use stophy_parser::{ExtractOptions, Format, extract};
+use stophy_parser::{Format, ParseOptions, parse};
 use wasm_bindgen::prelude::*;
 
-/// Converts a document with options written as the JSON of the TypeScript `ExtractOptions`,
+/// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,
 /// and returns the document as JSON.
-#[wasm_bindgen(js_name = extractDocument)]
-pub fn extract_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
+#[wasm_bindgen(js_name = parseDocument)]
+pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
     let options = serde_json::from_str::<Options>(options)?.into();
-    let document = extract(bytes, options)?;
+    let document = parse(bytes, options)?;
     Ok(serde_json::to_string(&document)?)
 }
 
@@ -31,7 +31,7 @@ struct Pages {
     end: usize,
 }
 
-impl From<Options> for ExtractOptions {
+impl From<Options> for ParseOptions {
     fn from(options: Options) -> Self {
         Self {
             pages: options.pages.map(|pages| pages.start..=pages.end),
@@ -52,14 +52,14 @@ mod tests {
 
     #[test]
     fn reads_every_option_the_typescript_type_names() {
-        let options: ExtractOptions = serde_json::from_str::<Options>(
+        let options: ParseOptions = serde_json::from_str::<Options>(
             r#"{"pages":{"start":2,"end":4},"format":"mhtml","baseUrl":"https://a.example/","wholePage":true,"include":["article"],"exclude":["nav"],"cleanedHtml":true,"chunkChars":1500}"#,
         )
         .unwrap()
         .into();
         assert_eq!(
             options,
-            ExtractOptions {
+            ParseOptions {
                 pages: Some(2..=4),
                 format: Some(Format::Mhtml),
                 base_url: Some("https://a.example/".to_owned()),

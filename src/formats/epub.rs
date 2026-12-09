@@ -9,7 +9,7 @@ use zip::ZipArchive;
 
 use super::ooxml::{Limited, MAX_INFLATED, MAX_PART, attr};
 use super::{html, odf, properties};
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, decode, render};
+use crate::{Document, Page, ParseError, ParseOptions, decode, render};
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
@@ -19,10 +19,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Converts each document of the reading order (the spine) to one page.
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidEpub)?;
     let remaining = AtomicU64::new(MAX_INFLATED);
     let container = part(&mut archive, "META-INF/container.xml", &remaining)?;
@@ -39,10 +36,10 @@ pub(super) fn extract(
             let path = chapters.get(number - 1).ok_or(ParseError::InvalidEpub)?;
             let xhtml = part(&mut archive, path, &remaining)?;
             let blocks = html::fragment(&decode::html_text(&xhtml, None));
-            Ok(ExtractedPage::new(number, render::markdown(&blocks)))
+            Ok(Page::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<Vec<_>, ParseError>>()?;
-    let mut document = ExtractedDocument::new(chapters.len(), pages);
+    let mut document = Document::new(chapters.len(), pages);
     document.metadata = properties::read(&package);
     document.metadata.published = document.metadata.modified.take();
     Ok(document)

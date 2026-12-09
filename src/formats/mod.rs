@@ -24,7 +24,7 @@ mod xml;
 
 use std::ops::RangeInclusive;
 
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 /// A document format the parser reads. With the `serialization` feature, it reads from its
 /// name in lowercase, such as `"pdf"` or `"mhtml"`.
@@ -160,7 +160,7 @@ impl Format {
 
 /// Converts a document to Markdown, one page at a time. Reads the format named in
 /// `options`, or detects it, and treats unrecognized bytes as a PDF.
-pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ParseError> {
+pub fn parse(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     if options
         .pages
         .as_ref()
@@ -180,8 +180,8 @@ pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocumen
 fn read(
     bytes: &[u8],
     content_type: Option<&str>,
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
+    options: ParseOptions,
+) -> Result<Document, ParseError> {
     let format = options
         .format
         .or_else(|| Format::sniff(bytes, content_type));
@@ -219,12 +219,9 @@ fn read(
 }
 
 /// A document that is one page of Markdown.
-fn one_page(options: ExtractOptions, markdown: String) -> Result<ExtractedDocument, ParseError> {
+fn one_page(options: ParseOptions, markdown: String) -> Result<Document, ParseError> {
     wanted(options.pages, 1)?;
-    Ok(ExtractedDocument::new(
-        1,
-        vec![ExtractedPage::new(1, markdown)],
-    ))
+    Ok(Document::new(1, vec![Page::new(1, markdown)]))
 }
 
 /// The pages to convert out of `total`: the requested range, or every page.

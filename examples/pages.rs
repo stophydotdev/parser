@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{env, fs};
 
-use stophy_parser::{ExtractOptions, extract};
+use stophy_parser::{ParseOptions, parse};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = env::args_os().skip(1);
@@ -51,11 +51,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut failed = 0;
     let mut times = Vec::new();
     for (name, html) in &pages {
-        let options = ExtractOptions {
+        let options = ParseOptions {
             base_url: urls.get(name).cloned(),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         };
-        let markdown = extract(html, options.clone()).map_or_else(
+        let markdown = parse(html, options.clone()).map_or_else(
             |_| {
                 failed += 1;
                 String::new()
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let mut samples: Vec<f64> = (0..passes.max(1))
             .map(|_| {
                 let start = Instant::now();
-                let _ = black_box(extract(black_box(html), options.clone()));
+                let _ = black_box(parse(black_box(html), options.clone()));
                 start.elapsed().as_secs_f64() * 1_000.0
             })
             .collect();

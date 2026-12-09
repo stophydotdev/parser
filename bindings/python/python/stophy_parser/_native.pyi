@@ -1,8 +1,8 @@
 from collections.abc import Sequence
 
-__all__ = ["extract"]
+__all__ = ["parse"]
 
-def extract(
+def parse(
     data: bytes,
     *,
     pages: tuple[int, int] | None,

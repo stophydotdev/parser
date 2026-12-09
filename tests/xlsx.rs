@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractOptions, Format, ParseError, extract};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -124,7 +124,7 @@ fn package(parts: &[(String, String)]) -> Vec<u8> {
 }
 
 fn markdown(xlsx: &[u8]) -> Vec<String> {
-    extract(xlsx, ExtractOptions::default())
+    parse(xlsx, ParseOptions::default())
         .unwrap()
         .pages
         .into_iter()
@@ -152,7 +152,7 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
         &[],
     );
     assert_eq!(Format::detect(&xlsx), Some(Format::Xlsx));
-    let document = extract(&xlsx, ExtractOptions::default()).unwrap();
+    let document = parse(&xlsx, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 2);
     assert_eq!(document.pages[0].number, 1);
     assert_eq!(
@@ -161,22 +161,22 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
     );
     assert_eq!(document.pages[1].markdown, "");
 
-    let second = extract(
+    let second = parse(
         &xlsx,
-        ExtractOptions {
+        ParseOptions {
             pages: Some(2..=2),
-            ..ExtractOptions::default()
+            ..ParseOptions::default()
         },
     )
     .unwrap();
     assert_eq!(second.pages.len(), 1);
     assert_eq!(second.pages[0].number, 2);
     assert_eq!(
-        extract(
+        parse(
             &xlsx,
-            ExtractOptions {
+            ParseOptions {
                 pages: Some(3..=3),
-                ..ExtractOptions::default()
+                ..ParseOptions::default()
             }
         ),
         Err(ParseError::PageOutOfRange {
@@ -424,7 +424,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[],
     );
     assert_eq!(
-        extract(&broken, ExtractOptions::default()),
+        parse(&broken, ParseOptions::default()),
         Err(ParseError::InvalidWorkbook)
     );
 
@@ -445,7 +445,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[],
     );
     assert_eq!(
-        extract(&sparse, ExtractOptions::default()),
+        parse(&sparse, ParseOptions::default()),
         Err(ParseError::TooLarge)
     );
 
@@ -462,7 +462,7 @@ fn rejects_broken_and_oversized_workbooks() {
         &[],
     );
     assert_eq!(
-        extract(&amplified, ExtractOptions::default()),
+        parse(&amplified, ParseOptions::default()),
         Err(ParseError::TooLarge)
     );
 }

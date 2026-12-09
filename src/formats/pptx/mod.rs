@@ -23,18 +23,15 @@ use self::xml::{Node, Xml, local, number, prefixed_attr};
 use super::ooxml::{self, Kind, Package, Relationships};
 use crate::model::Block;
 use crate::render;
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError};
+use crate::{Document, Page, ParseError, ParseOptions};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Pptx)
 }
 
-pub(super) fn extract(
-    bytes: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages, .. } = options;
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages, .. } = options;
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
         .main_part()?
@@ -97,13 +94,13 @@ pub(super) fn extract(
         .into_par_iter()
         .flatten()
         .map(|slide| {
-            ExtractedPage::new(
+            Page::new(
                 slide.number,
                 render::markdown(&compose(&slide, template::layers(&slide, &templates), size)),
             )
         })
         .collect();
-    Ok(ExtractedDocument::new(total_pages, pages))
+    Ok(Document::new(total_pages, pages))
 }
 
 /// The slide relationship IDs in presentation order, the master relationship

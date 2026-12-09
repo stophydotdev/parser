@@ -1,7 +1,7 @@
-use stophy_parser::{ExtractOptions, Format, ParseError, extract};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 
 fn markdown(xml: &str) -> String {
-    let document = extract(xml.as_bytes(), ExtractOptions::default()).unwrap();
+    let document = parse(xml.as_bytes(), ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 1);
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 1);
@@ -235,15 +235,15 @@ fn reads_latin_1_and_utf_16_feeds() {
                 .flat_map(u16::to_le_bytes),
         )
         .collect();
-    let hinted = ExtractOptions {
+    let hinted = ParseOptions {
         format: Some(Format::Feed),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    assert_eq!(extract(&utf16, hinted).unwrap().pages[0].markdown, "# Café");
+    assert_eq!(parse(&utf16, hinted).unwrap().pages[0].markdown, "# Café");
 }
 
 fn markdown_bytes(bytes: &[u8]) -> String {
-    extract(bytes, ExtractOptions::default()).unwrap().pages[0]
+    parse(bytes, ParseOptions::default()).unwrap().pages[0]
         .markdown
         .clone()
 }
@@ -256,31 +256,28 @@ fn keeps_the_items_finished_before_the_document_broke() {
 
 #[test]
 fn rejects_documents_that_are_not_feeds() {
-    let hinted = ExtractOptions {
+    let hinted = ParseOptions {
         format: Some(Format::Feed),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
     assert_eq!(
-        extract(b"<html></html>", hinted.clone()),
+        parse(b"<html></html>", hinted.clone()),
         Err(ParseError::InvalidFeed)
     );
-    assert_eq!(extract(b"", hinted), Err(ParseError::InvalidFeed));
+    assert_eq!(parse(b"", hinted), Err(ParseError::InvalidFeed));
 }
 
 #[test]
 fn validates_page_ranges() {
     let rss = b"<rss><channel><title>T</title></channel></rss>";
-    let pages = |range| ExtractOptions {
+    let pages = |range| ParseOptions {
         pages: Some(range),
-        ..ExtractOptions::default()
+        ..ParseOptions::default()
     };
-    assert_eq!(extract(rss, pages(1..=1)).unwrap().pages.len(), 1);
+    assert_eq!(parse(rss, pages(1..=1)).unwrap().pages.len(), 1);
+    assert_eq!(parse(rss, pages(0..=1)), Err(ParseError::InvalidPageRange));
     assert_eq!(
-        extract(rss, pages(0..=1)),
-        Err(ParseError::InvalidPageRange)
-    );
-    assert_eq!(
-        extract(rss, pages(2..=2)),
+        parse(rss, pages(2..=2)),
         Err(ParseError::PageOutOfRange {
             page: 2,
             total_pages: 1

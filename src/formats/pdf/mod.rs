@@ -9,13 +9,10 @@ mod tables;
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
-use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, Ocr, ParseError, render};
+use crate::{Document, Ocr, Page, ParseError, ParseOptions, render};
 
-pub(super) fn extract(
-    pdf: &[u8],
-    options: ExtractOptions,
-) -> Result<ExtractedDocument, ParseError> {
-    let ExtractOptions { pages, .. } = options;
+pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
     let pages = super::wanted(pages, total_pages)?;
@@ -59,7 +56,7 @@ pub(super) fn extract(
         .map(|(number, lines, drawing, bounds, ocr)| {
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
-            let mut page = ExtractedPage::new(
+            let mut page = Page::new(
                 number,
                 render::markdown(&blocks::blocks(&lines, &tables, &headings)),
             );
@@ -67,7 +64,7 @@ pub(super) fn extract(
             page
         })
         .collect();
-    let mut extracted = ExtractedDocument::new(total_pages, pages);
+    let mut extracted = Document::new(total_pages, pages);
     extracted.metadata = info::metadata(&document);
     Ok(extracted)
 }
