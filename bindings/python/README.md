@@ -1,48 +1,97 @@
-# stophy-parser
+<h1 align="center">stophy-parser</h1>
 
-`stophy-parser` converts documents to Markdown one page at a time and keeps each page's number. It is the Rust [parser](https://github.com/stophydotdev/parser) library built into a Python package, with no models, no network and no Python dependencies. It reads PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It detects the format from the bytes, not the file name. Benchmarks are in [the repository README](https://github.com/stophydotdev/parser#benchmarks).
+<p align="center"><b>Turn any document into Markdown that AI tools can cite by page, from Python.</b></p>
 
-## Install
+`stophy-parser` reads a PDF, web page, Office file, ebook or archive and returns clean Markdown for each page, with the page number a reader sees. It is the Rust [parser](https://github.com/stophydotdev/parser) library built into the package, so it needs no models, no network and no other Python packages.
 
-```sh
+```bash
 pip install stophy-parser
+python -c "from stophy_parser import parse; print(parse('report.pdf').pages[0].markdown)"
 ```
 
-It needs CPython 3.9 or later. Wheels are built for Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64. On other platforms pip builds the package from source, which needs a Rust toolchain.
+- **Page numbers kept.** Every page comes back with its PDF page, slide, sheet or page-break number.
+- **One call for every format.** PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, JSON, XML, notebooks, subtitles, and ZIP, tar and web archives. The format comes from the bytes.
+- **Threads run in parallel.** `parse` releases the GIL while it converts, so several threads convert documents at the same time.
+- **Typed.** Results are frozen dataclasses, and the package ships type stubs.
 
-## Use
+It needs CPython 3.9 or later. Wheels are built for Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64. On other platforms pip builds from source, which needs a Rust toolchain. Benchmarks are in [the repository](https://github.com/stophydotdev/parser/blob/main/bench/README.md).
+
+## Convert a document
+
+`parse` takes a path, or the document's bytes as `bytes`, `bytearray` or `memoryview`. Pass `pages` for a range, or one number for one page.
 
 ```python
 from stophy_parser import parse
 
-document = parse("report.pdf")
+document = parse("report.pdf", pages=(2, 4))
 for page in document.pages:
     print(page.number, page.markdown)
+print(document.total_pages, document.metadata.title)
 ```
 
-`parse` takes a path, or the document's bytes as `bytes`, `bytearray` or `memoryview`. Pass HTML as bytes, because `parse` reads a `str` as a path.
+## Read a web page
 
-A web page, with its address for resolving links, and chunks for retrieval:
+Pass HTML as bytes, because `parse` reads a `str` as a path. By default it keeps the article and drops the menus, headers and footers.
 
 ```python
-article = parse(
+document = parse(
     html_bytes,
     base_url="https://example.org/article",
-    exclude_tags=[".newsletter", "aside"],
-    formats=["html", "rawHtml"],
-    chunk_chars=1500,
+    exclude_tags=[".newsletter"],
+    formats=["markdown", "html", "rawHtml"],
 )
+page = document.pages[0]
+print(page.markdown, page.html, page.raw_html)
+print([link.url for link in document.links])
 ```
 
-A page range, one page, and a CSV file whose format the bytes cannot show:
+Set `only_main_content=False` to convert the whole page, or `include_tags=["article"]` to choose the parts yourself.
+
+## Chunk for retrieval
+
+Each chunk starts at a heading, stays under `chunk_chars`, and names its first page, last page and the headings above it. A table split across chunks repeats its header.
 
 ```python
-parse("slides.pptx", pages=(2, 4))
-parse("slides.pptx", pages=3)
-parse("export.txt", input_format="csv")
+document = parse("handbook.pdf", chunk_chars=1500)
+for chunk in document.chunks:
+    print(chunk.first_page, chunk.last_page, chunk.headings, chunk.text[:80])
 ```
 
-`parse` releases the GIL while it converts, so several threads can convert documents at the same time.
+## Find scanned pages
+
+A scanned PDF page has images but no text. `parse` returns it empty and marks it, so you send only those pages to OCR.
+
+```python
+from stophy_parser import Ocr, parse
+
+scanned = [page.number for page in parse("contract.pdf").pages if page.ocr is Ocr.NEEDED]
+```
+
+## Handle errors
+
+`parse` raises `ParseError`, a subclass of `ValueError`, when it cannot convert a document. Its `kind` says why.
+
+```python
+from stophy_parser import ParseError, parse
+
+try:
+    parse(upload)
+except ParseError as error:
+    if error.kind == "too_large":
+        ...
+```
+
+| `kind` | Cause |
+|---|---|
+| `invalid_page_range` | `pages` is empty or starts before page 1 |
+| `page_out_of_range` | `pages` ends after the last page |
+| `page_failed` | one PDF page could not be read |
+| `protected` | the PDF needs a password or forbids text extraction |
+| `too_large` | the document is over the size, nesting or decompression limits |
+| `invalid_selector` | a selector in `include_tags` or `exclude_tags` is not supported |
+| `unreadable` | the bytes are not a readable document of their format |
+
+An unknown format name raises a plain `ValueError`.
 
 ## Options
 
@@ -57,38 +106,11 @@ All options are keyword arguments.
 | `only_main_content` | `bool` | `True` by default, so an HTML page converts without its menus, headers and footers. `False` converts the whole page. |
 | `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
-| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. |
 
 Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`.
 
-## Errors
-
-`parse` raises `ParseError`, a subclass of `ValueError`, when it cannot convert a document. Its message says why, and its `kind` is one of these:
-
-| `kind` | Cause |
-|---|---|
-| `invalid_page_range` | `pages` is empty or starts before page 1 |
-| `page_out_of_range` | `pages` ends after the last page |
-| `page_failed` | one PDF page could not be read |
-| `protected` | the PDF needs a password or forbids text extraction |
-| `too_large` | the document is over the size, nesting or decompression limits |
-| `invalid_selector` | a selector in `include_tags` or `exclude_tags` is not supported |
-| `unreadable` | the bytes are not a readable document of their format |
-
-```python
-from stophy_parser import ParseError, parse
-
-try:
-    parse("slides.pptx", pages=9)
-except ParseError as error:
-    print(error.kind, error)
-```
-
-An unknown format name raises a plain `ValueError`.
-
 ## Types
-
-Results are frozen dataclasses, and the package ships type stubs.
 
 ```python
 class Document:
@@ -133,7 +155,7 @@ class Chunk:   text: str; first_page: int; last_page: int; headings: tuple[str, 
 
 Install Rust and [maturin](https://www.maturin.rs). Then run these commands in a checkout of [the repository](https://github.com/stophydotdev/parser):
 
-```sh
+```bash
 maturin build --release --locked --manifest-path bindings/python/Cargo.toml --out dist
 pip install dist/stophy_parser-*.whl
 pip install pytest mypy

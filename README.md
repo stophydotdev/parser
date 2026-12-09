@@ -1,28 +1,41 @@
-# parser
+<h1 align="center">parser</h1>
 
-parser converts documents to Markdown one page at a time and keeps each page's number, so an AI tool can cite the page it quotes. It reads PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It is a Rust library with packages for TypeScript and Python and a command-line tool. It runs locally and uses no models or network.
+<p align="center"><b>Turn any document into Markdown that AI tools can cite by page.</b></p>
 
-The packages are not on crates.io, npm or PyPI yet. Until the first release, build them from this repository as each package's README describes.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+</p>
 
-## Install
+parser reads a PDF, web page, Office file, ebook or archive and returns clean Markdown for each page, with the page number a reader sees. Your AI tool can quote page 14 and be right. It runs inside your process, in Rust, TypeScript or Python, with no models, no GPU and no network calls.
 
-| Use it from | Install | Docs |
-|---|---|---|
-| Rust | `cargo add stophy-parser` | [docs.rs/stophy-parser](https://docs.rs/stophy-parser) |
-| TypeScript or JavaScript, in Node.js 22.12 or later, Bun or a browser | `npm install @stophy/parser` | [bindings/wasm](bindings/wasm/README.md) |
-| Python 3.9 or later | `pip install stophy-parser` | [bindings/python](bindings/python/README.md) |
-| The command line | `cargo install --path cli` from a checkout | [cli](cli/README.md) |
-
-## Use
-
-```rust
-let bytes = std::fs::read("report.pdf")?;
-let document = stophy_parser::parse(&bytes, stophy_parser::ParseOptions::default())?;
-for page in &document.pages {
-    println!("page {}\n{}", page.number, page.markdown);
-}
+```bash
+pip install stophy-parser
+python -c "from stophy_parser import parse; print(parse('report.pdf').pages[0].markdown)"
 ```
 
+The packages are not on PyPI, npm or crates.io yet. Until the first release, build them from this repository as each guide describes.
+
+- **Page numbers kept.** Every page comes back with its PDF page, slide, sheet or page-break number.
+- **One call for every format.** PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, JSON, XML, notebooks, subtitles, and ZIP, tar and web archives. The format comes from the bytes.
+- **Ready for retrieval.** Metadata, links, images, a heading outline, and chunks that stay under your size limit and name their pages.
+- **Safe on uploads.** Memory, nesting and decompressed size are capped, so a hostile file returns an error instead of crashing your service.
+
+## Convert a document
+
+Get Markdown for every page, or for a range.
+
+```python
+from stophy_parser import parse
+
+document = parse("report.pdf", pages=(2, 4))
+for page in document.pages:
+    print(page.number, page.markdown)
+```
+
+<details>
+<summary><b>TypeScript / Rust / CLI</b></summary>
+
+**TypeScript**
 ```ts
 import { readFile } from "node:fs/promises";
 import { parse } from "@stophy/parser";
@@ -30,128 +43,159 @@ import { parse } from "@stophy/parser";
 const document = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 ```
 
+**Rust**
+```rust
+let bytes = std::fs::read("report.pdf")?;
+let document = stophy_parser::parse(&bytes, stophy_parser::ParseOptions {
+    pages: Some(2..=4),
+    ..Default::default()
+})?;
+```
+
+**CLI**
+```bash
+parser --pages 2-4 report.pdf
+```
+</details>
+
+## Read a web page
+
+Keep the article and drop the menus, headers and footers. Ask for cleaned HTML or the raw HTML too.
+
 ```python
-from stophy_parser import parse
-
-document = parse("report.pdf", pages=(2, 4))
+document = parse(
+    html_bytes,
+    base_url="https://example.org/article",
+    exclude_tags=[".newsletter"],
+    formats=["markdown", "html", "rawHtml"],
+)
+print(document.metadata.title, len(document.links))
 ```
 
-```sh
-parser report.pdf > report.md
-parser --json --chunks 1500 book.epub
+<details>
+<summary><b>TypeScript / Rust / CLI</b></summary>
+
+**TypeScript**
+```ts
+const document = await parse(html, {
+  baseUrl: "https://example.org/article",
+  excludeTags: [".newsletter"],
+  formats: ["markdown", "html", "rawHtml"],
+});
 ```
 
-parser detects the format from the bytes, not the file name.
+**Rust**
+```rust
+let document = stophy_parser::parse(&html, stophy_parser::ParseOptions {
+    base_url: Some("https://example.org/article".into()),
+    exclude_tags: vec![".newsletter".into()],
+    formats: vec![stophy_parser::OutputFormat::Html, stophy_parser::OutputFormat::RawHtml],
+    ..Default::default()
+})?;
+```
 
-## What you get back
+**CLI**
+```bash
+curl -s https://example.org/article | parser --base-url https://example.org/article -
+```
+</details>
 
-| Field | Contents |
-|---|---|
-| `pages` | Each page's `number`, its `markdown`, and `ocr`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. |
-| `total_pages` | The number of pages in the document, including pages outside the `pages` option. |
-| `metadata` | Title, description, author, language, dates and keywords that the document declares about itself. HTML pages also give site name, canonical URL, preview image, favicon and every `<meta>` tag. |
-| `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
-| `outline` | Every heading with its level and page. |
-| `chunks` | With the chunks option, the Markdown in pieces for retrieval. Each piece starts at a heading or between blocks and lists its first page, last page and the headings above it. |
+## Chunk for retrieval
 
-Rust and Python name fields in snake case, such as `total_pages`. TypeScript and the CLI's `--json` use camel case, such as `totalPages`.
+Split the Markdown into chunks for search. Each chunk starts at a heading, stays under the limit, and names its first page, last page and the headings above it. A table split across chunks repeats its header.
 
-## Options
+```python
+document = parse("handbook.pdf", chunk_chars=1500)
+for chunk in document.chunks:
+    print(chunk.first_page, chunk.headings, chunk.text[:80])
+```
 
-All options are optional and mean the same in every language.
+<details>
+<summary><b>TypeScript / Rust / CLI</b></summary>
 
-| Rust and Python | TypeScript | CLI | Effect |
-|---|---|---|---|
-| `pages` | `pages` | `--pages 2-4` | Converts only this page range. Pages count from 1 and the range includes both ends. |
-| `input_format` | `inputFormat` | `--input-format csv` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
-| `formats` | `formats` | `--formats html,rawHtml` | `html` adds each HTML page as cleaned HTML in `page.html`. `rawHtml` adds the HTML as it came in. Markdown, links and images always come back. |
-| `base_url` | `baseUrl` | `--base-url URL` | The page's address, used to resolve relative links and images. |
-| `only_main_content` | `onlyMainContent` | `--only-main-content false` | On by default, so an HTML page converts without its menus, headers and footers. Set it to false to convert the whole page. |
-| `include_tags` | `includeTags` | `--include-tags SEL` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
-| `exclude_tags` | `excludeTags` | `--exclude-tags SEL` | CSS selectors for parts of an HTML page to leave out. |
-| `chunk_chars` | `chunkChars` | `--chunks 1500` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+**TypeScript**
+```ts
+const { chunks } = await parse(bytes, { chunkChars: 1500 });
+```
 
-Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector returns an error.
+**Rust**
+```rust
+let document = stophy_parser::parse(&bytes, stophy_parser::ParseOptions {
+    chunk_chars: Some(1500),
+    ..Default::default()
+})?;
+```
 
-## Formats
+**CLI**
+```bash
+parser --json --chunks 1500 handbook.pdf | jq '.chunks'
+```
+</details>
 
-| Format | Files | One page is |
+## Find scanned pages
+
+A scanned PDF page has images but no text. parser returns it empty and marks it, so you send only those pages to OCR.
+
+```python
+from stophy_parser import Ocr, parse
+
+scanned = [page.number for page in parse("contract.pdf").pages if page.ocr is Ocr.NEEDED]
+```
+
+<details>
+<summary><b>TypeScript / CLI</b></summary>
+
+**TypeScript**
+```ts
+const scanned = document.pages.filter((page) => page.ocr === "needed").map((page) => page.number);
+```
+
+**CLI**
+```bash
+parser --json contract.pdf | jq '.pages[] | select(.ocr == "needed") | .number'
+```
+</details>
+
+## Install
+
+| Language | Install | Guide |
 |---|---|---|
-| PDF | `.pdf` | a page |
-| HTML | `.html`, `.htm`, `.xhtml`, raw HTTP responses | the document |
-| Word | `.docx`, `.docm` | the text up to a page break |
-| PowerPoint | `.pptx`, `.pptm`, `.ppsx` | a slide, with its speaker notes |
-| Excel | `.xlsx`, `.xlsm` | a sheet |
-| OpenDocument | `.odt`, `.ods`, `.odp` | the text up to a page break, a sheet or a slide |
-| Rich Text | `.rtf` | the text up to a page break |
-| CSV | `.csv`, `.tsv` | 1,000 rows, with the header repeated |
-| Feeds | RSS, Atom, sitemaps | the document |
-| EPUB | `.epub` | a chapter |
-| Text and Markdown | `.txt`, `.md` and other text | the document |
-| JSON | `.json`, JSON Lines | the document, as a code block |
-| XML | XML that no other reader handles | the document |
-| Subtitles | `.srt`, `.vtt` | the document, one paragraph per cue |
-| Notebooks | `.ipynb` | the document |
-| Archives | `.zip`, `.tar`, `.tar.gz`, `.gz` | the pages of each file inside, under its path |
-| Web archives | `.warc`, `.warc.gz`, `.mht`, `.mhtml` | the pages of each saved response, under its address |
+| Python 3.9 or later | `pip install stophy-parser` | [Python](bindings/python/README.md) |
+| TypeScript, in Node.js, Bun or a browser | `npm install @stophy/parser` | [TypeScript](bindings/wasm/README.md) |
+| Rust | `cargo add stophy-parser` | [docs.rs](https://docs.rs/stophy-parser) |
+| Command line | `cargo install --path cli` | [CLI](cli/README.md) |
 
-## Errors
-
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid or out-of-range page range, a PDF page that fails to read, a protected PDF, a document over the limits, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+Each guide lists every option, result field and error.
 
 ## Benchmarks
 
-Each harness is in [bench](bench), so you can rerun these numbers.
+| Benchmark | parser | Next best |
+|---|---:|---:|
+| PDF, [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), 200 files, overall score | 0.928 | 0.907, opendataloader hybrid |
+| HTML main content, [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark), 181 pages, F1 | 0.980 | 0.970, rs-trafilatura |
+| PDF speed, same 200 files on 4 vCPU, median per file | 2.7 ms | 4.4 ms, pdf-inspector |
 
-### PDF
+[bench/README.md](bench/README.md) has the full tables, the method and the commands to rerun each benchmark.
 
-200 PDFs from [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), scored from 0 to 1 by its evaluator. parser and pdf-inspector ran on our machine. The other scores come from predictions the engines' maintainers committed to the benchmark, rescored with the same evaluator. Run `bench/score.sh <checkout>`.
+<details>
+<summary><b>Formats and what one page is</b></summary>
 
-| Engine | Overall | Reading order | Tables | Headings |
-|---|---:|---:|---:|---:|
-| parser | 0.928 | 0.951 | 0.927 | 0.875 |
-| opendataloader hybrid | 0.907 | 0.934 | 0.928 | 0.821 |
-| docling | 0.882 | 0.898 | 0.887 | 0.824 |
-| pdf-inspector | 0.870 | 0.911 | 0.800 | 0.777 |
-| marker | 0.867 | 0.890 | 0.808 | 0.819 |
+| Format | One page is |
+|---|---|
+| PDF | a page |
+| Word, Rich Text, OpenDocument text | the text up to a page break |
+| PowerPoint, OpenDocument slides | a slide, with its speaker notes |
+| Excel, OpenDocument sheets | a sheet |
+| CSV, TSV | 1,000 rows, with the header repeated |
+| EPUB | a chapter |
+| HTML, feeds, text, JSON, XML, subtitles, notebooks | the whole document |
+| ZIP, tar, gzip, WARC, MHTML | the pages of each file inside |
+</details>
 
-On one 4-vCPU machine, parser converted the 200 files in 0.65 s with a median of 2.7 ms per file. pdf-inspector took 1.65 s with a median of 4.4 ms.
+## Contributing
 
-### HTML
-
-The 181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark), scored by its evaluator. Run `bench/articles.sh <checkout>`.
-
-| Extractor | F1 | Precision | Recall |
-|---|---:|---:|---:|
-| parser | 0.980 | 0.972 | 0.987 |
-| rs-trafilatura | 0.970 | 0.951 | 0.990 |
-| Trafilatura 2.0 | 0.958 | 0.938 | 0.978 |
-| Readability.js | 0.947 | 0.914 | 0.982 |
-
-### Office
-
-77 public US-government documents. A language model compared each tool's Markdown with the document's first six pages rendered by LibreOffice, without knowing which tool wrote which, and scored it from 0 to 100. These scores predate the office fixes merged since then. See [bench/office](bench/office).
-
-| Format | parser | anydoc | parser median time | anydoc median time |
-|---|---:|---:|---:|---:|
-| Word | 79.1 | 76.1 | 4.0 ms | 16.0 ms |
-| Excel | 72.3 | 65.8 | 13.2 ms | 55.0 ms |
-| PowerPoint | 62.8 | 69.1 | 2.6 ms | 16.5 ms |
-
-## How it works
-
-Each format's reader turns the document into the same blocks: headings, paragraphs, lists, tables and images. One renderer writes those blocks as Markdown, so a table looks the same whether it came from a PDF or a spreadsheet. For PDF, parser reads positioned text with [pdf_oxide](https://crates.io/crates/pdf_oxide), finds columns and tables from the page layout, puts the text in reading order, and picks headings from the document's font sizes.
-
-## Development
-
-```sh
-cargo fmt --all --check
-cargo clippy --all-targets --all-features --locked -- -D warnings
-cargo test --locked --all-features
-```
-
-The TypeScript and Python packages have their own tests, and CI runs every suite on each pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to contribute. [SECURITY.md](SECURITY.md) explains how to report a document that crashes or hangs parser.
+Run `cargo fmt --all --check`, `cargo clippy --all-targets --all-features --locked -- -D warnings` and `cargo test --locked --all-features` before you open a pull request. [CONTRIBUTING.md](CONTRIBUTING.md) explains the rest. To report a file that crashes or hangs parser, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). The Stophy name and logo are covered by [TRADEMARK.md](TRADEMARK.md).
+[MIT](LICENSE).
