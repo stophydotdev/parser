@@ -9,7 +9,8 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// The JSON in a code block. Text already on several lines stays as written; a value on one
-/// line is laid out with one member per line, changing only whitespace.
+/// line is laid out with one member per line, changing only whitespace, unless the layout
+/// would outgrow [`LAYOUT_GROWTH`] times the text, as deep nesting does, when it stays as written.
 pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     let text = text::lines(bytes);
     let text = text.trim();
@@ -24,9 +25,15 @@ pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     }]
 }
 
+/// How many times its text a laid-out value may grow. Indentation grows with the square of the
+/// nesting depth, so a small, deeply nested document would otherwise exhaust memory.
+const LAYOUT_GROWTH: usize = 16;
+
 /// Checks the bracket and string structure, and with `indent` lays the value out. Returns
-/// `None` when a bracket or string does not close in order.
+/// `None` when a bracket or string does not close in order, or when the layout would outgrow
+/// [`LAYOUT_GROWTH`] times the text.
 fn layout(text: &str, indent: bool) -> Option<String> {
+    let budget = text.len().saturating_mul(LAYOUT_GROWTH);
     let mut out = String::with_capacity(if indent { text.len() * 2 } else { 0 });
     let mut stack = Vec::new();
     let mut chars = text.chars().peekable();
@@ -35,6 +42,9 @@ fn layout(text: &str, indent: bool) -> Option<String> {
         out.extend(std::iter::repeat_n("  ", depth));
     };
     while let Some(ch) = chars.next() {
+        if out.len() > budget {
+            return None;
+        }
         match ch {
             '"' => {
                 out.push('"');
@@ -110,6 +120,15 @@ mod tests {
         assert!(!detect(br#"{"a": [1}"#));
         assert!(!detect(br#"{"a": "open}"#));
         assert!(!detect(b"[link](x)"));
+    }
+
+    #[test]
+    fn deeply_nested_one_line_json_stays_as_written() {
+        let deep = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
+        assert_eq!(
+            render::markdown(&blocks(deep.as_bytes())),
+            format!("```json\n{deep}\n```")
+        );
     }
 
     #[test]
