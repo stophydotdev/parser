@@ -6,7 +6,7 @@ Documents into page-cited Markdown for AI tools, in Node.js, Bun and browsers. T
 
 - **Every format, one call:** PDF, HTML and HTTP responses, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, RSS/Atom/sitemaps, EPUB, text, Markdown, JSON, XML, subtitles, notebooks, ZIP, tar and gzip, WARC and MHTML. The format comes from the bytes, not the file name.
 - **Cites its pages:** every page keeps the number a reader sees (PDF page, page break, slide, sheet), so an AI tool can quote page 14 and be right.
-- **Ready for retrieval:** metadata, links, images, a heading outline, and cited chunks that never split a paragraph, table or code block.
+- **Ready for retrieval:** metadata, links, images, a heading outline, and cited chunks within your size limit, where a long table repeats its header in every chunk.
 - **Scanned pages flagged:** a PDF page with images but no text comes back with `ocr: "needed"`, so only that page goes to OCR.
 - **Safe on untrusted files:** memory, nesting and decompressed size are bounded; a hostile document rejects with an error instead of hanging the process.
 - **Runs anywhere JavaScript does:** the same package in Node.js, Bun and browsers, fully typed.
@@ -82,7 +82,7 @@ const table = await parse(bytes, { inputFormat: "csv" });
 | `onlyMainContent` | `boolean` | `true` by default: converts only an HTML page's main content. `false` converts the whole page. |
 | `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
 | `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
-| `chunkChars` | `number` | Also splits the Markdown into `chunks` of at most about this many characters. |
+| `chunkChars` | `number` | Also splits the Markdown into `chunks` of at most this many characters. |
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else rejects.
 

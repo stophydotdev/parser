@@ -22,7 +22,7 @@ options:
   --include-tags <css>          convert only web page parts matching the selector (repeatable)
   --exclude-tags <css>          leave out web page parts matching the selector (repeatable)
   --base-url <url>              web page address, for resolving relative links and images
-  --chunks <chars>              also split into cited chunks of about that many characters (shown
+  --chunks <chars>              also split into cited chunks of at most that many characters (shown
                                 with --json)
   --json                        print the whole result as JSON: pages, metadata, links, images, outline
   -h, --help                    show this help";

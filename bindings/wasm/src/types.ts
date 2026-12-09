@@ -46,7 +46,7 @@ export type ParseOptions = {
   includeTags?: string[];
   /** CSS selectors for parts of a web page to leave out. */
   excludeTags?: string[];
-  /** Also splits the Markdown into `chunks` of at most about this many characters. */
+  /** Also splits the Markdown into `chunks` of at most this many characters. */
   chunkChars?: number;
 };
 

@@ -140,7 +140,7 @@ def parse(
     - `include_tags`: CSS selectors for the parts of a web page to convert, such as `article`.
       They replace main-content detection.
     - `exclude_tags`: CSS selectors for parts of a web page to leave out, such as `.sidebar`.
-    - `chunk_chars`: also splits the Markdown into `Document.chunks` of at most about this many
+    - `chunk_chars`: also splits the Markdown into `Document.chunks` of at most this many
       characters, starting a new chunk at every heading.
 
     Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`. Raises

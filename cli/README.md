@@ -66,7 +66,7 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 | `--only-main-content <bool>` | `true` by default. `false` converts the whole HTML page, not just its main content. |
 | `--include-tags <css>` | Converts only HTML page parts matching the selector. Repeatable. |
 | `--exclude-tags <css>` | Leaves out HTML page parts matching the selector. Repeatable. |
-| `--chunks <chars>` | Also splits the Markdown into cited chunks of about that many characters, shown with `--json`. |
+| `--chunks <chars>` | Also splits the Markdown into cited chunks of at most that many characters, shown with `--json`. |
 | `--json` | Prints the whole result as JSON. |
 | `-h`, `--help` | Shows the options. |
 
