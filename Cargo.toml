@@ -14,7 +14,7 @@ documentation = "https://docs.rs/stophy-parser"
 readme = "README.md"
 keywords = ["pdf", "markdown", "docx", "html", "extraction"]
 categories = ["parser-implementations", "text-processing", "encoding"]
-include = ["/src", "/README.md", "/LICENSE"]
+include = ["/src", "/benches", "/README.md", "/LICENSE"]
 
 [features]
 serialization = ["dep:serde"]

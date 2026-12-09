@@ -61,8 +61,8 @@ jobs:
           python-version: "3.13"
       - run: pip install "maturin>=1.9.4,<2" pytest mypy
       - run: cargo clippy -p stophy-parser-python --all-targets --all-features --locked -- -D warnings
-      - run: maturin build --locked --manifest-path bindings/python/Cargo.toml --out dist
-      - run: pip install dist/*.whl
+      - run: maturin sdist --manifest-path bindings/python/Cargo.toml --out dist
+      - run: pip install dist/*.tar.gz
       - run: pytest bindings/python/tests
       - run: mypy python tests && python -m mypy.stubtest stophy_parser._native
         working-directory: bindings/python
