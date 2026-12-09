@@ -24,6 +24,7 @@ mod output;
 mod references;
 mod render;
 mod sections;
+mod split;
 
 pub use formats::{Format, parse};
 pub use output::{Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr};
@@ -52,7 +53,7 @@ pub struct ParseOptions {
     /// CSS selectors for parts of a web page to leave out, such as `.sidebar` or `nav`, in
     /// the same syntax as [`ParseOptions::include_tags`].
     pub exclude_tags: Vec<String>,
-    /// Also splits the Markdown into [`Document::chunks`] of at most about this many
+    /// Also splits the Markdown into [`Document::chunks`] of at most this many
     /// characters, starting a new chunk at every heading.
     pub chunk_chars: Option<usize>,
 }

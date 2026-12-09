@@ -1,8 +1,9 @@
-use crate::{Chunk, Heading, Page};
+use crate::{Chunk, Heading, Page, split};
 
 /// Reads the headings of the pages' Markdown, and with `chunk_chars` splits it into chunks
-/// that start at headings and otherwise stay under that many characters. Chunks cut only
-/// between blocks, so a paragraph, table or code block longer than the limit is one chunk.
+/// that start at headings and stay under that many characters. Chunks cut between blocks; a
+/// block longer than the limit is cut by [`split::pieces`], which repeats a table's header and
+/// keeps code fenced in every piece.
 pub(crate) fn sections(pages: &[Page], chunk_chars: Option<usize>) -> (Vec<Heading>, Vec<Chunk>) {
     let mut outline = Vec::new();
     let mut chunks = Vec::new();
@@ -23,23 +24,25 @@ pub(crate) fn sections(pages: &[Page], chunk_chars: Option<usize>) -> (Vec<Headi
             let Some(limit) = chunk_chars else {
                 continue;
             };
-            let full = open.as_ref().is_some_and(|chunk| {
-                chunk.text.chars().count() + 2 + block.chars().count() > limit
-            });
-            if heading.is_some() || full {
-                chunks.extend(open.take());
+            for (index, piece) in split::pieces(block, limit).iter().enumerate() {
+                let full = open.as_ref().is_some_and(|chunk| {
+                    chunk.text.chars().count() + 2 + piece.chars().count() > limit
+                });
+                if (heading.is_some() && index == 0) || full {
+                    chunks.extend(open.take());
+                }
+                let chunk = open.get_or_insert_with(|| Chunk {
+                    text: String::new(),
+                    first_page: page.number,
+                    last_page: page.number,
+                    headings: path.iter().map(|(_, text)| text.clone()).collect(),
+                });
+                if !chunk.text.is_empty() {
+                    chunk.text.push_str("\n\n");
+                }
+                chunk.text.push_str(piece);
+                chunk.last_page = page.number;
             }
-            let chunk = open.get_or_insert_with(|| Chunk {
-                text: String::new(),
-                first_page: page.number,
-                last_page: page.number,
-                headings: path.iter().map(|(_, text)| text.clone()).collect(),
-            });
-            if !chunk.text.is_empty() {
-                chunk.text.push_str("\n\n");
-            }
-            chunk.text.push_str(block);
-            chunk.last_page = page.number;
         }
     }
     chunks.extend(open);
@@ -155,6 +158,23 @@ mod tests {
                 ),
                 ("# Annex\n\nFour.", 2, 2, "Annex".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_table_longer_than_the_limit_splits_into_tables_under_its_heading() {
+        let rows: String = (0..100).map(|n| format!("\n| item {n} | {n} |")).collect();
+        let markdown = format!("# Prices\n\n| item | price |\n| --- | --- |{rows}");
+        let (_, chunks) = sections(&[page(1, &markdown)], Some(200));
+        assert!(chunks.len() > 5);
+        for chunk in &chunks {
+            assert!(chunk.text.chars().count() <= 200, "{}", chunk.text);
+            assert_eq!(chunk.headings, ["Prices"]);
+        }
+        assert!(
+            chunks[1..]
+                .iter()
+                .all(|chunk| chunk.text.starts_with("| item | price |\n| --- | --- |\n"))
         );
     }
 

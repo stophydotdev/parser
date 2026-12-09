@@ -137,7 +137,7 @@ Every option is optional, with the same meaning in each language. The names foll
 | Only main content | `--only-main-content false` | `only_main_content: false` | `onlyMainContent: false` | `only_main_content=False` | `true` by default: converts only an HTML page's main content. `false` converts the whole page. |
 | Include tags | `--include-tags SEL` | `include_tags` | `includeTags` | `include_tags` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
 | Exclude tags | `--exclude-tags SEL` | `exclude_tags` | `excludeTags` | `exclude_tags` | CSS selectors for parts of an HTML page to leave out. |
-| Chunks | `--chunks 1500` | `chunk_chars: Some(1500)` | `chunkChars: 1500` | `chunk_chars=1500` | Also splits the Markdown into cited chunks of at most about this many characters. |
+| Chunks | `--chunks 1500` | `chunk_chars: Some(1500)` | `chunkChars: 1500` | `chunk_chars=1500` | Also splits the Markdown into cited chunks of at most this many characters. |
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else is an error, never silently ignored.
 
@@ -150,7 +150,7 @@ Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`;
 | `metadata` | Title, description, author, language, published and modified dates and keywords, from HTML tags and JSON-LD, Office and OpenDocument properties, a PDF's document information, an EPUB's package or a feed's channel. HTML pages add site name, canonical URL, preview image, favicon and every `<meta>` tag. |
 | `links`, `images` | Each address in the Markdown once, with its link text or alternative text. Embedded office images have no address, so they are not listed. |
 | `outline` | Every heading with its level and page. |
-| `chunks` | With chunks asked for: pieces that start at a heading or before the size limit, never split a paragraph, table or code block, and name their first and last page and the headings they sit under. |
+| `chunks` | With chunks asked for: pieces of at most the size limit that start at a heading or between blocks; a longer table splits between rows and repeats its header, and longer code stays fenced in each piece. Each names its first and last page and the headings it sits under. |
 
 Field names follow each language: `total_pages` in Rust and Python, `totalPages` in TypeScript and the CLI's `--json`.
 
