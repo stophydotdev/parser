@@ -54,7 +54,7 @@ await parse(bytes, { inputFormat: "csv" });
 | `onlyMainContent` | `boolean` | `true` by default, so an HTML page converts without its menus, headers and footers. `false` converts the whole page. |
 | `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
-| `chunkChars` | `number` | Also returns `chunks` of about this many characters. |
+| `chunkChars` | `number` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
 
 Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector rejects.
 

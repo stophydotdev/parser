@@ -48,7 +48,7 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 | `--only-main-content <bool>` | `true` by default. `false` converts the whole HTML page. |
 | `--include-tags <css>` | Converts only the parts of an HTML page that match the selector. Repeatable. |
 | `--exclude-tags <css>` | Leaves out the parts of an HTML page that match the selector. Repeatable. |
-| `--chunks <chars>` | Also returns chunks of about this many characters. They show with `--json`. |
+| `--chunks <chars>` | Also returns chunks of at most this many characters. A table split across chunks repeats its header. They show with `--json`. |
 | `--json` | Prints the whole result as JSON. |
 | `-h`, `--help` | Prints the options. |
 

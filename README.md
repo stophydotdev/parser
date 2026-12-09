@@ -69,7 +69,7 @@ All options are optional and mean the same in every language.
 | `only_main_content` | `onlyMainContent` | `--only-main-content false` | On by default, so an HTML page converts without its menus, headers and footers. Set it to false to convert the whole page. |
 | `include_tags` | `includeTags` | `--include-tags SEL` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `excludeTags` | `--exclude-tags SEL` | CSS selectors for parts of an HTML page to leave out. |
-| `chunk_chars` | `chunkChars` | `--chunks 1500` | Also returns `chunks` of about this many characters. |
+| `chunk_chars` | `chunkChars` | `--chunks 1500` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
 
 Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector returns an error.
 

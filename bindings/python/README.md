@@ -57,7 +57,7 @@ All options are keyword arguments.
 | `only_main_content` | `bool` | `True` by default, so an HTML page converts without its menus, headers and footers. `False` converts the whole page. |
 | `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
-| `chunk_chars` | `int \| None` | Also returns `chunks` of about this many characters. |
+| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
 
 Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`.
 
