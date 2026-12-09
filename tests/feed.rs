@@ -236,7 +236,7 @@ fn reads_latin_1_and_utf_16_feeds() {
         )
         .collect();
     let hinted = ParseOptions {
-        format: Some(Format::Feed),
+        input_format: Some(Format::Feed),
         ..ParseOptions::default()
     };
     assert_eq!(parse(&utf16, hinted).unwrap().pages[0].markdown, "# Café");
@@ -257,7 +257,7 @@ fn keeps_the_items_finished_before_the_document_broke() {
 #[test]
 fn rejects_documents_that_are_not_feeds() {
     let hinted = ParseOptions {
-        format: Some(Format::Feed),
+        input_format: Some(Format::Feed),
         ..ParseOptions::default()
     };
     assert_eq!(

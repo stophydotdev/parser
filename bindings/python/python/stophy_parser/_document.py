@@ -25,7 +25,9 @@ class Page:
     """The number a reader sees: the PDF page, page break, slide or sheet, counting from 1."""
     markdown: str
     html: str | None
-    """The page as cleaned HTML, when `cleaned_html` asks for it."""
+    """The web page as cleaned HTML, when `formats` has `"html"`."""
+    raw_html: str | None
+    """The web page's HTML as it was sent, when `formats` has `"rawHtml"`."""
     ocr: Ocr
 
 
@@ -129,6 +131,7 @@ def document_from_json(text: str) -> Document:
                 number=page["number"],
                 markdown=page["markdown"],
                 html=page.get("html"),
+                raw_html=page.get("rawHtml"),
                 ocr=Ocr(page.get("ocr", Ocr.NOT_NEEDED.value)),
             )
             for page in document["pages"]

@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
 use wasm_bindgen::prelude::*;
 
 /// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,
@@ -15,12 +15,12 @@ pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 struct Options {
     pages: Option<Pages>,
-    format: Option<Format>,
+    input_format: Option<Format>,
     base_url: Option<String>,
-    whole_page: bool,
-    include: Vec<String>,
-    exclude: Vec<String>,
-    cleaned_html: bool,
+    formats: Vec<OutputFormat>,
+    only_main_content: Option<bool>,
+    include_tags: Vec<String>,
+    exclude_tags: Vec<String>,
     chunk_chars: Option<usize>,
 }
 
@@ -35,12 +35,12 @@ impl From<Options> for ParseOptions {
     fn from(options: Options) -> Self {
         Self {
             pages: options.pages.map(|pages| pages.start..=pages.end),
-            format: options.format,
+            input_format: options.input_format,
             base_url: options.base_url,
-            whole_page: options.whole_page,
-            include: options.include,
-            exclude: options.exclude,
-            cleaned_html: options.cleaned_html,
+            formats: options.formats,
+            only_main_content: options.only_main_content.unwrap_or(true),
+            include_tags: options.include_tags,
+            exclude_tags: options.exclude_tags,
             chunk_chars: options.chunk_chars,
         }
     }
@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn reads_every_option_the_typescript_type_names() {
         let options: ParseOptions = serde_json::from_str::<Options>(
-            r#"{"pages":{"start":2,"end":4},"format":"mhtml","baseUrl":"https://a.example/","wholePage":true,"include":["article"],"exclude":["nav"],"cleanedHtml":true,"chunkChars":1500}"#,
+            r#"{"pages":{"start":2,"end":4},"inputFormat":"mhtml","baseUrl":"https://a.example/","formats":["markdown","html","rawHtml","links","images"],"onlyMainContent":false,"includeTags":["article"],"excludeTags":["nav"],"chunkChars":1500}"#,
         )
         .unwrap()
         .into();
@@ -61,16 +61,24 @@ mod tests {
             options,
             ParseOptions {
                 pages: Some(2..=4),
-                format: Some(Format::Mhtml),
+                input_format: Some(Format::Mhtml),
                 base_url: Some("https://a.example/".to_owned()),
-                whole_page: true,
-                include: vec!["article".to_owned()],
-                exclude: vec!["nav".to_owned()],
-                cleaned_html: true,
+                formats: vec![
+                    OutputFormat::Markdown,
+                    OutputFormat::Html,
+                    OutputFormat::RawHtml,
+                    OutputFormat::Links,
+                    OutputFormat::Images,
+                ],
+                only_main_content: false,
+                include_tags: vec!["article".to_owned()],
+                exclude_tags: vec!["nav".to_owned()],
                 chunk_chars: Some(1500),
             }
         );
         assert!(serde_json::from_str::<Options>(r#"{"page":1}"#).is_err());
+        let defaults: ParseOptions = serde_json::from_str::<Options>("{}").unwrap().into();
+        assert_eq!(defaults, ParseOptions::default());
     }
 
     #[test]

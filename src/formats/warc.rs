@@ -48,10 +48,10 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             .trim_end_matches('>');
         let page_options = ParseOptions {
             base_url: Some(address.to_owned()),
-            whole_page: options.whole_page,
-            include: options.include.clone(),
-            exclude: options.exclude.clone(),
-            cleaned_html: options.cleaned_html,
+            formats: options.formats.clone(),
+            only_main_content: options.only_main_content,
+            include_tags: options.include_tags.clone(),
+            exclude_tags: options.exclude_tags.clone(),
             ..ParseOptions::default()
         };
         gathered.add(address, &body, page_options)?;

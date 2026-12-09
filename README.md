@@ -25,7 +25,7 @@ Every format below comes out as Markdown.
 | Format | Files | One page per | What you get |
 |---|---|---|---|
 | PDF | `.pdf` | page | headings, paragraphs, columns in reading order, tables with merged cells |
-| HTML | `.html`, `.htm`, `.xhtml`, raw HTTP responses | document | the main content (`whole_page` for the full page): headings, lists, tables, code, quotes, links, images |
+| HTML | `.html`, `.htm`, `.xhtml`, raw HTTP responses | document | the main content (`onlyMainContent: false` for the full page): headings, lists, tables, code, quotes, links, images |
 | Word | `.docx` `.docm` | page break | headings, lists with the source's numbering, tables, links, footnotes |
 | PowerPoint | `.pptx` `.pptm` `.ppsx` | slide | title, nested bullets, tables, chart data, SmartArt, speaker notes |
 | Excel | `.xlsx` `.xlsm` | sheet | tables with values as Excel displays them |
@@ -126,17 +126,17 @@ The format comes from the bytes, not the file name, so every call above reads an
 
 ## Options
 
-Every option is optional, with the same meaning in each language.
+Every option is optional, with the same meaning in each language. The names follow the Stophy API's `parse`, so code written for it reads the same.
 
 | Option | CLI | Rust (`ParseOptions`) | TypeScript | Python | What it does |
 |---|---|---|---|---|---|
 | Pages | `--pages 2-4` | `pages: Some(2..=4)` | `pages: { start: 2, end: 4 }` | `pages=(2, 4)` or `pages=3` | Converts only this one-based, inclusive range. `total_pages` still counts every page. |
-| Format | `--format csv` | `format: Some(Format::Csv)` | `format: "csv"` | `format="csv"` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
+| Input format | `--input-format csv` | `input_format: Some(Format::Csv)` | `inputFormat: "csv"` | `input_format="csv"` | Reads the bytes as this format instead of detecting it. CSV and TSV have no magic bytes, so say so when you know. |
+| Formats | `--formats html,rawHtml` | `formats: vec![OutputFormat::Html]` | `formats: ["html", "rawHtml"]` | `formats=["html", "rawHtml"]` | What to return. `html` writes each HTML page as cleaned, semantic HTML in `page.html`; `rawHtml` writes its HTML as sent in `page.rawHtml` (`raw_html` in Rust and Python). Markdown, links and images always come back, so `markdown`, `links` and `images` are accepted and change nothing. |
 | Base URL | `--base-url URL` | `base_url` | `baseUrl` | `base_url` | The web page's address, for resolving relative links and images. |
-| Whole page | `--whole-page` | `whole_page: true` | `wholePage: true` | `whole_page=True` | Converts the whole HTML page instead of only its main content. |
-| Include | `--include SEL` | `include` | `include` | `include` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
-| Exclude | `--exclude SEL` | `exclude` | `exclude` | `exclude` | CSS selectors for parts of an HTML page to leave out. |
-| Cleaned HTML | `--html` | `cleaned_html: true` | `cleanedHtml: true` | `cleaned_html=True` | Also writes each HTML page as semantic HTML in `page.html`. |
+| Only main content | `--only-main-content false` | `only_main_content: false` | `onlyMainContent: false` | `only_main_content=False` | `true` by default: converts only an HTML page's main content. `false` converts the whole page. |
+| Include tags | `--include-tags SEL` | `include_tags` | `includeTags` | `include_tags` | CSS selectors for the parts of an HTML page to convert; replaces main-content detection. |
+| Exclude tags | `--exclude-tags SEL` | `exclude_tags` | `excludeTags` | `exclude_tags` | CSS selectors for parts of an HTML page to leave out. |
 | Chunks | `--chunks 1500` | `chunk_chars: Some(1500)` | `chunkChars: 1500` | `chunk_chars=1500` | Also splits the Markdown into cited chunks of at most about this many characters. |
 
 Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`; anything else is an error, never silently ignored.
@@ -165,7 +165,7 @@ Every document is treated as untrusted. Memory, nesting and decompressed size ar
 | Page failed | one PDF page could not be read |
 | Protected | the PDF needs a password or forbids text extraction |
 | Too large | the document exceeds the size, nesting or decompression limits |
-| Invalid selector | a selector in `include` or `exclude` is not supported |
+| Invalid selector | a selector in `includeTags` or `excludeTags` is not supported |
 | Unreadable | the bytes are not a readable document of their format |
 
 Rust returns `ParseError`, with one unreadable variant per format. Python raises `ParseError` with these as its `kind`. TypeScript rejects with an `Error` whose message says which. The CLI prints the message and exits with status 1.

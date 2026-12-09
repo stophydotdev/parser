@@ -39,6 +39,7 @@ __all__ = [
     "MetaTag",
     "Metadata",
     "Ocr",
+    "OutputFormat",
     "Page",
     "ParseError",
     "parse",
@@ -73,6 +74,9 @@ class Format(str, Enum):
     MHTML = "mhtml"
     TAR = "tar"
 
+
+OutputFormat = Literal["markdown", "html", "rawHtml", "links", "images"]
+"""A result to return, by the name the Stophy API gives it."""
 
 ErrorKind = Literal[
     "invalid_page_range",
@@ -113,12 +117,12 @@ def parse(
     data: bytes | bytearray | memoryview | str | os.PathLike[str],
     *,
     pages: tuple[int, int] | int | None = None,
-    format: Format | str | None = None,
+    input_format: Format | str | None = None,
     base_url: str | None = None,
-    whole_page: bool = False,
-    include: Sequence[str] = (),
-    exclude: Sequence[str] = (),
-    cleaned_html: bool = False,
+    formats: Sequence[OutputFormat] = (),
+    only_main_content: bool = True,
+    include_tags: Sequence[str] = (),
+    exclude_tags: Sequence[str] = (),
     chunk_chars: int | None = None,
 ) -> Document:
     """Converts a document to Markdown, one page at a time.
@@ -127,19 +131,21 @@ def parse(
     optional:
 
     - `pages`: a one-based, inclusive range such as `(2, 4)`, or one page number.
-    - `format`: reads the bytes as this format, such as `"csv"`, instead of detecting it.
+    - `input_format`: reads the bytes as this format, such as `"csv"`, instead of detecting it.
     - `base_url`: the web page's address, used to resolve relative links and images.
-    - `whole_page`: converts the whole web page instead of only its main content.
-    - `include`: CSS selectors for the parts of a web page to convert, such as `article`.
+    - `formats`: what to return, by the names the Stophy API uses. Markdown,
+      links and images always come back; `"html"` fills each web page's `Page.html` with
+      cleaned HTML, and `"rawHtml"` fills `Page.raw_html` with its HTML as it was sent.
+    - `only_main_content`: `False` converts the whole web page instead of only its main content.
+    - `include_tags`: CSS selectors for the parts of a web page to convert, such as `article`.
       They replace main-content detection.
-    - `exclude`: CSS selectors for parts of a web page to leave out, such as `.sidebar`.
-    - `cleaned_html`: also fills each web page's `Page.html` with semantic HTML.
+    - `exclude_tags`: CSS selectors for parts of a web page to leave out, such as `.sidebar`.
     - `chunk_chars`: also splits the Markdown into `Document.chunks` of at most about this many
       characters, starting a new chunk at every heading.
 
     Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`. Raises
     `ParseError` when the document cannot be converted, and `ValueError` for an unknown
-    format name. Runs without holding the GIL, so threads convert documents in parallel.
+    format or output format name. Runs without holding the GIL, so threads convert documents in parallel.
     """
     if isinstance(data, (str, os.PathLike)):
         data = Path(data).read_bytes()
@@ -149,12 +155,12 @@ def parse(
         _native.parse(
             bytes(data),
             pages=pages,
-            format=None if format is None else Format(format).value,
+            input_format=None if input_format is None else Format(input_format).value,
             base_url=base_url,
-            whole_page=whole_page,
-            include=include,
-            exclude=exclude,
-            cleaned_html=cleaned_html,
+            formats=formats,
+            only_main_content=only_main_content,
+            include_tags=include_tags,
+            exclude_tags=exclude_tags,
             chunk_chars=chunk_chars,
         )
     )

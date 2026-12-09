@@ -53,7 +53,7 @@ def test_pdf_pages_come_back_with_the_numbers_a_reader_sees() -> None:
     assert document.total_pages == len(document.pages) == 101
     assert [page.number for page in document.pages] == list(range(1, 102))
     assert document.pages[0].markdown
-    assert all(page.html is None and page.ocr is Ocr.NOT_NEEDED for page in document.pages)
+    assert all(page.html is None and page.raw_html is None and page.ocr is Ocr.NOT_NEEDED for page in document.pages)
     assert document.chunks == ()
 
 
@@ -115,9 +115,9 @@ def test_a_web_page_resolves_its_links_and_images_against_the_base_url() -> None
     assert document.metadata.description == "How much rain fell in the valley."
 
 
-def test_include_exclude_and_whole_page_choose_what_converts() -> None:
-    excluded = parse(ARTICLE, include=["article"], exclude=[".newsletter"]).pages[0].markdown
-    whole = parse(ARTICLE, base_url=BASE_URL, whole_page=True)
+def test_include_tags_exclude_tags_and_only_main_content_choose_what_converts() -> None:
+    excluded = parse(ARTICLE, include_tags=["article"], exclude_tags=[".newsletter"]).pages[0].markdown
+    whole = parse(ARTICLE, base_url=BASE_URL, only_main_content=False)
 
     assert "twice the usual rain" in excluded
     assert "newsletter" not in excluded
@@ -125,11 +125,18 @@ def test_include_exclude_and_whole_page_choose_what_converts() -> None:
     assert Link(url="https://news.example/weather", text="Weather") in whole.links
 
 
-def test_cleaned_html_fills_each_page_html() -> None:
-    html = parse(ARTICLE, cleaned_html=True).pages[0].html
+def test_html_and_raw_html_formats_fill_each_page() -> None:
+    page = parse(ARTICLE, formats=["markdown", "html", "rawHtml"]).pages[0]
 
-    assert html is not None
-    assert "<h2>What comes next</h2>" in html
+    assert page.html is not None
+    assert "<h2>What comes next</h2>" in page.html
+    assert page.raw_html == ARTICLE.decode()
+    assert parse(ARTICLE).pages[0].raw_html is None
+
+
+def test_an_unknown_output_format_is_a_value_error() -> None:
+    with pytest.raises(ValueError, match="screenshot"):
+        parse(ARTICLE, formats=["screenshot"])  # type: ignore[list-item]
 
 
 def test_chunk_chars_splits_the_markdown_into_cited_chunks() -> None:
@@ -141,30 +148,30 @@ def test_chunk_chars_splits_the_markdown_into_cited_chunks() -> None:
     assert chunks[-1].headings == ("What comes next",)
 
 
-def test_format_reads_csv_that_detection_would_not() -> None:
+def test_input_format_reads_csv_that_detection_would_not() -> None:
     data = b"city,rain\nLisbon,31\n"
 
     assert parse(data).pages[0].markdown == "city,rain\nLisbon,31"
-    assert "| city | rain |" in parse(data, format="csv").pages[0].markdown
-    assert parse(data, format=Format.CSV) == parse(data, format="csv")
+    assert "| city | rain |" in parse(data, input_format="csv").pages[0].markdown
+    assert parse(data, input_format=Format.CSV) == parse(data, input_format="csv")
 
 
 @pytest.mark.parametrize("format", list(Format))
 def test_the_library_reads_every_format_name(format: Format) -> None:
     try:
-        parse(b"plain words", format=format)
+        parse(b"plain words", input_format=format)
     except ParseError:
         pass
 
 
 def test_an_unknown_format_name_is_a_value_error() -> None:
     with pytest.raises(ValueError, match="pdf2"):
-        parse(b"plain words", format="pdf2")
+        parse(b"plain words", input_format="pdf2")
 
 
-def test_include_takes_a_list_not_a_bare_selector() -> None:
+def test_include_tags_takes_a_list_not_a_bare_selector() -> None:
     with pytest.raises(TypeError):
-        parse(ARTICLE, include="article")
+        parse(ARTICLE, include_tags="article")
 
 
 @pytest.mark.parametrize(
@@ -174,9 +181,9 @@ def test_include_takes_a_list_not_a_bare_selector() -> None:
         (lambda: parse(SAMPLE_PDF, pages=-1), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=(2, 1)), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=(1, 999)), "page_out_of_range"),
-        (lambda: parse(ARTICLE, include=["a[href]"]), "invalid_selector"),
+        (lambda: parse(ARTICLE, include_tags=["a[href]"]), "invalid_selector"),
         (lambda: parse(b"{\\rtf1 " + b"{" * 5000), "too_large"),
-        (lambda: parse(b"not a word document", format="docx"), "unreadable"),
+        (lambda: parse(b"not a word document", input_format="docx"), "unreadable"),
     ],
 )
 def test_errors_say_their_kind(convert: Callable[[], Document], kind: ErrorKind) -> None:

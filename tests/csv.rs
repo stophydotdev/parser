@@ -2,7 +2,7 @@ use stophy_parser::{Format, ParseOptions, parse};
 
 fn with_format(format: Format) -> ParseOptions {
     ParseOptions {
-        format: Some(format),
+        input_format: Some(format),
         ..ParseOptions::default()
     }
 }

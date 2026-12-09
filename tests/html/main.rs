@@ -1,3 +1,5 @@
+mod options;
+
 use stophy_parser::{Format, ParseError, ParseOptions, parse};
 
 fn markdown(html: &str, options: ParseOptions) -> String {
@@ -53,18 +55,6 @@ fn keeps_the_article_and_drops_page_furniture() {
          Officials will review the forecast again in two weeks, before the planting season \
          starts, and publish their decision online."
     );
-}
-
-#[test]
-fn whole_page_keeps_navigation_and_footer() {
-    let options = ParseOptions {
-        whole_page: true,
-        ..ParseOptions::default()
-    };
-    let page = markdown(ARTICLE, options);
-    assert!(page.starts_with("- [Home](/)\n- [News](/news)"), "{page}");
-    assert!(page.ends_with("Contact us for licensing."), "{page}");
-    assert!(!page.contains("no</p>"));
 }
 
 #[test]
@@ -174,7 +164,7 @@ fn the_headline_that_repeats_the_title_is_metadata() {
 fn survives_truncated_and_malformed_markup() {
     for end in (0..ARTICLE.len()).filter(|&end| ARTICLE.is_char_boundary(end)) {
         let options = ParseOptions {
-            whole_page: end % 2 == 0,
+            only_main_content: end % 2 != 0,
             ..ParseOptions::default()
         };
         parse(format!("<html>{}", &ARTICLE[..end]).as_bytes(), options).unwrap();
@@ -227,71 +217,4 @@ fn reports_metadata_links_and_images_of_the_converted_content() {
     assert_eq!(document.images[0].url, "https://news.example/img/rain.jpg");
     assert_eq!(document.images[0].alt, "Rain over the hills");
     assert_eq!(document.pages[0].html, None);
-}
-
-#[test]
-fn include_and_exclude_selectors_choose_what_converts() {
-    let options = ParseOptions {
-        include: vec!["aside.related, #comments".into()],
-        exclude: vec!["h2, h3".into()],
-        ..ParseOptions::default()
-    };
-    let document = parse(ARTICLE.as_bytes(), options).unwrap();
-    assert_eq!(
-        document.pages[0].markdown,
-        "- [Snow in the hills](/a)\n- [Dry winter ends](/b)\n- [Reservoir levels](/c)\n\n\
-         First! This is the best article I have read about the weather all week long."
-    );
-    assert_eq!(document.links.len(), 3);
-
-    let options = ParseOptions {
-        exclude: vec![".article-body > figure".into()],
-        ..ParseOptions::default()
-    };
-    let document = parse(ARTICLE.as_bytes(), options).unwrap();
-    assert!(!document.pages[0].markdown.contains("rain.jpg"));
-    assert!(document.images.is_empty());
-
-    let options = ParseOptions {
-        include: vec!["div:first-child".into()],
-        ..ParseOptions::default()
-    };
-    assert_eq!(
-        parse(ARTICLE.as_bytes(), options),
-        Err(ParseError::InvalidSelector {
-            selector: "div:first-child".into()
-        })
-    );
-}
-
-#[test]
-fn cleaned_html_holds_the_same_content_as_the_markdown() {
-    let options = ParseOptions {
-        include: vec!["figure".into()],
-        cleaned_html: true,
-        base_url: Some("https://news.example/".into()),
-        ..ParseOptions::default()
-    };
-    let document = parse(ARTICLE.as_bytes(), options).unwrap();
-    assert_eq!(
-        document.pages[0].html.as_deref(),
-        Some(
-            "<figure><img src=\"https://news.example/img/rain.jpg\" alt=\"Rain over the hills\">\
-             <figcaption>Photo: Staff</figcaption></figure>"
-        )
-    );
-}
-
-#[test]
-fn other_formats_leave_the_web_fields_empty() {
-    let document = parse(
-        b"a,b\n1,2\n",
-        ParseOptions {
-            format: Some(Format::Csv),
-            ..ParseOptions::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(document.metadata, stophy_parser::Metadata::default());
-    assert!(document.links.is_empty() && document.images.is_empty());
 }
