@@ -38,8 +38,11 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     let pages: Vec<Result<_, ParseError>> = if pages.start() == pages.end() {
         pages.map(|number| read(&document, number)).collect()
     } else {
+        let pages = *pages.start()..*pages.end() + 1;
+        let per_copy = pages.len().div_ceil(rayon::current_num_threads());
         pages
             .into_par_iter()
+            .with_min_len(per_copy)
             .map_init(
                 || open(pdf),
                 |copy, number| match copy {
@@ -70,7 +73,9 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
 }
 
 /// Opens and unlocks a PDF. Every thread reading pages opens its own copy, because pdf_oxide
-/// returns different text from run to run when threads share one document.
+/// returns different text from run to run when threads share one document. Rayon makes a copy
+/// for every piece it splits the pages into, and opening can take a second, so the pages split
+/// into no more pieces than there are threads.
 fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
