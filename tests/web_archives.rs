@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 
 const PAGE: &str = "<!doctype html><html><head><title>Guide</title></head><body><main><article>\
 <h1>Getting started</h1><p>Install the tool, then read the <a href=\"reference\">reference</a> \
@@ -90,7 +90,7 @@ fn a_truncated_web_archive_keeps_its_complete_records() {
             ExtractOptions::default()
         )
         .err(),
-        Some(ExtractError::InvalidWarc)
+        Some(ParseError::InvalidWarc)
     );
 }
 

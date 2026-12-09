@@ -24,7 +24,7 @@ mod xml;
 
 use std::ops::RangeInclusive;
 
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, render};
 
 /// A document format the parser reads. With the `serialization` feature, it reads from its
 /// name in lowercase, such as `"pdf"` or `"mhtml"`.
@@ -160,13 +160,13 @@ impl Format {
 
 /// Converts a document to Markdown, one page at a time. Reads the format named in
 /// `options`, or detects it, and treats unrecognized bytes as a PDF.
-pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ExtractError> {
+pub fn extract(bytes: &[u8], options: ExtractOptions) -> Result<ExtractedDocument, ParseError> {
     if options
         .pages
         .as_ref()
         .is_some_and(|range| *range.start() == 0 || range.is_empty())
     {
-        return Err(ExtractError::InvalidPageRange);
+        return Err(ParseError::InvalidPageRange);
     }
     let body = crate::decode::body(bytes)?;
     let chunk_chars = options.chunk_chars;
@@ -181,7 +181,7 @@ fn read(
     bytes: &[u8],
     content_type: Option<&str>,
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let format = options
         .format
         .or_else(|| Format::sniff(bytes, content_type));
@@ -219,7 +219,7 @@ fn read(
 }
 
 /// A document that is one page of Markdown.
-fn one_page(options: ExtractOptions, markdown: String) -> Result<ExtractedDocument, ExtractError> {
+fn one_page(options: ExtractOptions, markdown: String) -> Result<ExtractedDocument, ParseError> {
     wanted(options.pages, 1)?;
     Ok(ExtractedDocument::new(
         1,
@@ -231,9 +231,9 @@ fn one_page(options: ExtractOptions, markdown: String) -> Result<ExtractedDocume
 fn wanted(
     pages: Option<RangeInclusive<usize>>,
     total: usize,
-) -> Result<RangeInclusive<usize>, ExtractError> {
+) -> Result<RangeInclusive<usize>, ParseError> {
     match pages {
-        Some(range) if *range.end() > total => Err(ExtractError::PageOutOfRange {
+        Some(range) if *range.end() > total => Err(ParseError::PageOutOfRange {
             page: *range.end(),
             total_pages: total,
         }),

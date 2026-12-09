@@ -9,7 +9,7 @@ use zip::ZipArchive;
 
 use super::ooxml::{Limited, MAX_INFLATED, MAX_PART, attr};
 use super::{html, odf, properties};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, decode, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError, decode, render};
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
@@ -22,12 +22,12 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ExtractError::InvalidEpub)?;
+) -> Result<ExtractedDocument, ParseError> {
+    let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidEpub)?;
     let remaining = AtomicU64::new(MAX_INFLATED);
     let container = part(&mut archive, "META-INF/container.xml", &remaining)?;
     let package_path =
-        attribute(&container, "rootfile", "full-path").ok_or(ExtractError::InvalidEpub)?;
+        attribute(&container, "rootfile", "full-path").ok_or(ParseError::InvalidEpub)?;
     let package = part(&mut archive, &package_path, &remaining)?;
     let directory = package_path
         .rsplit_once('/')
@@ -36,12 +36,12 @@ pub(super) fn extract(
     let wanted = super::wanted(options.pages, chapters.len())?;
     let pages = wanted
         .map(|number| {
-            let path = chapters.get(number - 1).ok_or(ExtractError::InvalidEpub)?;
+            let path = chapters.get(number - 1).ok_or(ParseError::InvalidEpub)?;
             let xhtml = part(&mut archive, path, &remaining)?;
             let blocks = html::fragment(&decode::html_text(&xhtml, None));
             Ok(ExtractedPage::new(number, render::markdown(&blocks)))
         })
-        .collect::<Result<Vec<_>, ExtractError>>()?;
+        .collect::<Result<Vec<_>, ParseError>>()?;
     let mut document = ExtractedDocument::new(chapters.len(), pages);
     document.metadata = properties::read(&package);
     document.metadata.published = document.metadata.modified.take();
@@ -52,10 +52,8 @@ fn part(
     archive: &mut Archive<'_>,
     name: &str,
     remaining: &AtomicU64,
-) -> Result<Vec<u8>, ExtractError> {
-    let file = archive
-        .by_name(name)
-        .map_err(|_| ExtractError::InvalidEpub)?;
+) -> Result<Vec<u8>, ParseError> {
+    let file = archive.by_name(name).map_err(|_| ParseError::InvalidEpub)?;
     let mut bytes = Vec::new();
     Limited {
         inner: file,
@@ -63,9 +61,9 @@ fn part(
     }
     .take(MAX_PART + 1)
     .read_to_end(&mut bytes)
-    .map_err(|_| ExtractError::TooLarge)?;
+    .map_err(|_| ParseError::TooLarge)?;
     if bytes.len() as u64 > MAX_PART {
-        return Err(ExtractError::TooLarge);
+        return Err(ParseError::TooLarge);
     }
     Ok(bytes)
 }

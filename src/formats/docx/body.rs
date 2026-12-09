@@ -12,7 +12,7 @@ use super::numbering::{Counters, NumberFormat, Numbering};
 use super::pages::{Mark, Pagination, note, paginate, promote, running_blocks};
 use super::styles::{RunProperties, Section, Styles, read_section};
 use super::xml::{Source, XmlReader, next, skip};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::ooxml::{Relationships, attr};
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
@@ -74,12 +74,12 @@ pub(super) struct Document {
 }
 
 /// Parses the main document and finds the sections that start a page.
-pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Document, ExtractError> {
+pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Document, ParseError> {
     let mut parser = Parser::new(xml, part, Some(notes));
     loop {
         match parser.next()? {
             Event::Start(element) if element.local_name().as_ref() == "body" => break,
-            Event::Eof => return Err(ExtractError::InvalidDocx),
+            Event::Eof => return Err(ParseError::InvalidDocx),
             _ => {}
         }
     }
@@ -97,7 +97,7 @@ pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Docume
 
 /// Parses a header or footer part into paragraphs, leaving out page numbers. Its headings
 /// and layout tables are page furniture, not document structure.
-pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractError> {
+pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ParseError> {
     let mut parser = Parser::new(xml, part, None);
     let mut out = Stream::nested();
     loop {
@@ -114,7 +114,7 @@ pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ExtractEr
 }
 
 /// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
-pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, ExtractError> {
+pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, ParseError> {
     let mut parser = Parser::new(xml, part, None);
     let mut notes = HashMap::new();
     loop {
@@ -305,11 +305,11 @@ impl<'x, 'a> Parser<'x, 'a> {
         }
     }
 
-    fn next(&mut self) -> Result<Event<'x>, ExtractError> {
+    fn next(&mut self) -> Result<Event<'x>, ParseError> {
         next(&mut self.reader)
     }
 
-    fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), ExtractError> {
+    fn skip(&mut self, start: &BytesStart<'_>) -> Result<(), ParseError> {
         skip(&mut self.reader, start)
     }
 
@@ -317,10 +317,10 @@ impl<'x, 'a> Parser<'x, 'a> {
         self.sections.push(section);
     }
 
-    fn enter(&mut self) -> Result<(), ExtractError> {
+    fn enter(&mut self) -> Result<(), ParseError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         Ok(())
     }
@@ -340,7 +340,7 @@ impl<'x, 'a> Parser<'x, 'a> {
     }
 
     /// Reads block content until the end tag named `end`, returning any cell properties.
-    fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, ExtractError> {
+    fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, ParseError> {
         let mut cell = CellProperties::default();
         let mut alternates = Vec::new();
         loop {
@@ -372,7 +372,7 @@ impl<'x, 'a> Parser<'x, 'a> {
                     "AlternateContent" => drop(alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(ParseError::InvalidDocx),
                 _ => {}
             }
         }
@@ -383,7 +383,7 @@ impl<'x, 'a> Parser<'x, 'a> {
         &mut self,
         taken: &mut Vec<bool>,
         element: &BytesStart<'_>,
-    ) -> Result<(), ExtractError> {
+    ) -> Result<(), ParseError> {
         match taken.last_mut() {
             _ if element.local_name().as_ref() == "AlternateContent" => taken.push(false),
             Some(true) => self.skip(element)?,
@@ -393,7 +393,7 @@ impl<'x, 'a> Parser<'x, 'a> {
         Ok(())
     }
 
-    fn nested(&mut self, out: &mut Stream, end: &str) -> Result<(), ExtractError> {
+    fn nested(&mut self, out: &mut Stream, end: &str) -> Result<(), ParseError> {
         self.enter()?;
         self.content(out, end)?;
         self.depth -= 1;

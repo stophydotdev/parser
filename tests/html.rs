@@ -1,4 +1,4 @@
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 
 fn markdown(html: &str, options: ExtractOptions) -> String {
     let document = extract(html.as_bytes(), options).expect("page should convert");
@@ -144,7 +144,7 @@ fn a_web_page_is_one_page() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(ParseError::PageOutOfRange {
             page: 2,
             total_pages: 1
         })
@@ -258,7 +258,7 @@ fn include_and_exclude_selectors_choose_what_converts() {
     };
     assert_eq!(
         extract(ARTICLE.as_bytes(), options),
-        Err(ExtractError::InvalidSelector {
+        Err(ParseError::InvalidSelector {
             selector: "div:first-child".into()
         })
     );

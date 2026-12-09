@@ -1,7 +1,7 @@
 use quick_xml::events::Event;
 
 use super::{CellProperties, Merge, Parser, Row, Stream};
-use crate::ExtractError;
+use crate::ParseError;
 use crate::formats::docx::pages::{Mark, flatten};
 use crate::formats::docx::xml::{number, scan};
 use crate::formats::ooxml::attr;
@@ -13,7 +13,7 @@ const MAX_TABLE_CELLS: usize = 1 << 22;
 const MAX_SPAN: usize = 63;
 
 impl Parser<'_, '_> {
-    pub(super) fn cell_properties(&mut self) -> Result<CellProperties, ExtractError> {
+    pub(super) fn cell_properties(&mut self) -> Result<CellProperties, ParseError> {
         let mut properties = CellProperties::default();
         scan(self, "tcPr", |parser, element, open| {
             match element.local_name().as_ref() {
@@ -29,7 +29,7 @@ impl Parser<'_, '_> {
         Ok(properties)
     }
 
-    fn row_properties(&mut self, row: &mut Row) -> Result<(), ExtractError> {
+    fn row_properties(&mut self, row: &mut Row) -> Result<(), ParseError> {
         scan(self, "trPr", |parser, element, open| {
             match element.local_name().as_ref() {
                 "trPrChange" if open => parser.skip(&element)?,
@@ -41,7 +41,7 @@ impl Parser<'_, '_> {
         })
     }
 
-    pub(super) fn table(&mut self, out: &mut Stream) -> Result<(), ExtractError> {
+    pub(super) fn table(&mut self, out: &mut Stream) -> Result<(), ParseError> {
         self.enter()?;
         let mut rows: Vec<Row> = Vec::new();
         let mut alternates = Vec::new();
@@ -76,7 +76,7 @@ impl Parser<'_, '_> {
                     "AlternateContent" => drop(alternates.pop()),
                     _ => {}
                 },
-                Event::Eof => return Err(ExtractError::InvalidDocx),
+                Event::Eof => return Err(ParseError::InvalidDocx),
                 _ => {}
             }
         }
@@ -84,7 +84,7 @@ impl Parser<'_, '_> {
         self.emit_table(out, rows)
     }
 
-    fn emit_table(&mut self, out: &mut Stream, mut rows: Vec<Row>) -> Result<(), ExtractError> {
+    fn emit_table(&mut self, out: &mut Stream, mut rows: Vec<Row>) -> Result<(), ParseError> {
         if let [row] = rows.as_mut_slice()
             && let [(_, marks)] = row.cells.as_mut_slice()
         {
@@ -102,7 +102,7 @@ impl Parser<'_, '_> {
             .unwrap_or(0);
         self.cells = self.cells.saturating_add(width.saturating_mul(rows.len()));
         if self.cells > MAX_TABLE_CELLS {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         let grid: Vec<Vec<Option<String>>> = rows
             .into_iter()

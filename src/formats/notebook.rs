@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use crate::model::Block;
-use crate::{ExtractError, render};
+use crate::{ParseError, render};
 
 /// Whether JSON text is a Jupyter notebook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -10,12 +10,11 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 /// Markdown cells as written; code and raw cells, and the text their runs printed, as code.
-pub(super) fn markdown(bytes: &[u8]) -> Result<String, ExtractError> {
-    let notebook: Value =
-        serde_json::from_slice(bytes).map_err(|_| ExtractError::InvalidNotebook)?;
+pub(super) fn markdown(bytes: &[u8]) -> Result<String, ParseError> {
+    let notebook: Value = serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidNotebook)?;
     let cells = notebook["cells"]
         .as_array()
-        .ok_or(ExtractError::InvalidNotebook)?;
+        .ok_or(ParseError::InvalidNotebook)?;
     let language = notebook["metadata"]["language_info"]["name"]
         .as_str()
         .or_else(|| notebook["metadata"]["kernelspec"]["language"].as_str())
@@ -82,7 +81,7 @@ mod tests {
         );
         assert_eq!(
             markdown(b"{\"nbformat\": 4}"),
-            Err(ExtractError::InvalidNotebook)
+            Err(ParseError::InvalidNotebook)
         );
     }
 }

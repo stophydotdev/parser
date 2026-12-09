@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use quick_xml::events::Event;
 
 use super::xml::{truthy, xml_error};
-use super::{Budget, ExtractError};
+use super::{Budget, ParseError};
 use crate::formats::ooxml::{Package, Relationships, Xml, attr, escape, item, push_reference};
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
@@ -29,7 +29,7 @@ pub(super) fn blocks(
     package: &mut Package<'_>,
     relationships: &Relationships,
     budget: &mut Budget,
-) -> Result<Vec<Block>, ExtractError> {
+) -> Result<Vec<Block>, ParseError> {
     let mut blocks = Vec::new();
     let mut seen = HashSet::new();
     for drawing in relationships.parts("drawing") {
@@ -69,7 +69,7 @@ pub(super) fn blocks(
     Ok(blocks)
 }
 
-fn anchors(xml: &mut Xml<'_, '_>) -> Result<Vec<Anchor>, ExtractError> {
+fn anchors(xml: &mut Xml<'_, '_>) -> Result<Vec<Anchor>, ParseError> {
     let mut anchors = Vec::new();
     let mut anchor: Option<Anchor> = None;
     let mut from = false;
@@ -177,7 +177,7 @@ enum Tag {
 
 /// A chart's title in bold, then its axis titles and distinct series names. Series values and
 /// formatting are skipped unread, since they are most of the part.
-fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, ExtractError> {
+fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, ParseError> {
     let mut path: Vec<Tag> = Vec::new();
     let mut title = String::new();
     let mut axes = Vec::new();
@@ -283,7 +283,7 @@ fn summary(
     axes: Vec<Axis>,
     mut series: Vec<String>,
     budget: &mut Budget,
-) -> Result<Vec<Block>, ExtractError> {
+) -> Result<Vec<Block>, ParseError> {
     let mut names = HashSet::new();
     series.retain(|name| names.insert(name.clone()));
     let mut blocks = Vec::new();

@@ -5,7 +5,7 @@ use quick_xml::reader::Reader;
 
 use super::{html, text};
 use crate::model::Block;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage, Metadata, render};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, Metadata, ParseError, render};
 
 /// Bytes at the start of a document that may hold the root element.
 const SNIFF_BYTES: usize = 16 << 10;
@@ -21,11 +21,11 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions { pages, .. } = options;
     super::wanted(pages, 1)?;
     let bytes = text::without_bom(bytes);
-    let document = parse::parse(&text::decode(&bytes)).ok_or(ExtractError::InvalidFeed)?;
+    let document = parse::parse(&text::decode(&bytes)).ok_or(ParseError::InvalidFeed)?;
     let (blocks, metadata) = match document {
         Document::Feed(feed) => (feed_blocks(&feed), feed_metadata(&feed)),
         Document::Sitemap(sitemap) => (sitemap_blocks(&sitemap), Metadata::default()),

@@ -1,5 +1,5 @@
 use super::pages::{Mark, flatten};
-use crate::ExtractError;
+use crate::ParseError;
 
 /// Word tables have at most 63 cells in a row, so longer row definitions are corrupt.
 const MAX_CELLS: usize = 63;
@@ -10,10 +10,10 @@ const TOLERANCE: i32 = 30;
 const MAX_TABLE_CELLS: usize = 1 << 22;
 
 /// Adds `cells` to the document's count of table cells, failing past the limit.
-pub(super) fn count_cells(used: &mut usize, cells: usize) -> Result<(), ExtractError> {
+pub(super) fn count_cells(used: &mut usize, cells: usize) -> Result<(), ParseError> {
     *used = used.saturating_add(cells);
     if *used > MAX_TABLE_CELLS {
-        return Err(ExtractError::TooLarge);
+        return Err(ParseError::TooLarge);
     }
     Ok(())
 }
@@ -75,7 +75,7 @@ impl Table {
     /// several columns keeps the cells below it aligned. Empty columns and rows are dropped,
     /// and a table with one filled cell, such as a box around text, becomes that cell's
     /// content. `used` counts the grid cells laid out in the document so far.
-    pub(super) fn finish(mut self, used: &mut usize) -> Result<Vec<Mark>, ExtractError> {
+    pub(super) fn finish(mut self, used: &mut usize) -> Result<Vec<Mark>, ParseError> {
         if !self.cells.is_empty() || !self.cell.is_empty() {
             self.end_row(RowDefinition::default());
         }

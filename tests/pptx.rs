@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -271,7 +271,7 @@ fn numbers_visible_slides_in_presentation_order() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(ParseError::PageOutOfRange {
             page: 4,
             total_pages: 3
         })
@@ -646,7 +646,7 @@ fn rejects_slides_with_too_many_shapes() {
     let presentation = deck(&[slide(text_box(0, 0, "x").repeat(10_001))]);
     assert_eq!(
         extract(&presentation, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 }
 
@@ -656,7 +656,7 @@ fn the_first_broken_slide_names_the_error_every_time() {
     slides[0] = slide(text_box(0, 0, "fine"));
     let bytes = deck(&slides);
     let first = extract(&bytes, ExtractOptions::default());
-    assert_eq!(first, Err(ExtractError::PageFailed { page: 2 }));
+    assert_eq!(first, Err(ParseError::PageFailed { page: 2 }));
     for _ in 0..20 {
         assert_eq!(extract(&bytes, ExtractOptions::default()), first);
     }

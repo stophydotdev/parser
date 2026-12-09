@@ -8,7 +8,7 @@ use zip::ZipArchive;
 use super::Format;
 use super::ooxml::{Limited, MAX_INFLATED, MAX_PART};
 use crate::decode::{self, Body};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError};
 
 /// Files read from one archive, so a listing of millions of entries stays cheap.
 pub(super) const MAX_FILES: usize = 10_000;
@@ -17,9 +17,9 @@ pub(super) const MAX_FILES: usize = 10_000;
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let mut archive =
-        ZipArchive::new(Cursor::new(bytes)).map_err(|_| ExtractError::InvalidArchive)?;
+        ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidArchive)?;
     let mut gathered = Gathered::default();
     for index in 0..archive.len().min(MAX_FILES) {
         let Ok(file) = archive.by_index(index) else {
@@ -36,9 +36,9 @@ pub(super) fn extract(
         }
         .take(MAX_PART + 1)
         .read_to_end(&mut inner)
-        .map_err(|_| ExtractError::TooLarge)?;
+        .map_err(|_| ParseError::TooLarge)?;
         if inner.len() as u64 > MAX_PART {
-            return Err(ExtractError::TooLarge);
+            return Err(ParseError::TooLarge);
         }
         if let Ok(body) = decode::body(&inner) {
             gathered.add(&name, &body, ExtractOptions::default())?;
@@ -74,12 +74,12 @@ impl Gathered {
         name: &str,
         body: &Body<'_>,
         options: ExtractOptions,
-    ) -> Result<(), ExtractError> {
+    ) -> Result<(), ParseError> {
         if let Cow::Owned(expanded) = &body.bytes {
             let remaining = self.remaining.get_mut();
             *remaining = remaining
                 .checked_sub(expanded.len() as u64)
-                .ok_or(ExtractError::TooLarge)?;
+                .ok_or(ParseError::TooLarge)?;
         }
         let format = match Format::sniff(&body.bytes, body.content_type) {
             None | Some(Format::Zip | Format::Tar | Format::Warc) => return Ok(()),
@@ -91,7 +91,7 @@ impl Gathered {
         };
         let document = match super::read(&body.bytes, body.content_type, options) {
             Ok(document) => document,
-            Err(error @ ExtractError::InvalidSelector { .. }) => return Err(error),
+            Err(error @ ParseError::InvalidSelector { .. }) => return Err(error),
             Err(_) => return Ok(()),
         };
         for (index, mut page) in document.pages.into_iter().enumerate() {
@@ -109,7 +109,7 @@ impl Gathered {
     pub(super) fn finish(
         mut self,
         pages: Option<RangeInclusive<usize>>,
-    ) -> Result<ExtractedDocument, ExtractError> {
+    ) -> Result<ExtractedDocument, ParseError> {
         let total = self.pages.len();
         let wanted = super::wanted(pages, total)?;
         self.pages.retain(|page| wanted.contains(&page.number));
@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(gathered.add("a.txt", &body(b"hello"), options()), Ok(()));
         assert_eq!(
             gathered.add("b.txt", &body(b"world!"), options()),
-            Err(ExtractError::TooLarge)
+            Err(ParseError::TooLarge)
         );
         assert_eq!(gathered.finish(None).unwrap().pages.len(), 1);
     }

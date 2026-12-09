@@ -2,7 +2,7 @@ use std::borrow::Cow;
 
 use super::html;
 use super::mime::{self, Fields};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument};
+use crate::{ExtractOptions, ExtractedDocument, ParseError};
 
 const SNIFF_BYTES: usize = 8 << 10;
 /// Multiparts opened inside one another before the search for the page gives up.
@@ -29,13 +29,13 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
-    let (fields, body) = Fields::split(bytes).ok_or(ExtractError::InvalidMhtml)?;
+) -> Result<ExtractedDocument, ParseError> {
+    let (fields, body) = Fields::split(bytes).ok_or(ParseError::InvalidMhtml)?;
     let saved_from = fields
         .get("snapshot-content-location")
         .or_else(|| fields.get("content-location"))
         .map(str::to_owned);
-    let page = page(fields, body, 0).ok_or(ExtractError::InvalidMhtml)?;
+    let page = page(fields, body, 0).ok_or(ParseError::InvalidMhtml)?;
     let encoding = page.fields.get("content-transfer-encoding").unwrap_or("");
     let html = if encoding.eq_ignore_ascii_case("quoted-printable") {
         Cow::Owned(mime::quoted_printable(page.body))

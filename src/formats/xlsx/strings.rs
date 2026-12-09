@@ -4,7 +4,7 @@ use quick_xml::events::Event;
 
 use super::styles::set_emphasis;
 use super::xml::xml_error;
-use super::{Budget, ExtractError};
+use super::{Budget, ParseError};
 use crate::formats::ooxml::{Xml, attr, push_reference};
 use crate::render::{Emphasis, Inline};
 
@@ -38,7 +38,7 @@ impl SharedStrings {
 pub(super) fn read(
     xml: &mut Xml<'_, '_>,
     budget: &mut Budget,
-) -> Result<SharedStrings, ExtractError> {
+) -> Result<SharedStrings, ParseError> {
     let mut strings = SharedStrings::default();
     let mut raw = String::new();
     let mut buffer = Vec::new();

@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{ExtractError, ExtractOptions, Format, extract};
+use stophy_parser::{ExtractOptions, Format, ParseError, extract};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -219,7 +219,7 @@ fn splits_pages_at_explicit_breaks_only() {
                 ..ExtractOptions::default()
             }
         ),
-        Err(ExtractError::PageOutOfRange {
+        Err(ParseError::PageOutOfRange {
             page: 6,
             total_pages: 5
         })
@@ -330,7 +330,7 @@ fn rejects_sheets_past_the_cell_limit() {
     );
     assert_eq!(
         extract(&document, ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 }
 
@@ -451,12 +451,12 @@ fn rejects_malformed_and_overly_nested_documents() {
     );
     assert_eq!(
         extract(&broken, ExtractOptions::default()),
-        Err(ExtractError::InvalidOpenDocument)
+        Err(ParseError::InvalidOpenDocument)
     );
     let missing = package(TEXT, &[("styles.xml", common_styles(""))]);
     assert_eq!(
         extract(&missing, ExtractOptions::default()),
-        Err(ExtractError::InvalidOpenDocument)
+        Err(ParseError::InvalidOpenDocument)
     );
     let nested = format!(
         "{}<text:p>deep</text:p>{}",
@@ -465,7 +465,7 @@ fn rejects_malformed_and_overly_nested_documents() {
     );
     assert_eq!(
         extract(&odt("", &nested), ExtractOptions::default()),
-        Err(ExtractError::TooLarge)
+        Err(ParseError::TooLarge)
     );
 }
 

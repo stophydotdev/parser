@@ -2,7 +2,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
-use stophy_parser::{ExtractError, ExtractOptions, Format};
+use stophy_parser::{ExtractOptions, Format, ParseError};
 
 pyo3::import_exception!(stophy_parser, ParserError);
 
@@ -62,14 +62,14 @@ fn page_number(number: i64) -> usize {
 
 /// `stophy_parser.ParserError`, whose `kind` sorts the library's errors into the few a caller
 /// acts on. Every unreadable document is `unreadable`, whatever its format.
-fn parser_error(error: &ExtractError) -> PyErr {
+fn parser_error(error: &ParseError) -> PyErr {
     let kind = match error {
-        ExtractError::InvalidPageRange => "invalid_page_range",
-        ExtractError::PageOutOfRange { .. } => "page_out_of_range",
-        ExtractError::PageFailed { .. } => "page_failed",
-        ExtractError::Protected => "protected",
-        ExtractError::TooLarge => "too_large",
-        ExtractError::InvalidSelector { .. } => "invalid_selector",
+        ParseError::InvalidPageRange => "invalid_page_range",
+        ParseError::PageOutOfRange { .. } => "page_out_of_range",
+        ParseError::PageFailed { .. } => "page_failed",
+        ParseError::Protected => "protected",
+        ParseError::TooLarge => "too_large",
+        ParseError::InvalidSelector { .. } => "invalid_selector",
         _ => "unreadable",
     };
     ParserError::new_err((kind, error.to_string()))

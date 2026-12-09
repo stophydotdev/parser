@@ -1,6 +1,6 @@
 use super::archive::{Gathered, MAX_FILES};
 use super::mime::{self, Fields};
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, decode};
+use crate::{ExtractOptions, ExtractedDocument, ParseError, decode};
 
 /// Recognizes a WARC file by the version line that opens its first record.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -14,12 +14,12 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let mut gathered = Gathered::default();
     let mut responses = 0;
     let mut records = Records(bytes).peekable();
     if records.peek().is_none() {
-        return Err(ExtractError::InvalidWarc);
+        return Err(ParseError::InvalidWarc);
     }
     for record in records {
         if !record

@@ -23,7 +23,7 @@ use self::xml::{Node, Xml, local, number, prefixed_attr};
 use super::ooxml::{self, Kind, Package, Relationships};
 use crate::model::Block;
 use crate::render;
-use crate::{ExtractError, ExtractOptions, ExtractedDocument, ExtractedPage};
+use crate::{ExtractOptions, ExtractedDocument, ExtractedPage, ParseError};
 
 /// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
@@ -33,16 +33,16 @@ pub(super) fn is_presentation(bytes: &[u8]) -> bool {
 pub(super) fn extract(
     bytes: &[u8],
     options: ExtractOptions,
-) -> Result<ExtractedDocument, ExtractError> {
+) -> Result<ExtractedDocument, ParseError> {
     let ExtractOptions { pages, .. } = options;
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
         .main_part()?
-        .ok_or(ExtractError::InvalidPresentation)?;
+        .ok_or(ParseError::InvalidPresentation)?;
     let text = package
         .text(&main)?
-        .ok_or(ExtractError::InvalidPresentation)?;
-    let (ids, masters, size) = presentation(&text).ok_or(ExtractError::InvalidPresentation)?;
+        .ok_or(ParseError::InvalidPresentation)?;
+    let (ids, masters, size) = presentation(&text).ok_or(ParseError::InvalidPresentation)?;
     let relationships = package.relationships(&main)?;
     let slides: Vec<Option<&str>> = ids.iter().map(|id| relationships.target(id)).collect();
     let sole_master: Vec<String> = match masters.as_slice() {
@@ -64,7 +64,7 @@ pub(super) fn extract(
                     || package.clone(),
                     |package, number| {
                         let name =
-                            slides[number - 1].ok_or(ExtractError::PageFailed { page: number })?;
+                            slides[number - 1].ok_or(ParseError::PageFailed { page: number })?;
                         load(package, name, number)
                     },
                 )
@@ -134,20 +134,20 @@ fn presentation(text: &str) -> Option<(Vec<String>, Vec<String>, Rect)> {
 }
 
 /// Reads a part, treating one that cannot be read as missing so a damaged part does not fail the deck.
-fn read(package: &mut Package, name: &str) -> Result<Option<String>, ExtractError> {
+fn read(package: &mut Package, name: &str) -> Result<Option<String>, ParseError> {
     match package.text(name) {
-        Err(ExtractError::InvalidPresentation) => Ok(None),
+        Err(ParseError::InvalidPresentation) => Ok(None),
         result => result,
     }
 }
 
 /// Parses a slide-like part, treating one that cannot be read or parsed as missing.
-fn parse(package: &mut Package, name: &str) -> Result<Option<Part>, ExtractError> {
+fn parse(package: &mut Package, name: &str) -> Result<Option<Part>, ParseError> {
     match read(package, name)?
         .map(|text| slide::parse(&text))
         .transpose()
     {
-        Err(ExtractError::InvalidPresentation) => Ok(None),
+        Err(ParseError::InvalidPresentation) => Ok(None),
         part => part,
     }
 }
@@ -164,8 +164,8 @@ struct Loaded {
     notes: Vec<Block>,
 }
 
-fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, ExtractError> {
-    let part = parse(package, name)?.ok_or(ExtractError::PageFailed { page: number })?;
+fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loaded>, ParseError> {
+    let part = parse(package, name)?.ok_or(ParseError::PageFailed { page: number })?;
     if part.hidden {
         return Ok(None);
     }
@@ -206,7 +206,7 @@ fn load(package: &mut Package, name: &str, number: usize) -> Result<Option<Loade
     }))
 }
 
-fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, ExtractError> {
+fn notes_blocks(package: &mut Package, name: &str) -> Result<Vec<Block>, ParseError> {
     let Some(part) = parse(package, name)? else {
         return Ok(Vec::new());
     };
