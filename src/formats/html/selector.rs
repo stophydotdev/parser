@@ -157,7 +157,17 @@ mod tests {
 
     #[test]
     fn rejects_invalid_and_state_dependent_selectors() {
-        for selector in ["", "a >", "> a", "a > > b", "a:hover", "[=x]", "#a#", ".", "a::before"] {
+        for selector in [
+            "",
+            "a >",
+            "> a",
+            "a > > b",
+            "a:hover",
+            "[=x]",
+            "#a#",
+            ".",
+            "a::before",
+        ] {
             assert!(
                 Selectors::parse(&[selector.to_owned()]).is_err(),
                 "{selector}"

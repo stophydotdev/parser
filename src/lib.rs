@@ -27,7 +27,7 @@ mod render;
 mod sections;
 mod split;
 
-pub use formats::{Format, parse};
+pub use formats::{Format, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
 pub use output::{Attributes, Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
 

@@ -4,6 +4,8 @@ mod docx;
 mod epub;
 mod feed;
 mod html;
+
+pub use html::page_links;
 mod json;
 mod mhtml;
 mod mime;
@@ -175,7 +177,22 @@ pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseE
     let given = options.content_type.take();
     let content_type = body.content_type.or(given.as_deref());
     let chunk_chars = options.chunk_chars;
+    let max_output_bytes = options.max_output_bytes;
     let mut document = read(&body.bytes, content_type, options)?;
+    if let Some(max_output_bytes) = max_output_bytes {
+        let bytes: usize = document
+            .pages
+            .iter()
+            .map(|page| {
+                page.markdown.len()
+                    + page.html.as_ref().map_or(0, String::len)
+                    + page.raw_html.as_ref().map_or(0, String::len)
+            })
+            .sum();
+        if bytes > max_output_bytes {
+            return Err(ParseError::OutputTooLarge { max_output_bytes });
+        }
+    }
     (document.links, document.images) = crate::references::references(&document.pages);
     (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
     Ok(document)

@@ -1,24 +1,32 @@
 mod area;
+mod attributes;
 mod classify;
 mod clean;
 mod content;
 mod css;
 mod forum;
 mod kind;
+mod links;
 mod markdown;
 mod metadata;
 mod parse;
 mod product;
+mod recovered;
 mod references;
 mod selector;
+mod shell;
+mod srcset;
 mod tag;
 mod url;
 
+pub use links::page_links;
 pub(super) use references::is_followable;
 use selector::Selectors;
 
 use crate::model::Block;
-use crate::{Document, OutputFormat, Page, ParseError, ParseOptions, decode, render};
+use crate::{
+    Document, Images, OutputFormat, Page, ParseError, ParseOptions, Render, decode, render,
+};
 
 const SNIFF_BYTES: usize = 1024;
 const MARKERS: [&[u8]; 4] = [b"<!doctype html", b"<html", b"<head", b"<body"];
@@ -64,28 +72,36 @@ pub(super) fn extract(
         only_main_content,
         include_tags,
         exclude_tags,
+        images,
+        max_output_bytes,
+        attributes,
         ..
     } = options;
     super::wanted(pages, 1)?;
     let include = Selectors::parse(&include_tags)?;
     let exclude = Selectors::parse(&exclude_tags)?;
-    let base_url = base_url.as_deref();
+    let queries = attributes::Queries::parse(attributes)?;
+    let budget = Budget(max_output_bytes);
     let html = decode::html_text(bytes, content_type);
-    let document = parse::parse(&html, !include.is_empty() || !exclude.is_empty());
-    let declared = document.str(document.base).trim();
-    let base = (!declared.is_empty()).then(|| url::resolve(base_url, declared));
-    let base = base.as_deref().or(base_url);
+    budget.check(html.len())?;
+    let record = !include.is_empty() || !exclude.is_empty() || !queries.is_empty();
+    let document = parse::parse(&html, record);
+    budget.check(tree_bytes(&document))?;
+    let family = record.then(|| css::Family::of(&document));
+    let base = links::base(&document, base_url.as_deref());
+    let base = base.as_deref();
     let items = metadata::linked_items(&document);
     let metadata = metadata::metadata(&document, base, &items);
-    let family = (!include.is_empty() || !exclude.is_empty()).then(|| css::Family::of(&document));
-    let mut selection = if let Some(family) = family.as_ref().filter(|_| !include.is_empty()) {
-        selector::selection(&document, &include.matches(&document, family))
-    } else if !only_main_content {
-        content::Selection::whole(&document)
-    } else {
-        let addresses = [base_url, metadata.canonical_url.as_deref()];
-        let kind = kind::Kind::of(&document, &items, &addresses);
-        content::select(&document, &content::stats(&document), kind)
+    let mut selection = match &family {
+        Some(family) if !include.is_empty() => {
+            selector::selection(&document, &include.matches(&document, family))
+        }
+        _ if !only_main_content => content::Selection::whole(&document),
+        _ => {
+            let addresses = [base_url.as_deref(), metadata.canonical_url.as_deref()];
+            let kind = kind::Kind::of(&document, &items, &addresses);
+            content::select(&document, &content::stats(&document), kind)
+        }
     };
     if let Some(family) = family.as_ref().filter(|_| !exclude.is_empty()) {
         for (removed, excluded) in selection
@@ -96,23 +112,69 @@ pub(super) fn extract(
             *removed |= excluded;
         }
     }
-    let markdown = render::markdown(&markdown::blocks(
-        &document,
-        &selection.roots,
-        &selection.removed,
-        base,
-        markdown::Headings::DropEmpty,
-    ));
+    let readable = shell::readable(&document);
+    let recovered = (!readable && include.is_empty())
+        .then(|| recovered::article(&items))
+        .flatten();
+    let render = if !readable && recovered.is_none() && document.scripts {
+        Render::Needed
+    } else {
+        Render::NotNeeded
+    };
+    let blocks = recovered.unwrap_or_else(|| {
+        markdown::blocks(
+            &document,
+            &selection.roots,
+            &selection.removed,
+            base,
+            markdown::Headings::DropEmpty,
+            images,
+        )
+    });
+    let markdown = render::markdown(&blocks);
+    budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
+    page.render = render;
     if formats.contains(&OutputFormat::Html) {
-        page.html = Some(clean::html(&document, &selection, base));
+        let cleaned = clean::html(&document, &selection, base);
+        budget.check(page.markdown.len() + cleaned.len())?;
+        page.html = Some(cleaned);
     }
     if formats.contains(&OutputFormat::RawHtml) {
+        budget
+            .check(page.markdown.len() + page.html.as_ref().map_or(0, String::len) + html.len())?;
         page.raw_html = Some(html.into_owned());
     }
     let mut extracted = Document::new(1, vec![page]);
     extracted.metadata = metadata;
+    if let Some(family) = &family {
+        extracted.attributes = queries.read(&document, family, &selection);
+    }
     Ok(extracted)
+}
+
+/// [`ParseOptions::max_output_bytes`], checked as each part of the work comes to exist.
+#[derive(Clone, Copy)]
+struct Budget(Option<usize>);
+
+impl Budget {
+    fn check(self, bytes: usize) -> Result<(), ParseError> {
+        match self.0 {
+            Some(max_output_bytes) if bytes > max_output_bytes => {
+                Err(ParseError::OutputTooLarge { max_output_bytes })
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The memory a parsed page holds: its nodes, its text, and any recorded attributes.
+fn tree_bytes(document: &parse::Document) -> usize {
+    use std::mem::size_of;
+    document.nodes.len() * size_of::<parse::Node>()
+        + document.text.len()
+        + document.attributes.len() * size_of::<(parse::Span, parse::Span)>()
+        + document.attribute_ranges.len() * size_of::<(u32, u32)>()
 }
 
 /// Converts an HTML fragment, such as a feed item's body, to blocks.
@@ -125,6 +187,7 @@ pub(super) fn fragment(html: &str) -> Vec<Block> {
         &selection.removed,
         None,
         markdown::Headings::Keep,
+        Images::Link,
     )
 }
 

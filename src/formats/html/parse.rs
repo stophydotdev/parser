@@ -2,6 +2,7 @@ use memchr::{memchr, memmem};
 
 use super::classify;
 use super::forum::{POST_CHROME, THREAD};
+use super::srcset;
 use super::tag::Tag;
 
 /// A byte range of [`Document::text`].
@@ -73,6 +74,8 @@ pub(super) struct Document {
     pub head_links: Vec<(Span, Span)>,
     /// Contents of `<script type="application/ld+json">` elements, in document order.
     pub json_ld: Vec<Span>,
+    /// Whether the page has a `<script>` that runs, rather than one that holds data.
+    pub scripts: bool,
     /// `itemtype` of each microdata item that is not a property of another, in document order.
     pub item_types: Vec<Span>,
     /// Each node's attributes as a range of [`Document::attributes`], recorded only when
@@ -129,6 +132,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
             meta: Vec::new(),
             head_links: Vec::new(),
             json_ld: Vec::new(),
+            scripts: false,
             item_types: Vec::new(),
             attribute_ranges: Vec::new(),
             attributes: Vec::new(),
@@ -202,7 +206,7 @@ struct Attributes {
     all: Vec<((usize, usize), (usize, usize))>,
 }
 
-fn is_space(byte: u8) -> bool {
+pub(super) fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
 }
 
@@ -320,7 +324,9 @@ impl Parser<'_> {
                 }
             }
             if self.record_attributes {
-                attributes.all.push(((name_start, name_start + attribute.len()), value));
+                attributes
+                    .all
+                    .push(((name_start, name_start + attribute.len()), value));
             }
             attributes.record(attribute, value);
         }
@@ -332,30 +338,10 @@ impl Parser<'_> {
             self.document.item_types.push(item_type);
         }
         match tag {
-            Tag::Script
-                if attributes.kind.is_some_and(|(start, end)| {
-                    src[start..end].eq_ignore_ascii_case(b"application/ld+json")
-                }) =>
-            {
-                let (content, resume) = self.raw_end(at, name);
-                if self.document.json_ld.len() < MAX_HEAD_TAGS {
-                    let from = self.document.text.len() as u32;
-                    self.document.text.push_str(&self.html[at..content]);
-                    let to = self.document.text.len() as u32;
-                    self.document.json_ld.push(Span {
-                        start: from,
-                        end: to,
-                    });
-                }
-                resume
+            Tag::Script => self.script(at, name, &attributes),
+            Tag::Style | Tag::Xmp | Tag::Iframe | Tag::Noembed | Tag::Noframes | Tag::Textarea => {
+                self.skip_raw(at, name)
             }
-            Tag::Script
-            | Tag::Style
-            | Tag::Xmp
-            | Tag::Iframe
-            | Tag::Noembed
-            | Tag::Noframes
-            | Tag::Textarea => self.skip_raw(at, name),
             Tag::Title => {
                 let end = self.raw_end(at, name);
                 if self.document.title.is_empty() {
@@ -383,6 +369,26 @@ impl Parser<'_> {
                 at
             }
         }
+    }
+
+    /// Keeps a JSON-LD script's data, notes a script that runs, and skips past either.
+    fn script(&mut self, at: usize, name: &[u8], attributes: &Attributes) -> usize {
+        let kind = attributes.kind.map(|(start, end)| &self.src[start..end]);
+        if !kind.is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/ld+json")) {
+            self.document.scripts |= kind.is_none_or(runs);
+            return self.skip_raw(at, name);
+        }
+        let (content, resume) = self.raw_end(at, name);
+        if self.document.json_ld.len() < MAX_HEAD_TAGS {
+            let from = self.document.text.len() as u32;
+            self.document.text.push_str(&self.html[at..content]);
+            let to = self.document.text.len() as u32;
+            self.document.json_ld.push(Span {
+                start: from,
+                end: to,
+            });
+        }
+        resume
     }
 
     /// Keeps what `<html>`, `<meta>` and `<link>` say about the page.
@@ -713,23 +719,18 @@ impl Parser<'_> {
                 (href, Span::default())
             }
             Tag::Img => {
+                let inline = |&(start, end): &(usize, usize)| {
+                    self.src[start..end].starts_with(b"data:") || end == start
+                };
                 let source = attributes
-                    .lazy_src
-                    .or(attributes.src.filter(|&(start, end)| {
-                        !self.src[start..end].starts_with(b"data:") && end > start
-                    }))
-                    .or(attributes.srcset.and_then(|(start, end)| {
-                        let set = &self.src[start..end];
-                        let first = set
-                            .iter()
-                            .position(|&byte| !is_space(byte))
-                            .unwrap_or(set.len());
-                        let last = set[first..]
-                            .iter()
-                            .position(|&byte| is_space(byte) || byte == b',')
-                            .map_or(set.len(), |length| first + length);
-                        (last > first).then_some((start + first, start + last))
-                    }));
+                    .srcset
+                    .and_then(|(start, end)| {
+                        srcset::largest(&self.src[start..end])
+                            .map(|(from, to)| (start + from, start + to))
+                    })
+                    .or(attributes.lazy_src.filter(|range| !inline(range)))
+                    .or(attributes.src.filter(|range| !inline(range)))
+                    .or(attributes.src);
                 let source = source
                     .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
                 let alt = attributes
@@ -909,6 +910,15 @@ fn hides(style: &[u8]) -> bool {
         (byte == b'd' && compact(at, b"display:none"))
             || (byte == b'v' && compact(at, b"visibility:hidden"))
     })
+}
+
+/// Whether a `<script>` of this `type` runs code, as a classic script or a module does.
+fn runs(kind: &[u8]) -> bool {
+    let kind = kind.trim_ascii();
+    kind.is_empty()
+        || kind.eq_ignore_ascii_case(b"module")
+        || kind.eq_ignore_ascii_case(b"text/javascript")
+        || kind.eq_ignore_ascii_case(b"application/javascript")
 }
 
 fn name_hash(name: &[u8]) -> u32 {
@@ -1218,6 +1228,6 @@ mod tests {
             .filter(|node| node.tag == Tag::Img)
             .map(|node| document.str(node.value))
             .collect();
-        assert_eq!(sources, ["a.png", "b.png"]);
+        assert_eq!(sources, ["a.png", "c.png"]);
     }
 }

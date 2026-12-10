@@ -105,4 +105,3 @@ pub enum OutputFormat {
     /// [`Document::images`], always returned.
     Images,
 }
-
