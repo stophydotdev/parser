@@ -29,6 +29,30 @@ fn an_empty_page_recovers_its_article_from_json_ld() {
 }
 
 #[test]
+fn a_recovered_article_follows_the_image_and_html_options() {
+    let page = r#"<html><head><script type="application/ld+json">
+        {"@type":"Article","articleBody":"<p>Text <img src=\"photo.png\" alt=\"Photo\"></p><p>More</p>"}
+        </script><script src="app.js"></script></head><body><div hidden>Placeholder</div></body></html>"#;
+    let options = ParseOptions {
+        images: Images::Omit,
+        formats: vec![stophy_parser::OutputFormat::Html],
+        ..ParseOptions::default()
+    };
+    let document = parse(page.as_bytes(), options).unwrap();
+    assert_eq!(document.pages[0].markdown, "Text\n\nMore");
+    let html = document.pages[0].html.as_deref().unwrap();
+    assert!(html.contains("<p>More</p>"), "{html}");
+    assert_eq!(document.pages[0].render, Render::NotNeeded);
+}
+
+#[test]
+fn hidden_text_does_not_hide_a_javascript_shell() {
+    let page = "<body><div hidden>Placeholder</div><script src=app.js></script></body>";
+    let document = parse(page.as_bytes(), ParseOptions::default()).unwrap();
+    assert_eq!(document.pages[0].render, Render::Needed);
+}
+
+#[test]
 fn images_link_inline_or_omit() {
     let images = |images| {
         let options = ParseOptions {
@@ -99,6 +123,16 @@ fn attributes_come_from_the_converted_content() {
     );
 
     let options = ParseOptions {
+        only_main_content: false,
+        attributes: vec![query("a", "href")],
+        ..ParseOptions::default()
+    };
+    let page =
+        "<html><p><a href='/shown'>Shown</a></p><div hidden><a href='/draft'>Draft</a></div>";
+    let document = parse(page.as_bytes(), options).unwrap();
+    assert_eq!(document.attributes[0].values, ["/shown"]);
+
+    let options = ParseOptions {
         attributes: vec![query("a:hover", "href")],
         ..ParseOptions::default()
     };
@@ -141,6 +175,20 @@ fn output_past_the_budget_is_refused() {
         }
     );
     assert!(parse(GALLERY.as_bytes(), options(1 << 20)).is_ok());
+    let mut attributes = options(512);
+    attributes.attributes = (0..3)
+        .map(|_| AttributeQuery {
+            selector: "p".into(),
+            attribute: "data-x".into(),
+        })
+        .collect();
+    let page = format!("<html><p data-x='{}'>ok</p>", "x".repeat(200));
+    assert_eq!(
+        parse(page.as_bytes(), attributes).unwrap_err(),
+        ParseError::OutputTooLarge {
+            max_output_bytes: 512
+        }
+    );
     assert_eq!(
         parse(b"Some plain text that runs long", options(10)).unwrap_err(),
         ParseError::OutputTooLarge {

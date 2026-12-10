@@ -49,7 +49,8 @@ export type ParseOptions = {
   onlyMainContent?: boolean;
   /**
    * CSS selectors for the parts of a web page to convert. They replace main-content detection.
-   * Any selector `querySelectorAll` accepts works, except pseudo-classes that depend on state.
+   * Any selector `querySelectorAll` accepts works, except pseudo-classes that depend on state
+   * and `:is()`, `:where()` and `:has()`.
    */
   includeTags?: string[];
   /** CSS selectors for parts of a web page to leave out. */

@@ -1,8 +1,17 @@
 use super::parse::is_space;
 
+/// Whether a source is inline `data:`, in any case and after leading whitespace.
+pub(super) fn is_data(source: &[u8]) -> bool {
+    source
+        .trim_ascii_start()
+        .get(..5)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case(b"data:"))
+}
+
 /// The byte range of the widest candidate in a `srcset`, judged by its `w` or `x`
-/// descriptor, or the first when none has one.
-pub(super) fn largest(set: &[u8]) -> Option<(usize, usize)> {
+/// descriptor, or the first when none has one. Inline `data:` candidates count only with
+/// `data`, and then only they do.
+pub(super) fn largest(set: &[u8], data: bool) -> Option<(usize, usize)> {
     let mut best: Option<((usize, usize), f64)> = None;
     let mut at = 0;
     while at < set.len() {
@@ -24,7 +33,7 @@ pub(super) fn largest(set: &[u8]) -> Option<(usize, usize)> {
                 at += 1;
             }
         }
-        if end == start || set[start..end].starts_with(b"data:") {
+        if end == start || is_data(&set[start..end]) != data {
             continue;
         }
         let size = std::str::from_utf8(&set[descriptor_start..at])
@@ -47,7 +56,7 @@ mod tests {
     use super::*;
 
     fn widest(set: &str) -> Option<&str> {
-        largest(set.as_bytes()).map(|(start, end)| &set[start..end])
+        largest(set.as_bytes(), false).map(|(start, end)| &set[start..end])
     }
 
     #[test]
@@ -64,5 +73,8 @@ mod tests {
             Some("real.png")
         );
         assert_eq!(widest(" , "), None);
+        let inline = "data:image/png;base64,AA 2x";
+        assert_eq!(largest(inline.as_bytes(), true), Some((0, 24)));
+        assert!(is_data(b" DATA:image/png,x"));
     }
 }

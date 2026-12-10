@@ -112,6 +112,11 @@ pub(super) fn extract(
             *removed |= excluded;
         }
     }
+    let found = family
+        .as_ref()
+        .filter(|_| !queries.is_empty())
+        .map(|family| queries.read(&document, family, &selection))
+        .unwrap_or_default();
     let readable = shell::readable(&document);
     let recovered = (!readable && include.is_empty())
         .then(|| recovered::article(&items))
@@ -121,22 +126,24 @@ pub(super) fn extract(
     } else {
         Render::NotNeeded
     };
-    let blocks = recovered.unwrap_or_else(|| {
-        markdown::blocks(
-            &document,
-            &selection.roots,
-            &selection.removed,
-            base,
-            markdown::Headings::DropEmpty,
-            images,
-        )
-    });
-    let markdown = render::markdown(&blocks);
+    let recovered = recovered.map(|html| parse::parse(&html, false));
+    let (source, selection) = match &recovered {
+        Some(article) => (article, content::Selection::whole(article)),
+        None => (&document, selection),
+    };
+    let markdown = render::markdown(&markdown::blocks(
+        source,
+        &selection.roots,
+        &selection.removed,
+        base,
+        markdown::Headings::DropEmpty,
+        images,
+    ));
     budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
     page.render = render;
     if formats.contains(&OutputFormat::Html) {
-        let cleaned = clean::html(&document, &selection, base);
+        let cleaned = clean::html(source, &selection, base);
         budget.check(page.markdown.len() + cleaned.len())?;
         page.html = Some(cleaned);
     }
@@ -147,9 +154,7 @@ pub(super) fn extract(
     }
     let mut extracted = Document::new(1, vec![page]);
     extracted.metadata = metadata;
-    if let Some(family) = &family {
-        extracted.attributes = queries.read(&document, family, &selection);
-    }
+    extracted.attributes = found;
     Ok(extracted)
 }
 

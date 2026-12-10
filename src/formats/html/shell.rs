@@ -1,4 +1,4 @@
-use super::parse::{DROPPED, Document};
+use super::parse::{DROPPED, Document, HIDDEN};
 use super::tag::Tag;
 
 /// Text a page shows while its scripts load.
@@ -7,20 +7,30 @@ const NOTICES: [&str; 2] = ["loading", "please wait"];
 /// Whether the page has text a reader sees without running its scripts: any text outside
 /// `<script>`, `<style>`, `<template>` and `<noscript>`, except a lone loading notice.
 pub(super) fn readable(document: &Document) -> bool {
-    document.nodes.iter().any(|node| {
-        if node.tag != Tag::Text || node.flags & DROPPED != 0 {
-            return false;
+    let mut index = 1;
+    while let Some(node) = document.nodes.get(index) {
+        if node.flags & (HIDDEN | DROPPED) != 0 {
+            index = node.end as usize;
+            continue;
+        }
+        index += 1;
+        if node.tag != Tag::Text {
+            continue;
         }
         let text = document
             .str(node.value)
             .trim()
             .trim_end_matches(['.', '\u{2026}', '!'])
             .trim_end();
-        !text.is_empty()
+        if !text.is_empty()
             && !NOTICES
                 .iter()
                 .any(|notice| text.eq_ignore_ascii_case(notice))
-    })
+        {
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -35,6 +45,7 @@ mod tests {
             "<body><p>Loading...</p><noscript>Enable JavaScript</noscript></body>",
             "<body><span>Please wait\u{2026}</span><template><p>x</p></template></body>",
             "<style>p{}</style><p> </p>",
+            "<div hidden>Placeholder</div><script src=app.js></script>",
         ] {
             assert!(!readable(&parse(html, false)), "{html}");
         }

@@ -702,7 +702,13 @@ impl Parser<'_> {
         let first = self.document.attributes.len() as u32;
         for &((name_start, name_end), (start, end)) in &attributes.all {
             let name = self.decoded(name_start, name_end, true);
-            self.document.text[name.start as usize..name.end as usize].make_ascii_lowercase();
+            if let Some(name) = self
+                .document
+                .text
+                .get_mut(name.start as usize..name.end as usize)
+            {
+                name.make_ascii_lowercase();
+            }
             let value = self.decoded(start, end, true);
             self.document.attributes.push((name, value));
         }
@@ -720,17 +726,19 @@ impl Parser<'_> {
             }
             Tag::Img => {
                 let inline = |&(start, end): &(usize, usize)| {
-                    self.src[start..end].starts_with(b"data:") || end == start
+                    srcset::is_data(&self.src[start..end]) || end == start
                 };
-                let source = attributes
-                    .srcset
-                    .and_then(|(start, end)| {
-                        srcset::largest(&self.src[start..end])
+                let set = |data| {
+                    attributes.srcset.and_then(|(start, end)| {
+                        srcset::largest(&self.src[start..end], data)
                             .map(|(from, to)| (start + from, start + to))
                     })
+                };
+                let source = set(false)
                     .or(attributes.lazy_src.filter(|range| !inline(range)))
                     .or(attributes.src.filter(|range| !inline(range)))
-                    .or(attributes.src);
+                    .or(attributes.src.filter(|&(start, end)| end > start))
+                    .or(set(true));
                 let source = source
                     .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
                 let alt = attributes

@@ -30,7 +30,7 @@ pub fn page_links(bytes: &[u8], base_url: Option<&str>) -> Result<Vec<String>, P
         if let Some(fragment) = link.find('#') {
             link.truncate(fragment);
         }
-        if !link.is_empty() && seen.insert(link.clone()) {
+        if is_followable(&link) && seen.insert(link.clone()) {
             links.push(link);
         }
     }
@@ -51,6 +51,12 @@ pub(super) fn base(document: &Document, base_url: Option<&str>) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_base_that_runs_code_resolves_nothing() {
+        let html = b"<base href='javascript:alert(1)//'><a href='next'>Next</a>";
+        assert!(page_links(html, None).unwrap().is_empty());
+    }
 
     #[test]
     fn lists_every_link_once_resolved_without_fragments() {

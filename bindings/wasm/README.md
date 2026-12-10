@@ -60,7 +60,7 @@ await parse(bytes, { inputFormat: "csv" });
 | `maxOutputBytes` | `number` | Rejects once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `{ selector: string; attribute: string }[]` | Reads an attribute from every element a selector matches in the converted content, into `document.attributes`. |
 
-Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, which reject.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`, which reject.
 
 ## Errors
 

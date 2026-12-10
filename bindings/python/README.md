@@ -63,7 +63,7 @@ All options are keyword arguments.
 | `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
 
-Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
 
 `page_links(data, base_url=None)` lists every link on a web page, not only those in the main content, for following links as a crawler does: resolved, without fragments, each once.
 

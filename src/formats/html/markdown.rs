@@ -408,6 +408,7 @@ fn drop_empty_sections(blocks: &mut Vec<Block>) {
 
 fn is_inline_image(source: &str) -> bool {
     source
+        .trim_start()
         .get(.."data:image/".len())
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:image/"))
 }

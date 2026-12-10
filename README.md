@@ -79,7 +79,7 @@ All options are optional and mean the same in every language.
 | `max_output_bytes` | `maxOutputBytes` | `--max-output-bytes N` | Fails with an error once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `attributes` | `--attribute 'a.download@href'` | Reads an attribute from every element a selector matches in the converted content, such as each download link's `href`. |
 
-Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, `li:nth-child(2n)` or `h2 + p`, except pseudo-classes that depend on state, such as `:hover`, which return an error. parser doesn't keep `<html>`, `<head>` and `<body>` as elements, so name what is inside them: `main`, not `body > main`.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, `li:nth-child(2n)` or `h2 + p`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. Those return an error. parser doesn't keep `<html>`, `<head>` and `<body>` as elements, so name what is inside them: `main`, not `body > main`.
 
 ## Formats
 

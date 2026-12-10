@@ -188,6 +188,12 @@ pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseE
                     + page.html.as_ref().map_or(0, String::len)
                     + page.raw_html.as_ref().map_or(0, String::len)
             })
+            .chain(
+                document
+                    .attributes
+                    .iter()
+                    .flat_map(|found| found.values.iter().map(String::len)),
+            )
             .sum();
         if bytes > max_output_bytes {
             return Err(ParseError::OutputTooLarge { max_output_bytes });

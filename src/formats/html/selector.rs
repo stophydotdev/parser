@@ -142,8 +142,10 @@ mod tests {
         assert_eq!(matched(html, "li:last-child"), ["d#"]);
         assert_eq!(matched(html, ".a + li"), ["b#"]);
         assert_eq!(matched(html, ".b ~ li"), ["c#", "d#"]);
-        assert_eq!(matched(html, ":is(.a, .d)"), ["a#", "d#"]);
         assert_eq!(matched(html, "LI.A"), Vec::<String>::new());
+        let spaced = "<div><p class='a'> </p><p class='b'></p></div>";
+        assert_eq!(matched(spaced, "p:empty"), ["b#"]);
+        assert!(matched(spaced, "|p").is_empty());
         assert_eq!(matched(html, "[DATA-X]"), ["a#"]);
     }
 
@@ -164,6 +166,8 @@ mod tests {
             "a > > b",
             "a:hover",
             "[=x]",
+            ":is(p, :hover)",
+            "article:has(p)",
             "#a#",
             ".",
             "a::before",

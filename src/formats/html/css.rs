@@ -8,7 +8,7 @@ use selectors::bloom::BloomFilter;
 use selectors::matching::{ElementSelectorFlags, MatchingContext};
 use selectors::{OpaqueElement, SelectorImpl};
 
-use super::parse::Document;
+use super::parse::{Document, SPACE};
 use super::tag::Tag;
 
 /// The selector types for this crate's HTML tree: plain strings, and no pseudo-classes or
@@ -90,10 +90,6 @@ pub(super) struct Parser;
 impl<'i> selectors::parser::Parser<'i> for Parser {
     type Impl = Simple;
     type Error = selectors::parser::SelectorParseErrorKind;
-
-    fn parse_is_and_where(&self) -> bool {
-        true
-    }
 
     fn parse_nth_child_of(&self) -> bool {
         true
@@ -201,7 +197,7 @@ impl selectors::Element for Element<'_> {
     }
 
     fn has_namespace(&self, namespace: &str) -> bool {
-        namespace.is_empty() || namespace == "http://www.w3.org/1999/xhtml"
+        namespace == "http://www.w3.org/1999/xhtml"
     }
 
     fn is_same_type(&self, other: &Self) -> bool {
@@ -276,7 +272,7 @@ impl selectors::Element for Element<'_> {
             .get(index + 1..end)
             .unwrap_or_default()
             .iter()
-            .all(|node| node.tag == Tag::Text && node.value.is_empty())
+            .all(|node| node.tag == Tag::Text && node.value.is_empty() && node.flags & SPACE == 0)
     }
 
     fn is_root(&self) -> bool {

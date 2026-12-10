@@ -1,6 +1,6 @@
 use super::content::Selection;
 use super::css::Family;
-use super::parse::Document;
+use super::parse::{DROPPED, Document, HIDDEN};
 use super::selector::Selectors;
 use crate::{AttributeQuery, Attributes, ParseError};
 
@@ -27,7 +27,7 @@ impl Queries {
 
     /// Reads each query's attribute from the matched elements in the converted content.
     pub(super) fn read(
-        self,
+        &self,
         document: &Document,
         family: &Family,
         selection: &Selection,
@@ -36,12 +36,14 @@ impl Queries {
         for &root in &selection.roots {
             let end = document.nodes[root as usize].end as usize;
             for index in root as usize..end {
+                let node = document.nodes[index];
                 kept[index] = !selection.removed[index]
-                    && (index == root as usize || kept[document.nodes[index].parent as usize]);
+                    && node.flags & (HIDDEN | DROPPED) == 0
+                    && (index == root as usize || kept[node.parent as usize]);
             }
         }
         self.queries
-            .into_iter()
+            .iter()
             .map(|(query, selectors)| {
                 let name = query.attribute.to_ascii_lowercase();
                 let values = selectors
@@ -53,8 +55,8 @@ impl Queries {
                     .map(str::to_owned)
                     .collect();
                 Attributes {
-                    selector: query.selector,
-                    attribute: query.attribute,
+                    selector: query.selector.clone(),
+                    attribute: query.attribute.clone(),
                     values,
                 }
             })

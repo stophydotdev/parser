@@ -173,7 +173,8 @@ def parse(
       such as `("a.download", "href")`. Each comes back in `Document.attributes`.
 
     Selectors take any CSS selector a browser's `querySelectorAll` accepts, except
-    pseudo-classes that depend on state, such as `:hover`. Raises
+    pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
+    Raises
     `ParseError` when the document cannot be converted, and `ValueError` for an unknown
     format or output format name. Runs without holding the GIL, so threads convert documents in parallel.
     """
