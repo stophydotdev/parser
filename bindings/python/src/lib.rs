@@ -78,7 +78,7 @@ fn parse(
 #[pyo3(signature = (data, *, base_url))]
 fn page_links(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
     py.detach(|| stophy_parser::page_links(data, base_url).map_err(|error| parse_error(&error)))
-
+}
 
 /// Counts a document's pages as `parse` would report them, reading as little as the format
 /// allows.

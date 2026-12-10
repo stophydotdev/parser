@@ -1,5 +1,7 @@
 use serde::Deserialize;
-use stophy_parser::{AttributeQuery, Format, Images, OutputFormat, ParseOptions, page_count, parse};
+use stophy_parser::{
+    AttributeQuery, Format, Images, OutputFormat, ParseOptions, page_count, parse,
+};
 use wasm_bindgen::prelude::*;
 
 /// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,

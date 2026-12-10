@@ -4,7 +4,9 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use stophy_parser::{AttributeQuery, Format, Images, OutputFormat, ParseError, ParseOptions, page_count, parse};
+use stophy_parser::{
+    AttributeQuery, Format, Images, OutputFormat, ParseError, ParseOptions, page_count, parse,
+};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 

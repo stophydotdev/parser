@@ -2,7 +2,7 @@ use super::content::Selection;
 use super::css::Family;
 use super::parse::{DROPPED, Document, HIDDEN};
 use super::selector::Selectors;
-use crate::{AttributeQuery, Attributes, ParseError};
+use crate::{AttributeQuery, Attributes, ParseError, Stop};
 
 /// The compiled selectors of [`crate::ParseOptions::attributes`], in their order.
 pub(super) struct Queries {
@@ -31,7 +31,8 @@ impl Queries {
         document: &Document,
         family: &Family,
         selection: &Selection,
-    ) -> Vec<Attributes> {
+        stop: Option<&Stop>,
+    ) -> Result<Vec<Attributes>, ParseError> {
         let mut kept = vec![false; document.nodes.len()];
         for &root in &selection.roots {
             let end = document.nodes[root as usize].end as usize;
@@ -47,18 +48,18 @@ impl Queries {
             .map(|(query, selectors)| {
                 let name = query.attribute.to_ascii_lowercase();
                 let values = selectors
-                    .matches(document, family)
+                    .matches(document, family, stop)?
                     .iter()
                     .enumerate()
                     .filter(|&(index, &matched)| matched && kept[index])
                     .filter_map(|(index, _)| document.attribute(index, &name))
                     .map(str::to_owned)
                     .collect();
-                Attributes {
+                Ok(Attributes {
                     selector: query.selector.clone(),
                     attribute: query.attribute.clone(),
                     values,
-                }
+                })
             })
             .collect()
     }
