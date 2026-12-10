@@ -45,7 +45,7 @@ parser detects the format from the bytes, not the file name.
 
 | Field | Contents |
 |---|---|
-| `pages` | Each page's `number`, its `markdown`, `ocr` and `render`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. A web page that is a JavaScript application, with scripts but no readable text beyond a "Loading..." notice, comes back with `render` set to needed, so you know to load it in a browser. |
+| `pages` | Each page's `number`, its `markdown`, `ocr` and `render`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. A scan that carries only a short header, footer or page number as text is needed too, with that text as its Markdown. A web page that is a JavaScript application, with scripts but no readable text beyond a "Loading..." notice, comes back with `render` set to needed, so you know to load it in a browser. |
 | `total_pages` | The number of pages in the document, including pages outside the `pages` option. |
 | `metadata` | Title, description, author, language, dates and keywords that the document declares about itself. HTML pages also give site name, canonical URL, preview image, favicon and every `<meta>` tag. |
 | `links`, `images` | Each address in the Markdown once, with its link text or alt text. |

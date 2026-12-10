@@ -9,7 +9,7 @@ mod tables;
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
-use crate::{Document, Ocr, Page, ParseError, ParseOptions, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
@@ -24,11 +24,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
             _ => ParseError::PageFailed { page: number },
         };
         let spans = page::spans(document, number - 1).map_err(failed)?;
-        let ocr = if spans.is_empty() {
-            scan::ocr(document, number - 1)
-        } else {
-            Ocr::NotNeeded
-        };
+        let ocr = scan::ocr(document, number - 1, &spans);
         let drawing = tables::drawing(document, number - 1).map_err(failed)?;
         let bounds = document
             .get_page_media_box(number - 1)
