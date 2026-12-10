@@ -1,3 +1,4 @@
+mod forums_and_products;
 mod options;
 
 use stophy_parser::{Format, ParseError, ParseOptions, parse};

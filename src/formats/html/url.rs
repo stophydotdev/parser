@@ -51,6 +51,23 @@ pub(super) fn resolve(base: Option<&str>, reference: &str) -> String {
     format!("{scheme}{authority}{}{suffix}", without_dots(&merged))
 }
 
+/// The host without its port and the path of an absolute URL, in lowercase, or empty strings
+/// for parts it lacks.
+pub(super) fn host_and_path(url: &str) -> (String, String) {
+    let Some(colon) = scheme(url) else {
+        return (String::new(), String::new());
+    };
+    let rest = &url[colon + 1..];
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (authority, path) = match rest.strip_prefix("//") {
+        Some(after) => after.split_at(after.find('/').unwrap_or(after.len())),
+        None => ("", rest),
+    };
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host.split(':').next().unwrap_or_default();
+    (host.to_ascii_lowercase(), path.to_ascii_lowercase())
+}
+
 /// Returns the index of the colon that ends a URL's scheme.
 fn scheme(url: &str) -> Option<usize> {
     let colon = url.find(':')?;
@@ -94,7 +111,16 @@ fn without_dots(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve;
+    use super::{host_and_path, resolve};
+
+    #[test]
+    fn reads_the_lowercase_host_and_path() {
+        assert_eq!(
+            host_and_path("https://Ana@Forum.Example:8080/Threads/x?page=2#post-4"),
+            ("forum.example".to_owned(), "/threads/x".to_owned())
+        );
+        assert_eq!(host_and_path("/products/a"), (String::new(), String::new()));
+    }
 
     #[test]
     fn resolves_references_like_rfc_3986() {

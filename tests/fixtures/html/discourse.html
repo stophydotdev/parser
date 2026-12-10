@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>Borrow checker rejects a loop that pushes to a Vec - help - Language Forum</title>
+<link rel="canonical" href="https://lang.example/t/borrow-checker-loop-push/77031">
+</head>
+<body class="crawler">
+<header><a href="/">Language Forum</a></header>
+<div id="main-outlet" class="wrap" role="main">
+<div id="topic-title"><h1><a href="/t/borrow-checker-loop-push/77031">Borrow checker rejects a loop that pushes to a Vec</a></h1>
+<div class="topic-category"><a href="/c/help/5" class="badge-wrapper"><span class="badge-category__name">help</span></a></div></div>
+<div itemscope itemtype="http://schema.org/DiscussionForumPosting">
+<meta itemprop="headline" content="Borrow checker rejects a loop that pushes to a Vec">
+<div class="topic-body crawler-post">
+<div class="crawler-post-meta"><span class="creator" itemprop="author" itemscope itemtype="http://schema.org/Person"><a itemprop="url" href="/u/ferris_fan"><span itemprop="name">ferris_fan</span></a></span>
+<span class="crawler-post-infos"><time itemprop="datePublished" datetime="2024-04-10T12:00:00Z" class="post-time">April 10, 2024, 12:00pm</time><span itemprop="position">1</span></span></div>
+<div class="post" itemprop="text"><p>I keep a reference to the first element and push inside the loop, and the compiler says the vector is borrowed as immutable. Why is this a problem if I never read the reference after the push?</p>
+<pre><code class="lang-rust">let first = &amp;items[0];
+items.push(*first);</code></pre></div>
+<div itemprop="interactionStatistic" itemscope itemtype="http://schema.org/InteractionCounter"><meta itemprop="interactionType" content="http://schema.org/LikeAction"><span class="post-likes">2 Likes</span></div>
+</div>
+<div id="post_2" itemprop="comment" itemscope itemtype="http://schema.org/Comment" class="topic-body crawler-post">
+<div class="crawler-post-meta"><span class="creator" itemprop="author"><a itemprop="url" href="/u/lifetimes"><span itemprop="name">lifetimes</span></a></span>
+<span class="crawler-post-infos"><time itemprop="datePublished" class="post-time">April 10, 2024, 12:20pm</time><span itemprop="position">2</span></span></div>
+<div class="post" itemprop="text"><p>You do read it: <code>*first</code> is evaluated after the borrow for <code>push</code> starts. Copy the value out first, then push.</p>
+<p>These pages explain it:</p>
+<ul><li><a href="https://docs.lang.example/borrowing">Borrowing</a></li><li><a href="https://docs.lang.example/two-phase-borrows">Two-phase borrows</a></li><li><a href="https://docs.lang.example/nll">Non-lexical lifetimes</a></li><li><a href="https://docs.lang.example/copy">Copy types</a></li><li><a href="https://docs.lang.example/vec">Vec::push</a></li></ul>
+<aside class="onebox allowlistedgeneric" data-onebox-src="https://docs.lang.example/borrowing"><header class="source"><a href="https://docs.lang.example/borrowing">docs.lang.example</a></header><article class="onebox-body"><h3>Borrowing</h3><p>A preview card of the linked page.</p></article></aside></div>
+<div itemprop="interactionStatistic" itemscope itemtype="http://schema.org/InteractionCounter"><span class="post-likes">5 Likes</span></div>
+</div>
+<div id="post_3" itemprop="comment" itemscope itemtype="http://schema.org/Comment" class="topic-body crawler-post">
+<div class="crawler-post-meta"><span class="creator" itemprop="author"><a itemprop="url" href="/u/ferris_fan"><span itemprop="name">ferris_fan</span></a></span>
+<span class="crawler-post-infos"><time itemprop="datePublished" class="post-time">April 10, 2024, 12:41pm</time><span itemprop="position">3</span></span></div>
+<div class="post" itemprop="text"><p>That fixed it, thanks.</p></div>
+</div>
+</div>
+<div id="related-topics" class="more-topics__list" role="complementary"><h3 id="related-topics-title">Related topics</h3>
+<table><tr><td><a href="/t/a/1">Mutable borrow in a while loop</a></td><td>4</td></tr><tr><td><a href="/t/b/2">Why does push need a mutable borrow</a></td><td>9</td></tr></table></div>
+</div>
+<footer class="container wrap"><nav class="crawler-nav"><ul><li><a href="/">Home</a></li><li><a href="/categories">Categories</a></li><li><a href="/guidelines">Guidelines</a></li></ul></nav><p class="powered-by-link">Powered by Discourse</p></footer>
+</body>
+</html>
