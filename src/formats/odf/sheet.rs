@@ -6,9 +6,9 @@ use super::package::OdfFile;
 use super::styles::Styles;
 use super::xml::{Body, attribute, attributes, count};
 use super::{Budget, Paged, Pages, budget};
-use crate::ParseError;
 use crate::formats::xlsx::table::without_empty_columns;
 use crate::model::Block;
+use crate::{ParseError, Stop};
 
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1 << 24;
@@ -18,6 +18,7 @@ pub(super) fn read(
     document: &mut OdfFile<'_>,
     styles: &mut Styles,
     wanted: Pages,
+    stop: Option<&Stop>,
 ) -> Result<Paged, ParseError> {
     let mut sheets = Sheets {
         wanted,
@@ -30,7 +31,7 @@ pub(super) fn read(
         value: String::new(),
         budget: budget(),
     };
-    document.read(styles, &mut sheets)?;
+    document.read(styles, &mut sheets, stop)?;
     Ok(Paged {
         total: sheets.total,
         pages: sheets.pages,

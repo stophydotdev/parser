@@ -7,9 +7,9 @@ use zip::ZipArchive;
 
 use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
-use crate::ParseError;
 use crate::formats::Format;
 use crate::formats::ooxml::{Limited, MAX_RESERVED};
+use crate::{ParseError, Stop};
 
 /// Decompressed XML a package may contain, across all parts.
 const MAX_XML_BYTES: u64 = 512 << 20;
@@ -137,17 +137,18 @@ impl<'a> OdfFile<'a> {
         &mut self,
         styles: &mut Styles,
         body: &mut impl Body,
+        stop: Option<&Stop>,
     ) -> Result<(), ParseError> {
         match self {
             Self::Flat(bytes) => {
                 let mut xml: Xml<'_> = Reader::from_reader(*bytes);
-                xml::read(&mut xml, styles, body)
+                xml::read(&mut xml, styles, body, stop)
             }
             Self::Package { .. } => {
                 styles.master_part = true;
-                self.part("styles.xml", styles, body)?;
+                self.part("styles.xml", styles, body, stop)?;
                 styles.master_part = false;
-                if self.part("content.xml", styles, body)? {
+                if self.part("content.xml", styles, body, stop)? {
                     Ok(())
                 } else {
                     Err(ParseError::InvalidOpenDocument)
@@ -165,6 +166,7 @@ impl<'a> OdfFile<'a> {
         name: &str,
         styles: &mut Styles,
         body: &mut impl Body,
+        stop: Option<&Stop>,
     ) -> Result<bool, ParseError> {
         let Self::Package { archive, remaining } = self else {
             return Ok(false);
@@ -187,7 +189,12 @@ impl<'a> OdfFile<'a> {
         }
         .read_to_end(&mut bytes)
         .map_err(|error| xml::io_invalid(&error))?;
-        xml::read(&mut Reader::from_reader(bytes.as_slice()), styles, body)?;
+        xml::read(
+            &mut Reader::from_reader(bytes.as_slice()),
+            styles,
+            body,
+            stop,
+        )?;
         Ok(true)
     }
 
@@ -238,7 +245,7 @@ mod tests {
             remaining.store(100, std::sync::atomic::Ordering::Relaxed);
         }
         let mut flow = super::super::flow::Flow::new(false);
-        let read = document.part("content.xml", &mut Styles::default(), &mut flow);
+        let read = document.part("content.xml", &mut Styles::default(), &mut flow, None);
         assert_eq!(read, Err(ParseError::TooLarge));
     }
 
@@ -253,7 +260,7 @@ mod tests {
         bytes[entry + 24..entry + 28].copy_from_slice(&(u32::MAX - 1).to_le_bytes());
         let mut document = OdfFile::open(&bytes).unwrap();
         let mut flow = super::super::flow::Flow::new(false);
-        let read = document.part("content.xml", &mut Styles::default(), &mut flow);
+        let read = document.part("content.xml", &mut Styles::default(), &mut flow, None);
         assert_eq!(read, Err(ParseError::TooLarge));
     }
 }

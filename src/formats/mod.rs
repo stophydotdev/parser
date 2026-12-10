@@ -171,6 +171,7 @@ pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseE
     {
         return Err(ParseError::InvalidPageRange);
     }
+    crate::stop::check(options.stop.as_ref())?;
     let body = crate::decode::body(bytes)?;
     let given = options.content_type.take();
     let content_type = body.content_type.or(given.as_deref());
@@ -265,5 +266,36 @@ mod tests {
                 total_pages: 3
             })
         );
+    }
+
+    #[test]
+    fn readers_stop_between_pages_rows_and_files() {
+        let stop = crate::Stop::new();
+        stop.stop();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("a.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, b"hello").unwrap();
+        let zip = zip.finish().unwrap().into_inner();
+        let odt = concat!(
+            r#"<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+            r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" "#,
+            r#"office:mimetype="application/vnd.oasis.opendocument.text">"#,
+            "<office:body><office:text><text:p>hi</text:p></office:text></office:body>",
+            "</office:document>"
+        );
+        let documents: [&[u8]; 4] = [
+            include_bytes!("../../tests/fixtures/sample.pdf"),
+            b"a,b\n1,2\n3,4\n",
+            odt.as_bytes(),
+            &zip,
+        ];
+        for bytes in documents {
+            let options = ParseOptions {
+                stop: Some(stop.clone()),
+                ..ParseOptions::default()
+            };
+            assert_eq!(read(bytes, None, options), Err(ParseError::Stopped));
+        }
     }
 }

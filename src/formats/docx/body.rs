@@ -12,10 +12,10 @@ use super::numbering::{Counters, NumberFormat, Numbering};
 use super::pages::{Mark, Pagination, note, paginate, promote, running_blocks};
 use super::styles::{RunProperties, Section, Styles, read_section};
 use super::xml::{Source, XmlReader, next, skip};
-use crate::ParseError;
 use crate::formats::ooxml::{Relationships, attr};
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
+use crate::{ParseError, Stop};
 
 /// The deepest nesting of tables and text boxes the parser follows.
 const MAX_DEPTH: usize = 32;
@@ -25,6 +25,7 @@ pub(super) struct Part<'a> {
     pub styles: &'a Styles,
     pub numbering: &'a Numbering,
     pub relationships: &'a Relationships,
+    pub stop: Option<&'a Stop>,
 }
 
 /// Footnotes or endnotes, labelled in the order the document first cites them.
@@ -346,7 +347,10 @@ impl<'x, 'a> Parser<'x, 'a> {
         loop {
             match self.next()? {
                 Event::Start(element) => match element.local_name().as_ref() {
-                    "p" => self.paragraph(out)?,
+                    "p" => {
+                        crate::stop::check(self.part.stop)?;
+                        self.paragraph(out)?;
+                    }
                     "tbl" => self.table(out)?,
                     "tcPr" => cell = self.cell_properties()?,
                     "sectPr" => {

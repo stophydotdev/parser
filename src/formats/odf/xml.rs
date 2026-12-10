@@ -6,7 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 use super::styles::Styles;
-use crate::ParseError;
+use crate::{ParseError, Stop};
 
 /// Element nesting a document may use before it is refused.
 const MAX_DEPTH: usize = 256;
@@ -34,6 +34,7 @@ pub(super) fn read(
     xml: &mut Xml<'_>,
     styles: &mut Styles,
     body: &mut impl Body,
+    stop: Option<&Stop>,
 ) -> Result<(), ParseError> {
     let mut depth = 0usize;
     let mut zone = Zone::Root;
@@ -66,6 +67,7 @@ pub(super) fn read(
             Event::Eof => return Err(ParseError::InvalidOpenDocument),
             _ => continue,
         };
+        crate::stop::check(stop)?;
         let descend = match (zone, depth) {
             (_, 0) => true,
             (Zone::Root, 1) => {

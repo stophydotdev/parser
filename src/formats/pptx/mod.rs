@@ -31,7 +31,7 @@ pub(super) fn is_presentation(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages, .. } = options;
+    let ParseOptions { pages, stop, .. } = options;
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
         .main_part()?
@@ -60,6 +60,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 .map_init(
                     || package.clone(),
                     |package, number| {
+                        crate::stop::check(stop.as_ref())?;
                         let name =
                             slides[number - 1].ok_or(ParseError::PageFailed { page: number })?;
                         load(package, name, number)

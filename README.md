@@ -69,6 +69,7 @@ All options are optional and mean the same in every language.
 | `include_tags` | `includeTags` | `--include-tags SEL` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `excludeTags` | `--exclude-tags SEL` | CSS selectors for parts of an HTML page to leave out. |
 | `chunk_chars` | `chunkChars` | `--chunks 1500` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `stop` | | | Rust only. A `Stop` that ends the parse partway with `ParseError::Stopped` once you call `stop()` on a clone of it, from any thread. Use it for deadlines and for clients that go away. |
 
 Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector returns an error.
 
@@ -96,7 +97,7 @@ Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>
 
 ## Errors
 
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, an unsupported selector, an unreadable document, and a parse stopped through the `stop` option. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

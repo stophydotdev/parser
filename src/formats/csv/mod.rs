@@ -62,6 +62,9 @@ pub(super) fn extract(
     };
     let (mut pages, mut page_rows, mut total) = (Vec::new(), Vec::new(), 1);
     for (index, row) in rows.enumerate() {
+        if index.is_multiple_of(ROWS_PER_PAGE) {
+            crate::stop::check(options.stop.as_ref())?;
+        }
         let number = index / ROWS_PER_PAGE + 1;
         if number > total && requested(total) {
             pages.push(page(total, &header, &mut page_rows));
