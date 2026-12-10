@@ -71,6 +71,8 @@ pub(super) struct Package<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
     kind: Kind,
     remaining: Arc<AtomicU64>,
+    /// The largest size a part opened against `remaining` declared.
+    largest: Arc<AtomicU64>,
     /// Part names are case-insensitive; most packages match exactly, so this builds on demand.
     folded_names: OnceLock<HashMap<Vec<u8>, usize>>,
 }
@@ -142,8 +144,26 @@ impl<'a> Package<'a> {
             archive: ZipArchive::new(Cursor::new(bytes)).map_err(|_| kind.invalid())?,
             kind,
             remaining: Arc::new(AtomicU64::new(MAX_INFLATED)),
+            largest: Arc::new(AtomicU64::new(0)),
             folded_names: OnceLock::new(),
         })
+    }
+
+    /// A copy whose reads, and its clones', draw on a budget of their own that starts where this
+    /// one stands, for reads that may be thrown away and done again here.
+    pub(super) fn fork(&self) -> Self {
+        Self {
+            remaining: Arc::new(AtomicU64::new(self.remaining.load(Ordering::Relaxed))),
+            largest: Arc::new(AtomicU64::new(0)),
+            ..self.clone()
+        }
+    }
+
+    /// Whether the reads this package and its clones made, which all fit its budget in the order
+    /// they ran, surely fit in any other. Opening a part checks the size it declares against what
+    /// earlier reads left, so this holds when no part declared more than all the reads left.
+    pub(super) fn fits_in_any_order(&self) -> bool {
+        self.largest.load(Ordering::Relaxed) <= self.remaining.load(Ordering::Relaxed)
     }
 
     /// The part `[Content_Types].xml` declares as the package's main document, by name or,
@@ -256,8 +276,14 @@ impl<'a> Package<'a> {
         Ok(Relationships(relationships))
     }
 
-    fn part(&mut self, name: &str) -> Result<Option<Part<'_, 'a>>, ParseError> {
-        let index = self.archive.index_for_name(name).or_else(|| {
+    /// The size a part declares it inflates to, or `None` when the package has no such part.
+    pub(super) fn declared_size(&self, name: &str) -> Option<u64> {
+        let entry = self.archive.by_index_data(self.index(name)?).ok()?;
+        Some(entry.size())
+    }
+
+    fn index(&self, name: &str) -> Option<usize> {
+        self.archive.index_for_name(name).or_else(|| {
             self.folded_names
                 .get_or_init(|| {
                     let names = self.archive.file_names_raw().enumerate();
@@ -267,8 +293,11 @@ impl<'a> Package<'a> {
                 })
                 .get(name.to_ascii_lowercase().as_bytes())
                 .copied()
-        });
-        let Some(index) = index else {
+        })
+    }
+
+    fn part(&mut self, name: &str) -> Result<Option<Part<'_, 'a>>, ParseError> {
+        let Some(index) = self.index(name) else {
             return Ok(None);
         };
         let file = self
@@ -278,6 +307,7 @@ impl<'a> Package<'a> {
         if file.size() > self.remaining.load(Ordering::Relaxed) {
             return Err(ParseError::TooLarge);
         }
+        self.largest.fetch_max(file.size(), Ordering::Relaxed);
         Ok(Some(Limited {
             inner: file,
             remaining: &self.remaining,
@@ -429,8 +459,7 @@ mod tests {
         assert_eq!(resolve("", "word/document.xml"), "word/document.xml");
     }
 
-    #[test]
-    fn parts_draw_on_one_budget_whatever_the_case_of_their_names() {
+    fn two_parts() -> Vec<u8> {
         let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
@@ -438,12 +467,33 @@ mod tests {
             writer.start_file(name, options).unwrap();
             std::io::Write::write_all(&mut writer, &[b' '; 600]).unwrap();
         }
-        let bytes = writer.finish().unwrap().into_inner();
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn parts_draw_on_one_budget_whatever_the_case_of_their_names() {
+        let bytes = two_parts();
         let mut package = Package::open(&bytes, Kind::Docx).unwrap();
         package.remaining.store(1000, Ordering::Relaxed);
         assert_eq!(package.text("a.xml"), Ok(Some(" ".repeat(600))));
         assert_eq!(package.text("B.XML"), Err(ParseError::TooLarge));
         assert_eq!(package.text("missing.xml"), Ok(None));
+    }
+
+    #[test]
+    fn a_fork_reads_against_a_budget_of_its_own() {
+        let bytes = two_parts();
+        let mut package = Package::open(&bytes, Kind::Docx).unwrap();
+        package.remaining.store(1000, Ordering::Relaxed);
+        let mut fork = package.fork();
+        assert_eq!(fork.text("a.xml"), Ok(Some(" ".repeat(600))));
+        assert!(!fork.fits_in_any_order());
+        assert_eq!(fork.text("b.xml"), Err(ParseError::TooLarge));
+        assert_eq!(package.text("b.xml"), Ok(Some(" ".repeat(600))));
+        package.remaining.store(1300, Ordering::Relaxed);
+        let fork = package.fork();
+        assert_eq!(fork.clone().text("a.xml"), Ok(Some(" ".repeat(600))));
+        assert!(fork.fits_in_any_order());
     }
 
     #[test]

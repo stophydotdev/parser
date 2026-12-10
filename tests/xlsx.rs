@@ -428,22 +428,7 @@ fn rejects_broken_and_oversized_workbooks() {
         Err(ParseError::InvalidWorkbook)
     );
 
-    let diagonal: String = (1..=2100)
-        .map(|row| {
-            format!(
-                r#"<row r="{row}"><c r="{}{row}"><v>1</v></c></row>"#,
-                column(row)
-            )
-        })
-        .collect();
-    let sparse = workbook(
-        &[sheet(
-            "Sparse",
-            &format!("<sheetData>{diagonal}</sheetData>"),
-        )],
-        &[],
-        &[],
-    );
+    let sparse = workbook(&[sheet("Sparse", &diagonal(2100))], &[], &[]);
     assert_eq!(
         parse(&sparse, ParseOptions::default()),
         Err(ParseError::TooLarge)
@@ -465,6 +450,60 @@ fn rejects_broken_and_oversized_workbooks() {
         parse(&amplified, ParseOptions::default()),
         Err(ParseError::TooLarge)
     );
+}
+
+#[test]
+fn sheets_on_several_threads_keep_their_order_and_share_one_budget() {
+    let text = |text: &str| {
+        threaded(&format!(
+            r#"<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>{text}</t></is></c></row></sheetData>"#
+        ))
+    };
+    let named = workbook(
+        &[sheet("One", &text("First")), sheet("Two", &text("Second"))],
+        &[],
+        &[],
+    );
+    assert_eq!(markdown(&named), ["# One\n\nFirst", "# Two\n\nSecond"]);
+
+    let sparse = threaded(&diagonal(1500));
+    let broken = "<sheetData><row><c><v>1</v></x></row></sheetData>";
+    let together = workbook(&[sheet("One", &sparse), sheet("Two", &sparse)], &[], &[]);
+    assert_eq!(
+        parse(&together, ParseOptions::default()),
+        Err(ParseError::TooLarge)
+    );
+    let broken_between = workbook(
+        &[
+            sheet("One", &sparse),
+            sheet("Broken", broken),
+            sheet("Three", &sparse),
+        ],
+        &[],
+        &[],
+    );
+    assert_eq!(
+        parse(&broken_between, ParseOptions::default()),
+        Err(ParseError::InvalidWorkbook)
+    );
+}
+
+/// Pads a sheet past the size from which a workbook converts its sheets on several threads.
+fn threaded(xml: &str) -> String {
+    format!("{xml}<!--{}-->", " ".repeat(200 << 10))
+}
+
+/// A sheet whose cells run down the diagonal, so its table needs `size` squared cells.
+fn diagonal(size: usize) -> String {
+    let rows: String = (1..=size)
+        .map(|row| {
+            format!(
+                r#"<row r="{row}"><c r="{}{row}"><v>1</v></c></row>"#,
+                column(row)
+            )
+        })
+        .collect();
+    format!("<sheetData>{rows}</sheetData>")
 }
 
 fn column(mut number: usize) -> String {

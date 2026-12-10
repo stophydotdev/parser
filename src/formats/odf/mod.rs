@@ -76,8 +76,5 @@ impl Pages {
 
 /// The cells and text one document, or one embedded chart, may lay out.
 fn budget() -> Budget {
-    Budget {
-        cells: MAX_CELLS,
-        text: MAX_TEXT_BYTES,
-    }
+    Budget::new(MAX_CELLS, MAX_TEXT_BYTES)
 }
