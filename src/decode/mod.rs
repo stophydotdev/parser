@@ -1,12 +1,15 @@
 use std::borrow::Cow;
 use std::io::Read;
 
-use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFINED};
-
 use crate::ParseError;
 
-const MAX_DECODED_BYTES: u64 = 256 << 20;
-const META_SCAN_BYTES: usize = 16 << 10;
+mod charset;
+mod text;
+
+pub(crate) use charset::html_text;
+pub use text::{DecodeError, Decoded, decode};
+
+const MAX_DECODED_BYTES: usize = 256 << 20;
 
 /// A response body with its transfer and content codings removed.
 pub(crate) struct Body<'a> {
@@ -154,153 +157,63 @@ fn looks_like_text(bytes: &[u8]) -> bool {
 }
 
 fn expand(coding: Coding, input: &[u8]) -> Result<Vec<u8>, ParseError> {
-    let mut output = Vec::with_capacity(input.len().saturating_mul(4));
-    let read = match coding {
-        Coding::Gzip => read_all(flate2::read::MultiGzDecoder::new(input), &mut output),
+    expand_within(coding, input, MAX_DECODED_BYTES).map_err(|_| ParseError::Undecodable)
+}
+
+/// Why a body did not expand.
+enum Expansion {
+    TooLarge,
+    Corrupt,
+}
+
+/// Removes one content coding, refusing once the output would pass `limit` bytes.
+fn expand_within(coding: Coding, input: &[u8], limit: usize) -> Result<Vec<u8>, Expansion> {
+    let mut output = Vec::with_capacity(input.len().saturating_mul(4).min(limit));
+    match coding {
+        Coding::Gzip => read_within(flate2::read::MultiGzDecoder::new(input), limit, &mut output)?,
         Coding::Deflate => {
-            let zlib = read_all(flate2::read::ZlibDecoder::new(input), &mut output);
-            if zlib.is_err() {
-                output.clear();
-                read_all(flate2::read::DeflateDecoder::new(input), &mut output)
-            } else {
-                zlib
+            match read_within(flate2::read::ZlibDecoder::new(input), limit, &mut output) {
+                Err(Expansion::Corrupt) => {
+                    output.clear();
+                    read_within(flate2::read::DeflateDecoder::new(input), limit, &mut output)?;
+                }
+                result => result?,
             }
         }
-        Coding::Brotli => read_all(
+        Coding::Brotli => read_within(
             brotli_decompressor::Decompressor::new(input, 4096),
+            limit,
             &mut output,
-        ),
-        Coding::Zstd => ruzstd::decoding::StreamingDecoder::new(input)
-            .map_err(std::io::Error::other)
-            .and_then(|decoder| read_all(decoder, &mut output)),
-    };
-    match read {
-        Ok(()) => Ok(output),
-        Err(_) => Err(ParseError::Undecodable),
-    }
-}
-
-fn read_all(reader: impl Read, output: &mut Vec<u8>) -> std::io::Result<()> {
-    let mut limited = reader.take(MAX_DECODED_BYTES + 1);
-    limited.read_to_end(output)?;
-    if output.len() as u64 > MAX_DECODED_BYTES {
-        return Err(std::io::Error::other("decoded body is too large"));
-    }
-    Ok(())
-}
-
-/// Decodes HTML bytes to text using the byte order mark, the `Content-Type` charset, a
-/// `<meta>` declaration, or detection, in that order.
-pub(crate) fn html_text<'a>(bytes: &'a [u8], content_type: Option<&str>) -> Cow<'a, str> {
-    if let Some((encoding, bom)) = Encoding::for_bom(bytes) {
-        return encoding.decode_without_bom_handling(&bytes[bom..]).0;
-    }
-    let declared = content_type
-        .and_then(charset_parameter)
-        .or_else(|| meta_charset(&bytes[..bytes.len().min(META_SCAN_BYTES)]));
-    let encoding = match declared {
-        Some(encoding) => encoding,
-        None if std::str::from_utf8(bytes).is_ok() => UTF_8,
-        None => {
-            let mut detector =
-                chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
-            detector.feed(bytes, true);
-            detector.guess(None, chardetng::Utf8Detection::Allow)
-        }
-    };
-    encoding.decode_without_bom_handling(bytes).0
-}
-
-fn charset_parameter(content_type: &str) -> Option<&'static Encoding> {
-    content_type.split(';').skip(1).find_map(|parameter| {
-        let (name, value) = parameter.split_once('=')?;
-        name.trim()
-            .eq_ignore_ascii_case("charset")
-            .then(|| label(value.trim().trim_matches(['"', '\''])))
-            .flatten()
-    })
-}
-
-fn label(name: &str) -> Option<&'static Encoding> {
-    let encoding = Encoding::for_label_no_replacement(name.as_bytes())?;
-    Some(if encoding == UTF_16LE || encoding == UTF_16BE {
-        UTF_8
-    } else if encoding == X_USER_DEFINED {
-        WINDOWS_1252
-    } else {
-        encoding
-    })
-}
-
-fn meta_charset(head: &[u8]) -> Option<&'static Encoding> {
-    let mut at = 0;
-    while let Some(offset) = memchr::memchr(b'<', &head[at..]) {
-        at += offset + 1;
-        let rest = &head[at..];
-        if rest.len() > 4 && rest[..4].eq_ignore_ascii_case(b"meta") {
-            let end = memchr::memchr(b'>', rest).unwrap_or(rest.len());
-            let tag = String::from_utf8_lossy(&rest[4..end]).to_ascii_lowercase();
-            if let Some(found) = meta_tag_charset(&tag) {
-                return Some(found);
-            }
-        } else if rest.len() > 4 && rest[..4].eq_ignore_ascii_case(b"body") {
-            return None;
+        )?,
+        Coding::Zstd => {
+            let decoder =
+                ruzstd::decoding::StreamingDecoder::new(input).map_err(|_| Expansion::Corrupt)?;
+            read_within(decoder, limit, &mut output)?;
         }
     }
-    None
+    Ok(output)
 }
 
-fn meta_tag_charset(tag: &str) -> Option<&'static Encoding> {
-    let mut charset = None;
-    let mut equiv = false;
-    let mut content = None;
-    for (name, value) in attributes(tag) {
-        match name {
-            "charset" => charset = Some(value),
-            "http-equiv" => equiv = value.trim() == "content-type",
-            "content" => content = Some(value),
-            _ => {}
-        }
-    }
-    if let Some(name) = charset {
-        return label(name.trim());
-    }
-    content
-        .filter(|_| equiv)
-        .and_then(|content| charset_parameter(&format!("x;{content}")))
-}
-
-/// Splits the attributes of a lowercased start tag into names and values.
-fn attributes(tag: &str) -> impl Iterator<Item = (&str, &str)> {
-    let mut rest = tag;
-    std::iter::from_fn(move || {
-        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '/');
-        if rest.is_empty() {
-            return None;
-        }
-        let name_end = rest
-            .find(|c: char| c.is_ascii_whitespace() || c == '=' || c == '/')
-            .unwrap_or(rest.len())
-            .max(1);
-        let name = &rest[..name_end];
-        rest = rest[name_end..].trim_start();
-        let Some(after) = rest.strip_prefix('=') else {
-            return Some((name, ""));
+/// Reads to the end in chunks, growing `output` no further than `limit` bytes.
+fn read_within(mut reader: impl Read, limit: usize, output: &mut Vec<u8>) -> Result<(), Expansion> {
+    let mut chunk = [0u8; 8 << 10];
+    loop {
+        let read = match reader.read(&mut chunk) {
+            Ok(0) => return Ok(()),
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(Expansion::Corrupt),
         };
-        let after = after.trim_start();
-        let (value, remaining) = if let Some(quote @ ('"' | '\'')) = after.chars().next() {
-            let inner = &after[1..];
-            let end = inner.find(quote).unwrap_or(inner.len());
-            (&inner[..end], inner.get(end + 1..).unwrap_or_default())
-        } else {
-            let end = after
-                .find(|c: char| c.is_ascii_whitespace())
-                .unwrap_or(after.len());
-            (&after[..end], &after[end..])
-        };
-        rest = remaining;
-        Some((name, value))
-    })
+        let needed = output.len() + read;
+        if needed > limit {
+            return Err(Expansion::TooLarge);
+        }
+        if needed > output.capacity() {
+            let grown = output.capacity().saturating_mul(2).max(needed).min(limit);
+            output.reserve_exact(grown - output.len());
+        }
+        output.extend_from_slice(&chunk[..read]);
+    }
 }
 
 #[cfg(test)]
@@ -349,27 +262,5 @@ mod tests {
         );
         let broken = b"HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\n\r\n\x1f\x8b\x08garbage";
         assert_eq!(body(broken).err(), Some(ParseError::Undecodable));
-    }
-
-    #[test]
-    fn picks_the_charset_from_header_then_meta_then_detection() {
-        let latin = b"<meta charset=\"windows-1252\"><p>caf\xe9";
-        assert_eq!(
-            html_text(latin, None),
-            "<meta charset=\"windows-1252\"><p>caf\u{e9}"
-        );
-        assert_eq!(
-            html_text(b"<p>caf\xe9", Some("text/html; charset=ISO-8859-1")),
-            "<p>caf\u{e9}"
-        );
-        let equiv = b"<meta http-equiv=Content-Type content=\"text/html; charset=koi8-r\">\xc1";
-        assert!(html_text(equiv, None).ends_with('\u{430}'));
-        assert_eq!(html_text(b"\xef\xbb\xbf<p>x", None), "<p>x");
-        let undeclared = "<p>Fran\u{e7}ais d\u{e9}j\u{e0} \u{e9}t\u{e9} tr\u{e8}s".as_bytes();
-        let (latin1, _, _) = WINDOWS_1252.encode(std::str::from_utf8(undeclared).unwrap());
-        assert_eq!(
-            html_text(&latin1, None),
-            std::str::from_utf8(undeclared).unwrap()
-        );
     }
 }

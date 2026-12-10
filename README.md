@@ -59,6 +59,8 @@ parser detects the format from the bytes, not the file name.
 
 A web page whose body has no text but whose JSON-LD holds the article (`articleBody`), as many sites built with JavaScript frameworks do, converts from that article.
 
+`page_count` counts a document's pages without converting it, for example to price a job first. In Rust, `decode` turns a body that isn't a document, such as JSON from an API or a `.xml.gz` sitemap, into text. It removes `gzip`, `deflate`, `br` and `zstd` codings, finds the character set, and refuses past a byte limit you set.
+
 To follow links as a crawler does, `page_links` lists every `<a href>` and `<area href>` on a web page, not only those in the main content: resolved against `<base href>` and the base URL, without fragments, each once.
 
 Rust and Python name fields in snake case, such as `total_pages`. TypeScript and the CLI's `--json` use camel case, such as `totalPages`.

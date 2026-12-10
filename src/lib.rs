@@ -28,6 +28,7 @@ mod sections;
 mod split;
 mod stop;
 
+pub use decode::{DecodeError, Decoded, decode};
 pub use formats::{Format, page_count, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
 pub use output::{Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
