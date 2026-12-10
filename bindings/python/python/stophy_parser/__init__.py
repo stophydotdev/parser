@@ -18,6 +18,7 @@ from . import _native
 from ._document import (
     Chunk,
     Document,
+    Entry,
     Heading,
     Image,
     Link,
@@ -31,6 +32,7 @@ from ._document import (
 __all__ = [
     "Chunk",
     "Document",
+    "Entry",
     "ErrorKind",
     "Format",
     "Heading",
@@ -42,6 +44,7 @@ __all__ = [
     "OutputFormat",
     "Page",
     "ParseError",
+    "page_count",
     "parse",
 ]
 
@@ -171,4 +174,26 @@ def parse(
             exclude_tags=exclude_tags,
             chunk_chars=chunk_chars,
         )
+    )
+
+
+def page_count(
+    data: bytes | bytearray | memoryview | str | os.PathLike[str],
+    *,
+    input_format: Format | str | None = None,
+) -> int:
+    """The number of pages `parse` reports as `Document.total_pages`, found with as little work
+    as the format allows, such as to price a job before converting it.
+
+    A PDF counts the pages of its page tree, a PowerPoint presentation its slides, and an Excel
+    workbook its visible sheets, without reading any page. Web pages, feeds, text, JSON, XML,
+    subtitles and notebooks are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are
+    read to find where their pages break, converting only the first page. Raises `ParseError`
+    as `parse` does.
+    """
+    if isinstance(data, (str, os.PathLike)):
+        data = Path(data).read_bytes()
+    return _native.page_count(
+        bytes(data),
+        input_format=None if input_format is None else Format(input_format).value,
     )

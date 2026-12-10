@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import {
+  pageCount,
   parse,
   type Chunk,
   type Document,
+  type Entry,
   type ParseOptions,
   type Format,
   type Heading,
@@ -155,4 +157,25 @@ test("bad options and unreadable documents reject with the reason", async () => 
   await assert.rejects(parse(encode("%PDF-1.7\nnot a pdf")), /PDF is unreadable/);
   const ole = Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
   await assert.rejects(parse(ole), /old binary Office file/);
+});
+
+test("pageCount counts the pages parse would report", async () => {
+  assert.equal(await pageCount(pdf), 101);
+  assert.equal(await pageCount(new Blob([pdf])), 101);
+  assert.equal(await pageCount(encode("id\n" + "1\n".repeat(1500)), { inputFormat: "csv" }), 2);
+  await assert.rejects(pageCount(encode("not a pdf"), { inputFormat: "pdf" }), /PDF is unreadable/);
+});
+
+test("feeds and sitemaps list their entries", async () => {
+  const sitemap = await parse(
+    encode(
+      `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><sitemap><loc>https://news.example/s1.xml</loc><lastmod>2024-03-01</lastmod></sitemap></sitemapindex>`,
+    ),
+  );
+  const entries: Entry[] = [
+    { url: "https://news.example/s1.xml", updated: "2024-03-01", isSitemap: true },
+  ];
+  assert.deepEqual(sitemap.entries, entries);
+  assert.equal(sitemap.truncated, false);
+  assert.equal((await parse(article)).entries, undefined);
 });

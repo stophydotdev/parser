@@ -9,6 +9,7 @@ import pytest
 from stophy_parser import (
     Chunk,
     Document,
+    Entry,
     ErrorKind,
     Format,
     Heading,
@@ -16,6 +17,7 @@ from stophy_parser import (
     Link,
     Ocr,
     ParseError,
+    page_count,
     parse,
 )
 
@@ -154,6 +156,34 @@ def test_input_format_reads_csv_that_detection_would_not() -> None:
     assert parse(data).pages[0].markdown == "city,rain\nLisbon,31"
     assert "| city | rain |" in parse(data, input_format="csv").pages[0].markdown
     assert parse(data, input_format=Format.CSV) == parse(data, input_format="csv")
+
+
+def test_page_count_counts_what_parse_would_return() -> None:
+    assert page_count(SAMPLE_PDF) == 101
+    assert page_count(b"<!doctype html><p>One page.</p>") == 1
+    assert page_count(b"id\n" + b"1\n" * 1500, input_format="csv") == 2
+    with pytest.raises(ParseError) as error:
+        page_count(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")
+    assert error.value.kind == "legacy_office"
+
+
+def test_feeds_and_sitemaps_list_their_entries() -> None:
+    sitemap = parse(
+        b'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        b"<sitemap><loc>https://news.example/s1.xml</loc><lastmod>2024-03-01</lastmod></sitemap>"
+        b"</sitemapindex>"
+    )
+    rss = parse(
+        b"<rss><channel><item><title>Rain</title><link>https://news.example/rain</link>"
+        b"<pubDate>Fri, 01 Mar 2024 08:00:00 GMT</pubDate></item></channel></rss>"
+    )
+
+    assert sitemap.entries == (Entry("https://news.example/s1.xml", None, "2024-03-01", True),)
+    assert rss.entries == (
+        Entry("https://news.example/rain", "Rain", "Fri, 01 Mar 2024 08:00:00 GMT", False),
+    )
+    assert not rss.truncated
+    assert parse(ARTICLE).entries == ()
 
 
 def test_content_type_names_a_web_page_and_its_charset() -> None:

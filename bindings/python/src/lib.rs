@@ -12,7 +12,7 @@ mod python {
 #[pymodule]
 mod _native {
     #[pymodule_export]
-    use super::parse;
+    use super::{page_count, parse};
 }
 
 /// Converts a document and returns it as the JSON the library serializes. The
@@ -53,11 +53,21 @@ fn parse(
         include_tags,
         exclude_tags,
         chunk_chars,
+        ..ParseOptions::default()
     };
     py.detach(|| {
         let document = stophy_parser::parse(data, options).map_err(|error| parse_error(&error))?;
         serde_json::to_string(&document).map_err(|error| PyValueError::new_err(error.to_string()))
     })
+}
+
+/// Counts a document's pages as `parse` would report them, reading as little as the format
+/// allows.
+#[pyfunction]
+#[pyo3(signature = (data, *, input_format))]
+fn page_count(py: Python<'_>, data: &[u8], input_format: Option<&str>) -> PyResult<usize> {
+    let input_format = input_format.map(named).transpose()?;
+    py.detach(|| stophy_parser::page_count(data, input_format).map_err(|error| parse_error(&error)))
 }
 
 /// The library value with this name, such as the `Format` `"csv"` or the `OutputFormat`

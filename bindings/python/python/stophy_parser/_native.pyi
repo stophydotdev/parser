@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-__all__ = ["parse"]
+__all__ = ["page_count", "parse"]
 
 def parse(
     data: bytes,
@@ -15,3 +15,4 @@ def parse(
     exclude_tags: Sequence[str],
     chunk_chars: int | None,
 ) -> str: ...
+def page_count(data: bytes, *, input_format: str | None) -> int: ...

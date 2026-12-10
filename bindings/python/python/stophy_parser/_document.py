@@ -13,8 +13,10 @@ class Ocr(str, Enum):
     NOT_NEEDED = "notNeeded"
     """The Markdown holds the page's text, or the page draws neither text nor images."""
     NEEDED = "needed"
-    """The page draws no text, but images that cover a tenth of it or more, as a scanned page
-    does. Its Markdown is empty until OCR reads the images."""
+    """The page is a scan. Either it draws no text, but images that cover a tenth of it or
+    more, and its Markdown is empty; or one image covers at least 65% of it and its only text
+    is a short header, footer or page number in the top or bottom 12%, which its Markdown
+    holds. OCR of the images reads the rest."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,21 @@ class Chunk:
 
 
 @dataclass(frozen=True)
+class Entry:
+    """An item a feed lists, an address a sitemap lists, or a sitemap a sitemap index lists."""
+
+    url: str
+    """The address as the document writes it: a feed item's link, or a sitemap's `<loc>`."""
+    title: str | None
+    """A feed item's title as plain text. Sitemaps give none."""
+    updated: str | None
+    """When the entry last changed, as the document writes it: an Atom entry's `updated`, an
+    RSS item's `pubDate`, or a sitemap's `lastmod`."""
+    is_sitemap: bool
+    """Whether the address is another sitemap, as each entry of a sitemap index is."""
+
+
+@dataclass(frozen=True)
 class Document:
     """A converted document: its pages, what it says about itself, and what it points to."""
 
@@ -120,6 +137,11 @@ class Document:
     """Every heading of the Markdown with its page."""
     chunks: tuple[Chunk, ...]
     """The Markdown in pieces, when `chunk_chars` asks for them."""
+    entries: tuple[Entry, ...]
+    """The items of a feed, or the addresses of a sitemap or sitemap index, up to 50,000."""
+    truncated: bool
+    """Whether a limit left part of the document out, such as files past the 10,000th in an
+    archive. Pages outside the requested `pages` do not count."""
 
 
 def document_from_json(text: str) -> Document:
@@ -152,6 +174,16 @@ def document_from_json(text: str) -> Document:
             )
             for chunk in document.get("chunks", ())
         ),
+        entries=tuple(
+            Entry(
+                url=entry["url"],
+                title=entry.get("title"),
+                updated=entry.get("updated"),
+                is_sitemap=entry["isSitemap"],
+            )
+            for entry in document.get("entries", ())
+        ),
+        truncated=document.get("truncated", False),
     )
 
 

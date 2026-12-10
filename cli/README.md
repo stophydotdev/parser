@@ -17,6 +17,7 @@ parser report.pdf > report.md                # Markdown, pages separated by a bl
 parser --pages 2-4 slides.pptx               # pages 2 to 4
 parser --input-format csv export.txt         # read as CSV instead of detecting the format
 cat report.pdf | parser -                    # read stdin
+parser --page-count report.pdf               # the number of pages, without converting them
 ```
 
 Web pages:
@@ -51,6 +52,7 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 | `--exclude-tags <css>` | Leaves out the parts of an HTML page that match the selector. Repeatable. |
 | `--chunks <chars>` | Also returns chunks of at most this many characters. A table split across chunks repeats its header. They show with `--json`. |
 | `--json` | Prints the whole result as JSON. |
+| `--page-count` | Prints only the number of pages that `totalPages` would report, reading as little as the format allows. A PDF counts its page tree without reading any page. |
 | `-h`, `--help` | Prints the options. |
 
 ## JSON
@@ -60,11 +62,13 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 | Field | Contents |
 |---|---|
 | `totalPages` | The number of pages in the document, including pages outside `--pages`. |
-| `pages` | Each page's `number` and `markdown`. A page also has `html` and `rawHtml` when `--formats` asks for them, and `"ocr": "needed"` when it is a scanned PDF page with no text. |
+| `pages` | Each page's `number` and `markdown`. A page also has `html` and `rawHtml` when `--formats` asks for them, and `"ocr": "needed"` when it is a scanned PDF page with no text, or whose only text is a header, footer or page number. |
 | `metadata` | The title, author, dates and other fields the document declares. A field is present only when the document has it. |
 | `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
 | `outline` | Every heading with its `level`, `text` and `page`. |
 | `chunks` | With `--chunks`, each chunk's `text`, `firstPage`, `lastPage` and the `headings` above it. |
+| `entries` | For RSS, Atom and sitemaps, each item or address with its `url`, `title`, `updated` date as written, and `isSitemap` for the sitemaps a sitemap index lists. |
+| `truncated` | `true` when a limit left part of the document out, such as files past the 10,000th in an archive. |
 
 ## Exit status
 

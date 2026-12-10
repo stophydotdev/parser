@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
+use stophy_parser::{Format, OutputFormat, ParseError, ParseOptions, page_count, parse};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
@@ -27,11 +27,13 @@ options:
   --chunks <chars>              also split into cited chunks of at most that many characters (shown
                                 with --json)
   --json                        print the whole result as JSON: pages, metadata, links, images, outline
+  --page-count                  print only the number of pages, reading as little as the format allows
   -h, --help                    show this help";
 
 enum Output {
     Markdown,
     Json,
+    PageCount,
 }
 
 fn main() -> ExitCode {
@@ -82,6 +84,7 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
                 options.chunk_chars = Some(size);
             }
             "--json" => output = Output::Json,
+            "--page-count" => output = Output::PageCount,
             _ if path.is_none() && (argument == "-" || !argument.starts_with('-')) => {
                 path = Some(argument);
             }
@@ -98,12 +101,17 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
     } else {
         fs::read(&path).map_err(|error| format!("{path}: {error}"))?
     };
-    let document = parse(&bytes, options).map_err(|error| format!("{path}: {error}"))?;
+    let failed = |error: ParseError| format!("{path}: {error}");
     let text = match output {
+        Output::PageCount => page_count(&bytes, options.input_format)
+            .map_err(failed)?
+            .to_string(),
         Output::Json => {
+            let document = parse(&bytes, options).map_err(failed)?;
             serde_json::to_string_pretty(&document).map_err(|error| error.to_string())?
         }
-        Output::Markdown => document
+        Output::Markdown => parse(&bytes, options)
+            .map_err(failed)?
             .pages
             .iter()
             .map(|page| page.markdown.as_str())

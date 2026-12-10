@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
+use stophy_parser::{Format, OutputFormat, ParseOptions, page_count, parse};
 use wasm_bindgen::prelude::*;
 
 /// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,
@@ -9,6 +9,20 @@ pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
     let options = serde_json::from_str::<Options>(options)?.into();
     let document = parse(bytes, options)?;
     Ok(serde_json::to_string(&document)?)
+}
+
+/// Counts a document's pages as `parseDocument` would report them, with options written as the
+/// JSON of the TypeScript `PageCountOptions`.
+#[wasm_bindgen(js_name = countPages)]
+pub fn count_pages(bytes: &[u8], options: &str) -> Result<usize, JsError> {
+    let options = serde_json::from_str::<CountOptions>(options)?;
+    Ok(page_count(bytes, options.input_format)?)
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+struct CountOptions {
+    input_format: Option<Format>,
 }
 
 #[derive(Default, Deserialize)]
@@ -44,6 +58,7 @@ impl From<Options> for ParseOptions {
             include_tags: options.include_tags,
             exclude_tags: options.exclude_tags,
             chunk_chars: options.chunk_chars,
+            ..Self::default()
         }
     }
 }
@@ -77,11 +92,22 @@ mod tests {
                 include_tags: vec!["article".to_owned()],
                 exclude_tags: vec!["nav".to_owned()],
                 chunk_chars: Some(1500),
+                ..ParseOptions::default()
             }
         );
         assert!(serde_json::from_str::<Options>(r#"{"page":1}"#).is_err());
         let defaults: ParseOptions = serde_json::from_str::<Options>("{}").unwrap().into();
         assert_eq!(defaults, ParseOptions::default());
+    }
+
+    #[test]
+    fn counts_pages_with_the_format_the_options_name() {
+        assert_eq!(
+            count_pages(b"a\n1\n", r#"{"inputFormat":"csv"}"#).ok(),
+            Some(1)
+        );
+        assert_eq!(count_pages(b"<p>Hi there.</p>", "{}").ok(), Some(1));
+        assert!(serde_json::from_str::<CountOptions>(r#"{"pages":1}"#).is_err());
     }
 
     #[test]

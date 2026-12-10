@@ -55,6 +55,12 @@ export type ParseOptions = {
   chunkChars?: number;
 };
 
+/** How to count a document's pages. */
+export type PageCountOptions = {
+  /** Reads the bytes as this format instead of detecting it. */
+  inputFormat?: Format;
+};
+
 export type Page = {
   number: number;
   markdown: string;
@@ -92,6 +98,18 @@ export type Heading = {
   page: number;
 };
 
+/** An item a feed lists, an address a sitemap lists, or a sitemap a sitemap index lists. */
+export type Entry = {
+  /** The address as the document writes it: a feed item's link, or a sitemap's `<loc>`. */
+  url: string;
+  /** A feed item's title as plain text. */
+  title?: string;
+  /** When the entry last changed, as written: Atom `updated`, RSS `pubDate` or sitemap `lastmod`. */
+  updated?: string;
+  /** Whether the address is another sitemap, as each entry of a sitemap index is. */
+  isSitemap: boolean;
+};
+
 export type Chunk = {
   text: string;
   firstPage: number;
@@ -109,4 +127,8 @@ export type Document = {
   outline: Heading[];
   /** Present when `chunkChars` asks for chunks. */
   chunks?: Chunk[];
+  /** The items of a feed, or the addresses of a sitemap or sitemap index, up to 50,000. */
+  entries?: Entry[];
+  /** Whether a limit left part of the document out. Pages outside `pages` do not count. */
+  truncated: boolean;
 };

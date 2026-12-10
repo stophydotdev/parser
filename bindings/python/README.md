@@ -44,6 +44,14 @@ parse("export.txt", input_format="csv")
 
 `parse` releases the GIL while it converts, so several threads can convert documents at the same time.
 
+`page_count` returns the `total_pages` that `parse` would report, reading as little as the format allows. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds, text, JSON, XML, subtitles and notebooks are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. It takes `input_format` and raises `ParseError` like `parse`.
+
+```python
+from stophy_parser import page_count
+
+page_count("report.pdf")
+```
+
 ## Options
 
 All options are keyword arguments.
@@ -101,13 +109,15 @@ class Document:
     images: tuple[Image, ...]       # each image address in the Markdown once
     outline: tuple[Heading, ...]
     chunks: tuple[Chunk, ...]       # empty unless `chunk_chars` is set
+    entries: tuple[Entry, ...]      # the items of a feed or the addresses of a sitemap, up to 50,000
+    truncated: bool                 # a limit left part of the document out
 
 class Page:
     number: int                     # the PDF page, page break, slide or sheet, counting from 1
     markdown: str
     html: str | None                # set when `formats` has "html"
     raw_html: str | None            # set when `formats` has "rawHtml"
-    ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, else Ocr.NOT_NEEDED
+    ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, even one whose only text is a page number
 
 class Metadata:
     title: str | None
@@ -127,6 +137,7 @@ class Link:    url: str; text: str
 class Image:   url: str; alt: str
 class Heading: level: int; text: str; page: int
 class Chunk:   text: str; first_page: int; last_page: int; headings: tuple[str, ...]
+class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: bool
 ```
 
 `Format` is a string enum of the readable formats, such as `Format.CSV`. `OutputFormat` is the type of the names in `formats`.
