@@ -83,7 +83,7 @@ interface Page {
   markdown: string;
   html?: string;        // present when `formats` has "html"
   rawHtml?: string;     // present when `formats` has "rawHtml"
-  ocr?: "needed";       // a scanned PDF page, with images but no text
+  ocr?: "needed";       // a scanned PDF page: images, and no text or only a header, footer or page number
 }
 
 interface Metadata {

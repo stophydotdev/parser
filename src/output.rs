@@ -159,8 +159,11 @@ pub enum Ocr {
     /// The Markdown holds the page's text, or the page draws neither text nor images.
     #[default]
     NotNeeded,
-    /// The page draws no text, but images that cover a tenth of it or more, as a scanned page
-    /// does. Its Markdown is empty until OCR reads the images.
+    /// The page is a scan. Either it draws no text, but images that cover a tenth of it or
+    /// more, and its Markdown is empty; or one image covers at least 65% of it and its only
+    /// text is at most 64 characters in the top or bottom 12% of the page, such as a header,
+    /// footer or page number stamped on the scan, and its Markdown holds only that text. OCR of
+    /// the images reads the rest.
     Needed,
 }
 

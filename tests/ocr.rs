@@ -71,3 +71,28 @@ fn pages_with_images_but_no_text_need_ocr() {
         ]
     );
 }
+
+#[test]
+fn scans_whose_only_text_is_a_header_or_page_number_need_ocr() {
+    let document = parse(
+        include_bytes!("fixtures/scan-with-page-numbers.pdf"),
+        ParseOptions::default(),
+    )
+    .expect("PDF should convert");
+    let read: Vec<(&str, Ocr)> = document
+        .pages
+        .iter()
+        .map(|page| (page.markdown.as_str(), page.ocr))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("County Records Office\n\nPage 1", Ocr::Needed),
+            (
+                "The minutes of the meeting, typed into the text layer.\n\nPage 2",
+                Ocr::NotNeeded
+            ),
+            ("Page 3", Ocr::NotNeeded),
+        ]
+    );
+}
