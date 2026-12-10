@@ -94,3 +94,7 @@ option_option = "warn"
 unused_self = "warn"
 trivially_copy_pass_by_ref = "warn"
 bool_to_int_with_if = "warn"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
