@@ -2,6 +2,8 @@ use std::sync::LazyLock;
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
 
+use super::{forum, product};
+
 pub(super) const COMMENTS: u32 = 1;
 pub(super) const SHARE: u32 = 1 << 1;
 pub(super) const RELATED: u32 = 1 << 2;
@@ -24,7 +26,7 @@ pub(super) const JUNK: u32 =
     COMMENTS | SHARE | RELATED | PROMO | AD | NAV | CHROME | MODAL | HIDDEN;
 
 #[derive(Clone, Copy)]
-enum Bound {
+pub(super) enum Bound {
     /// Whole word: bounded on both sides by punctuation, a case change or the token's edge.
     Word,
     /// Bounded on the left only, so `comment` also matches `commentlist`.
@@ -37,7 +39,10 @@ enum Bound {
 
 use Bound::{Anywhere, Prefix, Whole, Word};
 
-const KEYWORDS: &[(&str, Bound, u32)] = &[
+/// A word in a `class` or `id` value, how it must be bounded, and the signals it gives.
+pub(super) type Keyword = (&'static str, Bound, u32);
+
+const KEYWORDS: &[Keyword] = &[
     ("comment", Word, COMMENTS),
     ("comments", Word, COMMENTS),
     ("commentlist", Word, COMMENTS),
@@ -168,11 +173,20 @@ const KEYWORDS: &[(&str, Bound, u32)] = &[
     ("mw-parser-output", Anywhere, POSITIVE | BODY),
 ];
 
+static ALL_KEYWORDS: LazyLock<Vec<Keyword>> = LazyLock::new(|| {
+    KEYWORDS
+        .iter()
+        .copied()
+        .chain(forum::keywords())
+        .chain(product::keywords())
+        .collect()
+});
+
 static MATCHER: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasickBuilder::new()
         .ascii_case_insensitive(true)
         .kind(Some(AhoCorasickKind::DFA))
-        .build(KEYWORDS.iter().map(|(word, _, _)| word))
+        .build(ALL_KEYWORDS.iter().map(|(word, _, _)| word))
         .ok()
 });
 
@@ -207,7 +221,7 @@ pub(super) fn signals(value: &[u8]) -> u32 {
                 ..Token::default()
             };
         }
-        let (_, bound, bits) = KEYWORDS[matched.pattern().as_usize()];
+        let (_, bound, bits) = ALL_KEYWORDS[matched.pattern().as_usize()];
         let text = &value[token.start..token.end];
         if !token.skipped && bounded(text, start - token.start, end - token.start, bound) {
             token.add(start, bits);

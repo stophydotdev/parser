@@ -4,9 +4,10 @@ use super::parse::Document;
 use super::url;
 use crate::{MetaTag, Metadata};
 
-/// Reads the page's own description of itself. Each field takes the first tag the page gives
-/// from its list, in list order, so a plain `description` wins over an Open Graph one.
-pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
+/// Reads the page's own description of itself from its tags and its JSON-LD `items`. Each
+/// field takes the first tag the page gives from its list, in list order, so a plain
+/// `description` wins over an Open Graph one.
+pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value]) -> Metadata {
     let tags: Vec<MetaTag> = document
         .meta
         .iter()
@@ -38,8 +39,8 @@ pub(super) fn metadata(document: &Document, base: Option<&str>) -> Metadata {
         })
     };
     let resolve = |address: String| url::resolve(base, &address);
-    let item = linked_data(document);
-    let item = |key: &str| item.as_ref().and_then(|item| text(&item[key]));
+    let item = items.iter().find(|item| is_a(item, &PAGE_TYPES));
+    let item = |key: &str| item.and_then(|item| text(&item[key]));
     Metadata {
         title: present(collapse(document.str(document.title)))
             .or_else(|| find(&["og:title", "twitter:title"]))
@@ -105,15 +106,8 @@ const PAGE_TYPES: [&str; 8] = [
     "Recipe",
 ];
 
-/// The first JSON-LD item, at the top level or in an `@graph`, whose type describes the page.
-fn linked_data(document: &Document) -> Option<Value> {
-    let is_page = |item: &Value| match &item["@type"] {
-        Value::String(kind) => PAGE_TYPES.contains(&kind.as_str()),
-        Value::Array(kinds) => kinds
-            .iter()
-            .any(|kind| kind.as_str().is_some_and(|kind| PAGE_TYPES.contains(&kind))),
-        _ => false,
-    };
+/// The page's JSON-LD items, at the top level or in an `@graph`, in document order.
+pub(super) fn linked_items(document: &Document) -> Vec<Value> {
     document
         .json_ld
         .iter()
@@ -125,7 +119,18 @@ fn linked_data(document: &Document) -> Option<Value> {
             }
             value => vec![value],
         })
-        .find(is_page)
+        .collect()
+}
+
+/// Whether a JSON-LD item's `@type` is one of `types`.
+pub(super) fn is_a(item: &Value, types: &[&str]) -> bool {
+    match &item["@type"] {
+        Value::String(kind) => types.contains(&kind.as_str()),
+        Value::Array(kinds) => kinds
+            .iter()
+            .any(|kind| kind.as_str().is_some_and(|kind| types.contains(&kind))),
+        _ => false,
+    }
 }
 
 /// A property as text: a string, the `name` or `url` of an object, or the values of a list.
@@ -167,7 +172,7 @@ mod tests {
             <link rel="canonical" href="/2024/03/rain">
             <link rel="shortcut icon" href="/favicon.ico">
             </head><body><meta itemprop="dateModified" content="2024-03-04"></body></html>"#;
-        let metadata = metadata(&parse(html, false), Some("https://news.example/x"));
+        let metadata = metadata_at(html, Some("https://news.example/x"));
         assert_eq!(metadata.title.as_deref(), Some("Rain returns"));
         assert_eq!(metadata.description.as_deref(), Some("Plain & short"));
         assert_eq!(metadata.language.as_deref(), Some("pt-BR"));
@@ -200,7 +205,7 @@ mod tests {
               {"@type": ["NewsArticle"], "headline": "Ignored", "author": [{"@type": "Person", "name": "Ana"}, {"name": "Bo"}],
                "datePublished": "2024-03-03", "publisher": {"name": "Valley News"}, "image": {"url": "/i.jpg"}}]}</script>
             <script type="application/ld+json">{broken</script>"#;
-        let metadata = metadata(&parse(html, false), Some("https://news.example/"));
+        let metadata = metadata_at(html, Some("https://news.example/"));
         assert_eq!(metadata.title.as_deref(), Some("Kept"));
         assert_eq!(metadata.author.as_deref(), Some("Tag Author"));
         assert_eq!(metadata.published.as_deref(), Some("2024-03-03"));
@@ -216,19 +221,18 @@ mod tests {
     }
 
     fn metadata_of(html: &str) -> Metadata {
-        metadata(&parse(html, false), None)
+        metadata_at(html, None)
+    }
+
+    fn metadata_at(html: &str, base: Option<&str>) -> Metadata {
+        let document = parse(html, false);
+        metadata(&document, base, &linked_items(&document))
     }
 
     #[test]
     fn a_page_without_head_tags_has_no_metadata() {
-        assert_eq!(
-            metadata(&parse("<p>x</p>", false), None),
-            Metadata::default()
-        );
-        let titled = metadata(
-            &parse("<meta property='og:title' content='Only OG'>", false),
-            None,
-        );
+        assert_eq!(metadata_of("<p>x</p>"), Metadata::default());
+        let titled = metadata_of("<meta property='og:title' content='Only OG'>");
         assert_eq!(titled.title.as_deref(), Some("Only OG"));
     }
 }

@@ -1,6 +1,7 @@
 use memchr::{memchr, memmem};
 
 use super::classify;
+use super::forum::{POST_CHROME, THREAD};
 use super::tag::Tag;
 
 /// A byte range of [`Document::text`].
@@ -67,6 +68,8 @@ pub(super) struct Document {
     pub head_links: Vec<(Span, Span)>,
     /// Contents of `<script type="application/ld+json">` elements, in document order.
     pub json_ld: Vec<Span>,
+    /// `itemtype` of each microdata item that is not a property of another, in document order.
+    pub item_types: Vec<Span>,
     /// `class` and `id` of each node, recorded only when selectors need them.
     pub names: Vec<(Span, Span)>,
 }
@@ -98,6 +101,7 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
             meta: Vec::new(),
             head_links: Vec::new(),
             json_ld: Vec::new(),
+            item_types: Vec::new(),
             names: Vec::new(),
         },
         record_names,
@@ -151,6 +155,9 @@ struct Attributes {
     role: Option<(usize, usize)>,
     style: Option<(usize, usize)>,
     itemprop: Option<(usize, usize)>,
+    itemtype: Option<(usize, usize)>,
+    data_controller: Option<(usize, usize)>,
+    data_role: Option<(usize, usize)>,
     href: Option<(usize, usize)>,
     src: Option<(usize, usize)>,
     lazy_src: Option<(usize, usize)>,
@@ -285,6 +292,13 @@ impl Parser<'_> {
                 }
             }
             attributes.record(attribute, value);
+        }
+        if let Some((start, end)) = attributes.itemtype
+            && attributes.itemprop.is_none()
+            && self.document.item_types.len() < MAX_HEAD_TAGS
+        {
+            let item_type = self.decoded(start, end, true);
+            self.document.item_types.push(item_type);
         }
         match tag {
             Tag::Script
@@ -757,6 +771,9 @@ impl Attributes {
             b"role" => &mut self.role,
             b"style" => &mut self.style,
             b"itemprop" => &mut self.itemprop,
+            b"itemtype" => &mut self.itemtype,
+            b"data-controller" => &mut self.data_controller,
+            b"data-role" => &mut self.data_role,
             b"href" => &mut self.href,
             b"src" => &mut self.src,
             b"data-src" | b"data-lazy-src" | b"data-original" | b"data-lazy" => &mut self.lazy_src,
@@ -821,8 +838,18 @@ impl Attributes {
                 flags |= ROLE_CHROME;
             }
         }
-        if value(self.itemprop).is_some_and(|prop| prop.eq_ignore_ascii_case(b"articleBody")) {
+        let itemprop = value(self.itemprop);
+        if itemprop.is_some_and(|prop| prop.eq_ignore_ascii_case(b"articleBody")) {
             flags |= ARTICLE_BODY;
+        }
+        if value(self.itemtype).is_some_and(|kind| kind.ends_with(b"DiscussionForumPosting"))
+            || value(self.data_controller) == Some(b"topic")
+        {
+            flags |= THREAD;
+        }
+        if itemprop == Some(b"interactionStatistic") || value(self.data_role) == Some(b"replyArea")
+        {
+            flags |= POST_CHROME;
         }
         flags
     }

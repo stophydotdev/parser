@@ -1,9 +1,13 @@
+mod area;
 mod classify;
 mod clean;
 mod content;
+mod forum;
+mod kind;
 mod markdown;
 mod metadata;
 mod parse;
+mod product;
 mod references;
 mod selector;
 mod tag;
@@ -70,12 +74,16 @@ pub(super) fn extract(
     let declared = document.str(document.base).trim();
     let base = (!declared.is_empty()).then(|| url::resolve(base_url, declared));
     let base = base.as_deref().or(base_url);
+    let items = metadata::linked_items(&document);
+    let metadata = metadata::metadata(&document, base, &items);
     let mut selection = if !include.is_empty() {
         selector::selection(&document, &include.matches(&document))
     } else if !only_main_content {
         content::Selection::whole(&document)
     } else {
-        content::select(&document, &content::stats(&document))
+        let addresses = [base_url, metadata.canonical_url.as_deref()];
+        let kind = kind::Kind::of(&document, &items, &addresses);
+        content::select(&document, &content::stats(&document), kind)
     };
     if !exclude.is_empty() {
         for (removed, excluded) in selection.removed.iter_mut().zip(exclude.matches(&document)) {
@@ -97,7 +105,7 @@ pub(super) fn extract(
         page.raw_html = Some(html.into_owned());
     }
     let mut extracted = Document::new(1, vec![page]);
-    extracted.metadata = metadata::metadata(&document, base);
+    extracted.metadata = metadata;
     Ok(extracted)
 }
 

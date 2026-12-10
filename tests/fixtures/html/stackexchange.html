@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html itemscope itemtype="https://schema.org/QAPage" lang="en">
+<head>
+<title>Why does my shell script print an empty line for $1? - Shell Q&amp;A</title>
+<link rel="canonical" href="https://shellqa.example/questions/7781/why-does-my-script-print-an-empty-line">
+</head>
+<body class="question-page">
+<header class="s-topbar"><a href="/" class="s-topbar--logo">Shell Q&amp;A</a><form id="search" role="search"><input name="q"></form></header>
+<div class="container">
+<div id="left-sidebar" class="left-sidebar"><nav role="navigation"><ol class="nav-links"><li><a href="/">Home</a></li><li><a href="/questions">Questions</a></li><li><a href="/tags">Tags</a></li></ol></nav></div>
+<div id="content">
+<div itemprop="mainEntity" itemscope itemtype="https://schema.org/Question">
+<div id="question-header"><h1 itemprop="name"><a href="/questions/7781/why-does-my-script-print-an-empty-line">Why does my shell script print an empty line for $1?</a></h1></div>
+<div id="mainbar" role="main">
+<div class="question js-question" id="question">
+<div class="post-layout">
+<div class="votecell post-layout--left"><div class="js-voting-container"><button>Up vote</button><div class="js-vote-count" itemprop="upvoteCount">14</div><button>Down vote</button></div></div>
+<div class="postcell post-layout--right">
+<div class="s-prose js-post-body" itemprop="text"><p>My script prints a blank line instead of the first argument when I run it with <code>sh run.sh hello</code>.</p>
+<pre><code>echo "$1"</code></pre></div>
+<div class="mt24 mb12"><div class="post-taglist"><ul class="ml0 list-ls-none js-post-tag-list-wrapper"><li><a href="/questions/tagged/sh" class="post-tag">sh</a></li></ul></div></div>
+<div class="mb0"><div class="d-flex"><div class="js-post-menu"><a href="/q/7781">Share</a> <a href="/posts/7781/edit">Improve this question</a> <button>Follow</button></div>
+<div class="post-signature owner"><div class="user-info"><div class="user-action-time">asked <span class="relativetime">Feb 3, 2024 at 9:14</span></div><div class="user-gravatar32"><a href="/users/91/neo"><img src="/a.png" alt="neo's user avatar"></a></div><div class="user-details"><a href="/users/91/neo">neo</a><span class="reputation-score">1,033</span></div></div></div></div></div>
+</div>
+<div class="post-layout--right js-post-comments-component"><div id="comments-7781" class="comments js-comments-container"><ul class="comments-list"><li class="comment"><span class="comment-copy">Show us how you call it.</span> – <a class="comment-user" href="/users/5/x">x</a></li></ul></div>
+<a class="js-add-link comments-link" href="#">Add a comment</a></div>
+</div></div>
+<div id="answers"><div id="answers-header"><h2>2 Answers</h2></div>
+<div id="answer-7790" class="answer js-answer accepted-answer" itemprop="acceptedAnswer" itemscope itemtype="https://schema.org/Answer"><div class="post-layout">
+<div class="votecell post-layout--left"><div class="js-vote-count" itemprop="upvoteCount">22</div></div>
+<div class="answercell post-layout--right"><div class="s-prose js-post-body" itemprop="text"><p>You are sourcing it with <code>. run.sh</code> somewhere, so <code>$1</code> belongs to your login shell. Run it as a command instead.</p></div>
+<div class="mt24"><div class="d-flex"><div class="js-post-menu"><a href="/a/7790">Share</a> <a href="/posts/7790/edit">Improve this answer</a></div>
+<div class="post-signature"><div class="user-info"><div class="user-action-time">answered <span class="relativetime">Feb 3, 2024 at 9:20</span></div><div class="user-details"><a href="/users/12/kim">kim</a><span class="reputation-score">88.1k</span></div></div></div></div></div>
+</div></div></div>
+<div id="answer-7795" class="answer js-answer" itemprop="suggestedAnswer" itemscope itemtype="https://schema.org/Answer"><div class="post-layout">
+<div class="votecell post-layout--left"><div class="js-vote-count">3</div></div>
+<div class="answercell post-layout--right"><div class="s-prose js-post-body" itemprop="text"><p>Also quote it: <code>"$1"</code>, not <code>$1</code>.</p></div>
+<div class="mt24"><div class="post-signature"><div class="user-info"><div class="user-action-time">answered <span class="relativetime">Feb 3, 2024 at 10:02</span></div><div class="user-details"><a href="/users/40/lou">lou</a></div></div></div></div>
+</div></div></div>
+<form id="post-form" action="/questions/7781/answer/submit" class="js-add-answer-component"><h2 class="space">Your Answer</h2><textarea name="post-text"></textarea></form>
+</div>
+</div>
+<div id="sidebar" class="show-votes" role="complementary"><div class="module sidebar-related"><h4 id="h-related">Related</h4><div class="related"><a href="/questions/1/a">Passing arguments to a sourced script</a><a href="/questions/2/b">Why is $0 the shell name</a></div></div>
+<div id="hot-network-questions" class="module tex2jax_ignore"><h4><a href="/hot">Hot Network Questions</a></h4><ul><li><a href="https://other.example/q/1">Is a sandwich a dumpling?</a></li></ul></div></div>
+</div>
+</div>
+</div>
+<footer id="footer" class="site-footer"><p>Site design and logo are trademarks of their owner.</p></footer>
+</body>
+</html>

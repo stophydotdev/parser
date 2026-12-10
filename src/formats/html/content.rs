@@ -1,8 +1,12 @@
 use super::classify::{
     BODY, CAPTION, COMMENTS, JUNK, META, NEGATIVE, POSITIVE, PROMO, RELATED, SHARE,
 };
+use super::forum::POST_CHROME;
+use super::kind::Kind;
 use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN};
+use super::product::PRODUCT_CHROME;
 use super::tag::Tag;
+use super::{area, forum, product};
 
 /// A pass that finds less text than this is retried with fewer removals.
 const ENOUGH_TEXT: u32 = 500;
@@ -15,12 +19,16 @@ const LINKED: f32 = 0.7;
 const BYLINE_TEXT: u32 = 200;
 const CAPTION_TEXT: u32 = 400;
 const SHARE_TEXT: u32 = 500;
+/// Forum and product furniture holding more than this share of the text is content.
+const KEEP_SHARE: f32 = 0.4;
 
 /// Text measurements of one subtree, excluding hidden content.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Stat {
     pub chars: u32,
     pub links: u32,
+    /// Links with an address.
+    pub anchors: u16,
     commas: u32,
     /// Characters of text that sit directly in this element rather than in a nested block.
     inline: u32,
@@ -38,6 +46,7 @@ impl Stat {
     fn add(&mut self, other: &Self) {
         self.chars += other.chars;
         self.links += other.links;
+        self.anchors = self.anchors.saturating_add(other.anchors);
         self.commas += other.commas;
         self.paragraphs = self.paragraphs.saturating_add(other.paragraphs);
         self.images = self.images.saturating_add(other.images);
@@ -50,6 +59,7 @@ impl Stat {
     fn subtract(&mut self, other: &Self) {
         self.chars = self.chars.saturating_sub(other.chars);
         self.links = self.links.saturating_sub(other.links);
+        self.anchors = self.anchors.saturating_sub(other.anchors);
         self.commas = self.commas.saturating_sub(other.commas);
         self.paragraphs = self.paragraphs.saturating_sub(other.paragraphs);
         self.images = self.images.saturating_sub(other.images);
@@ -106,7 +116,10 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
                 stat.commas = commas;
                 stat.inline = chars;
             }
-            Tag::A if !node.value.is_empty() => stat.links = stat.chars,
+            Tag::A if !node.value.is_empty() => {
+                stat.links = stat.chars;
+                stat.anchors = stat.anchors.saturating_add(1);
+            }
             Tag::P => stat.paragraphs = stat.paragraphs.saturating_add(1),
             Tag::Div if !stat.has_blocks && stat.chars > 0 => {
                 stat.paragraphs = stat.paragraphs.saturating_add(1);
@@ -190,6 +203,9 @@ fn is_marked_body(node: &Node) -> bool {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Pass {
+    /// A forum thread or a product page's main element: drops chrome by tag, role and class,
+    /// keeping a thread's comments, then cleans only post controls and link lists.
+    Area,
     /// Drops landmark chrome and boilerplate by class name, then cleans conditionally.
     Strict,
     /// Keeps elements that only their class names mark as boilerplate, except comments.
@@ -198,12 +214,35 @@ enum Pass {
     Bare,
 }
 
-/// Picks the main content, retrying with fewer removals when a pass finds too little text.
-pub(super) fn select(document: &Document, stats: &[Stat]) -> Selection {
+/// Picks the main content: a forum's thread or a product page's main element when the page
+/// has one, or else the best of passes that retry with fewer removals when one finds too
+/// little text.
+pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selection {
+    let area = (kind.forum.then(|| forum::thread(document, stats)))
+        .flatten()
+        .or_else(|| {
+            kind.product
+                .then(|| product::main(document, stats))
+                .flatten()
+        });
+    if let Some(area) = area {
+        let mut working = stats.to_vec();
+        let roots = area::with_title(document, &working, area);
+        let junk = junk(document, &working, Pass::Area, kind, &roots);
+        let scores = scores(document, &working, &junk);
+        let selection = clean(document, &mut working, &junk, &scores, roots, Pass::Area);
+        if selection
+            .roots
+            .iter()
+            .any(|&root| working[root as usize].chars > 0)
+        {
+            return selection;
+        }
+    }
     let mut best: Option<(u32, Selection)> = None;
     for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
         let mut working = stats.to_vec();
-        let selection = select_with(document, &mut working, pass);
+        let selection = select_with(document, &mut working, pass, kind);
         let length: u32 = selection
             .roots
             .iter()
@@ -236,8 +275,8 @@ fn marks_body(document: &Document, roots: &[u32]) -> bool {
     })
 }
 
-fn select_with(document: &Document, stats: &mut [Stat], pass: Pass) -> Selection {
-    let junk = junk(document, stats, pass);
+fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) -> Selection {
+    let junk = junk(document, stats, pass, kind, &[]);
     let scores = scores(document, stats, &junk);
     let roots = match top_candidate(document, stats, &junk, &scores) {
         Some(top) => with_siblings(document, stats, &junk, &scores, top),
@@ -246,23 +285,47 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass) -> Selection
     clean(document, stats, &junk, &scores, roots, pass)
 }
 
-/// Marks page furniture: hidden content, landmark chrome and boilerplate by class name.
-fn junk(document: &Document, stats: &[Stat], pass: Pass) -> Vec<bool> {
+/// Marks page furniture: hidden content, landmark chrome and boilerplate by class name, and,
+/// in strict passes on forums and product pages, their own furniture unless it holds the
+/// title or more than [`KEEP_SHARE`] of the text. Neither the `kept` subtrees, the last of
+/// which is the area whose text that share is of, nor their ancestors are ever junk.
+fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32]) -> Vec<bool> {
     let nodes = &document.nodes;
     let total = stats[0].chars as f32;
+    let classes = match pass {
+        Pass::Area if kind.forum => JUNK & !COMMENTS,
+        Pass::Strict | Pass::Area => JUNK,
+        Pass::Loose | Pass::Bare => COMMENTS,
+    };
+    let page_chrome = if matches!(pass, Pass::Strict | Pass::Area) {
+        (if kind.forum { POST_CHROME } else { 0 }) | if kind.product { PRODUCT_CHROME } else { 0 }
+    } else {
+        0
+    };
+    let area = kept
+        .last()
+        .map_or(total, |&area| stats[area as usize].chars as f32);
     let mut holds_body = vec![false; nodes.len()];
+    let mut holds_title = vec![false; nodes.len()];
     let mut titled = vec![false; nodes.len()];
     for index in (1..nodes.len()).rev() {
         let node = nodes[index];
-        if node.tag == Tag::Main || node.flags & (ROLE_MAIN | ARTICLE_BODY | BODY) != 0 {
+        if node.tag == Tag::Main
+            || node.flags & (ROLE_MAIN | ARTICLE_BODY | BODY) != 0
+            || kept.contains(&(index as u32))
+        {
             holds_body[index] = true;
         }
         if holds_body[index] {
             holds_body[node.parent as usize] = true;
         }
-        if pass == Pass::Strict
+        if node.tag == Tag::H1 || holds_title[index] {
+            holds_title[index] = true;
+            holds_title[node.parent as usize] = true;
+        }
+        if matches!(pass, Pass::Strict | Pass::Area)
             && node.tag.is_heading()
-            && node.flags & (RELATED | COMMENTS | PROMO | SHARE) != 0
+            && node.flags & (RELATED | COMMENTS | PROMO | SHARE) & classes != 0
             && element_children(document, node.parent).next() == Some(index as u32)
         {
             titled[node.parent as usize] = true;
@@ -288,12 +351,19 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass) -> Vec<bool> {
         {
             continue;
         }
-        let classes = if pass == Pass::Strict { JUNK } else { COMMENTS };
-        let by_class = node.flags & classes != 0 && !stats[index].is_quote();
-        let marked =
-            titled[index] || by_class || is_chrome_tag(node.tag) || node.flags & ROLE_CHROME != 0;
+        let by_page = node.flags & page_chrome != 0
+            && !holds_title[index]
+            && stats[index].chars as f32 <= KEEP_SHARE * area;
+        let by_class = (node.flags & classes != 0 && !stats[index].is_quote()) || by_page;
+        let holds_prose =
+            pass == Pass::Area && node.tag == Tag::Form && stats[index].paragraphs > 0;
+        let marked = titled[index]
+            || by_class
+            || (is_chrome_tag(node.tag) && !holds_prose)
+            || node.flags & ROLE_CHROME != 0;
         let holds_page = stats[index].chars as f32 > 0.5 * total;
-        junk[index] = marked && (titled[index] || node.flags & COMMENTS != 0 || !holds_page);
+        junk[index] =
+            marked && (titled[index] || node.flags & COMMENTS & classes != 0 || !holds_page);
     }
     junk
 }
@@ -504,7 +574,7 @@ fn element_children(document: &Document, parent: u32) -> impl Iterator<Item = u3
 }
 
 /// Removes a subtree and takes its text out of every ancestor's measurements.
-fn remove(document: &Document, stats: &mut [Stat], removed: &mut [bool], index: u32) {
+pub(super) fn remove(document: &Document, stats: &mut [Stat], removed: &mut [bool], index: u32) {
     removed[index as usize] = true;
     let stat = stats[index as usize];
     let mut ancestor = document.nodes[index as usize].parent;
@@ -541,7 +611,7 @@ fn clean(
                         || (node.flags & META != 0
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
-                        || (pass == Pass::Strict
+                        || (matches!(pass, Pass::Strict | Pass::Area)
                             && node.flags & SHARE != 0
                             && chars < SHARE_TEXT
                             && !stats[index as usize].is_quote())));
@@ -554,6 +624,10 @@ fn clean(
             }
         }
         if pass == Pass::Bare {
+            continue;
+        }
+        if pass == Pass::Area {
+            area::tidy(document, stats, &mut removed, root);
             continue;
         }
         for &index in kept.iter().rev() {
