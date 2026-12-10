@@ -101,6 +101,31 @@ pub struct Image {
     pub alt: String,
 }
 
+/// An item a feed lists, an address a sitemap lists, or a sitemap a sitemap index lists, in
+/// the order the document lists them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+pub struct Entry {
+    /// The address as the document writes it: a feed item's link, or a sitemap's `<loc>`.
+    pub url: String,
+    /// A feed item's title as plain text. Sitemaps give none.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub title: Option<String>,
+    /// When the entry last changed, as the document writes it: an Atom entry's `updated`, an
+    /// RSS item's `pubDate`, or a sitemap's `lastmod`.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub updated: Option<String>,
+    /// Whether the address is another sitemap, as each entry of a sitemap index is.
+    pub is_sitemap: bool,
+}
+
 /// A heading of the converted Markdown and the page it is on.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]

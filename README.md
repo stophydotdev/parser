@@ -51,6 +51,8 @@ parser detects the format from the bytes, not the file name.
 | `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
 | `outline` | Every heading with its level and page. |
 | `chunks` | With the chunks option, the Markdown in pieces for retrieval. Each piece starts at a heading or between blocks and lists its first page, last page and the headings above it. |
+| `entries` | For RSS, Atom and sitemaps, each item or address in order: its `url`, its `title`, when it last changed (`updated`, as the document writes it), and `is_sitemap` for the sitemaps a sitemap index lists. Up to 50,000. |
+| `truncated` | True when a limit left part of the document out, such as files past the 10,000th in an archive or entries past the 50,000th in a feed or sitemap. Pages outside the `pages` option do not count. |
 
 Rust and Python name fields in snake case, such as `total_pages`. TypeScript and the CLI's `--json` use camel case, such as `totalPages`.
 

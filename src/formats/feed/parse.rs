@@ -3,6 +3,10 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
 use super::super::html;
+use crate::{ParseError, Stop};
+
+/// Items a feed, or addresses a sitemap, may list. The sitemap protocol allows 50,000.
+const MAX_ENTRIES: usize = 50_000;
 
 pub(super) enum FeedFile {
     Feed(Feed),
@@ -15,13 +19,18 @@ pub(super) struct Feed {
     pub link: String,
     pub description: String,
     pub items: Vec<Item>,
+    /// Whether the feed lists more than [`MAX_ENTRIES`] items.
+    pub truncated: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Item {
     pub title: String,
     pub link: String,
+    /// When the item was published, or else last updated.
     pub date: String,
+    /// When an Atom entry was last updated.
+    pub updated: String,
     pub author: String,
     pub body: Body,
 }
@@ -35,11 +44,14 @@ pub(super) struct Body {
 
 pub(super) struct Sitemap {
     pub index: bool,
-    pub entries: Vec<Entry>,
+    pub locations: Vec<Location>,
+    /// Whether the sitemap lists more than [`MAX_ENTRIES`] addresses.
+    pub truncated: bool,
 }
 
+/// A `<url>` of a sitemap, or a `<sitemap>` of a sitemap index.
 #[derive(Default)]
-pub(super) struct Entry {
+pub(super) struct Location {
     pub loc: String,
     pub lastmod: String,
     pub changefreq: String,
@@ -82,15 +94,15 @@ pub(super) fn open(reader: &mut Reader<&[u8]>) -> Option<Kind> {
 
 /// Parses a feed or sitemap. A document that breaks after its root element keeps
 /// whatever was read before the break.
-pub(super) fn parse(text: &str) -> Option<FeedFile> {
+pub(super) fn parse(text: &str, stop: Option<&Stop>) -> Result<FeedFile, ParseError> {
     let mut reader = Reader::from_str(text);
-    let kind = open(&mut reader)?;
-    Some(match kind {
-        Kind::Rss => FeedFile::Feed(feed(&mut reader, "rss", false)),
-        Kind::Rdf => FeedFile::Feed(feed(&mut reader, "RDF", false)),
-        Kind::Atom => FeedFile::Feed(feed(&mut reader, "feed", true)),
-        Kind::Urlset => FeedFile::Sitemap(sitemap(&mut reader, false)),
-        Kind::SitemapIndex => FeedFile::Sitemap(sitemap(&mut reader, true)),
+    let kind = open(&mut reader).ok_or(ParseError::InvalidFeed)?;
+    Ok(match kind {
+        Kind::Rss => FeedFile::Feed(feed(&mut reader, "rss", false, stop)?),
+        Kind::Rdf => FeedFile::Feed(feed(&mut reader, "RDF", false, stop)?),
+        Kind::Atom => FeedFile::Feed(feed(&mut reader, "feed", true, stop)?),
+        Kind::Urlset => FeedFile::Sitemap(sitemap(&mut reader, false, stop)?),
+        Kind::SitemapIndex => FeedFile::Sitemap(sitemap(&mut reader, true, stop)?),
     })
 }
 
@@ -150,8 +162,9 @@ impl Draft {
             content,
         } = self;
         if item.date.is_empty() {
-            item.date = updated;
+            item.date.clone_from(&updated);
         }
+        item.updated = updated;
         item.body = if content.markup.trim().is_empty() {
             summary
         } else {
@@ -167,7 +180,12 @@ fn first(slot: &mut String, value: String) {
     }
 }
 
-fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
+fn feed(
+    reader: &mut Reader<&[u8]>,
+    root: &str,
+    atom: bool,
+    stop: Option<&Stop>,
+) -> Result<Feed, ParseError> {
     let mut feed = Feed::default();
     let mut draft: Option<Draft> = None;
     let mut stack = vec![root.to_owned()];
@@ -219,6 +237,11 @@ fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
                     )
                     && let Some(done) = draft.take()
                 {
+                    crate::stop::check(stop)?;
+                    if feed.items.len() == MAX_ENTRIES {
+                        feed.truncated = true;
+                        break;
+                    }
                     feed.items.push(done.finish());
                 }
                 if stack.is_empty() {
@@ -229,7 +252,7 @@ fn feed(reader: &mut Reader<&[u8]>, root: &str, atom: bool) -> Feed {
             _ => {}
         }
     }
-    feed
+    Ok(feed)
 }
 
 fn attribute(start: &BytesStart<'_>, name: &str) -> Option<String> {
@@ -292,19 +315,24 @@ fn assign(feed: &mut Feed, draft: &mut Option<Draft>, role: Role, markup: String
     }
 }
 
-fn sitemap(reader: &mut Reader<&[u8]>, index: bool) -> Sitemap {
+fn sitemap(
+    reader: &mut Reader<&[u8]>,
+    index: bool,
+    stop: Option<&Stop>,
+) -> Result<Sitemap, ParseError> {
     let mut sitemap = Sitemap {
         index,
-        entries: Vec::new(),
+        locations: Vec::new(),
+        truncated: false,
     };
-    let mut entry: Option<Entry> = None;
+    let mut entry: Option<Location> = None;
     let mut depth = 1;
     while let Ok(event) = reader.read_event() {
         match event {
             Event::Start(start) => {
                 let name = key(start.name().into_inner());
                 if depth == 1 && matches!(name, "url" | "sitemap") {
-                    entry = Some(Entry::default());
+                    entry = Some(Location::default());
                 } else if let (2, Some(entry)) = (depth, entry.as_mut()) {
                     let slot = match name {
                         "loc" => Some(&mut entry.loc),
@@ -326,7 +354,14 @@ fn sitemap(reader: &mut Reader<&[u8]>, index: bool) -> Sitemap {
                     && let Some(done) = entry.take()
                     && !done.loc.is_empty()
                 {
-                    sitemap.entries.push(done);
+                    if sitemap.locations.len().is_multiple_of(1024) {
+                        crate::stop::check(stop)?;
+                    }
+                    if sitemap.locations.len() == MAX_ENTRIES {
+                        sitemap.truncated = true;
+                        break;
+                    }
+                    sitemap.locations.push(done);
                 }
                 if depth == 0 {
                     break;
@@ -336,7 +371,7 @@ fn sitemap(reader: &mut Reader<&[u8]>, index: bool) -> Sitemap {
             _ => {}
         }
     }
-    sitemap
+    Ok(sitemap)
 }
 
 /// The content of the element whose start tag was just read, through its end tag.
