@@ -106,7 +106,7 @@ class ParseError(ValueError):
     which of these it is:
 
     - `invalid_page_range`: `pages` is empty or starts before page 1.
-    - `page_out_of_range`: `pages` ends after the document's last page.
+    - `page_out_of_range`: `pages` starts after the document's last page.
     - `page_failed`: one PDF page could not be read.
     - `protected`: the PDF or Office file needs a password or forbids text extraction.
     - `legacy_office`: the file is an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`,

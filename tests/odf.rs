@@ -211,11 +211,27 @@ fn splits_pages_at_explicit_breaks_only() {
             .collect::<Vec<_>>(),
         [2, 3]
     );
+    let past_the_end = parse(
+        &document,
+        ParseOptions {
+            pages: Some(4..=6),
+            ..ParseOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        past_the_end
+            .pages
+            .iter()
+            .map(|page| page.number)
+            .collect::<Vec<_>>(),
+        [4, 5]
+    );
     assert_eq!(
         parse(
             &document,
             ParseOptions {
-                pages: Some(4..=6),
+                pages: Some(6..=7),
                 ..ParseOptions::default()
             }
         ),

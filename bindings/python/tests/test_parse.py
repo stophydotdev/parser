@@ -214,7 +214,7 @@ def test_include_tags_takes_a_list_not_a_bare_selector() -> None:
         (lambda: parse(SAMPLE_PDF, pages=0), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=-1), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=(2, 1)), "invalid_page_range"),
-        (lambda: parse(SAMPLE_PDF, pages=(1, 999)), "page_out_of_range"),
+        (lambda: parse(SAMPLE_PDF, pages=(999, 1000)), "page_out_of_range"),
         (lambda: parse(ARTICLE, include_tags=["a:hover"]), "invalid_selector"),
         (lambda: parse(ARTICLE, max_output_bytes=64), "output_too_large"),
         (lambda: parse(b"{\\rtf1 " + b"{" * 5000), "too_large"),

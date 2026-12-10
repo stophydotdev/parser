@@ -50,7 +50,7 @@ All options are keyword arguments.
 
 | Option | Type | Effect |
 |---|---|---|
-| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. |
+| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
 | `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
 | `content_type` | `str \| None` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
 | `formats` | `Sequence[OutputFormat]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.raw_html`. Markdown, links and images always come back. |
@@ -74,7 +74,7 @@ Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as 
 | `kind` | Cause |
 |---|---|
 | `invalid_page_range` | `pages` is empty or starts before page 1 |
-| `page_out_of_range` | `pages` ends after the last page |
+| `page_out_of_range` | `pages` starts after the last page |
 | `page_failed` | one PDF page could not be read |
 | `protected` | the PDF or Office file needs a password or forbids text extraction |
 | `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |

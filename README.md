@@ -66,7 +66,7 @@ All options are optional and mean the same in every language.
 
 | Rust and Python | TypeScript | CLI | Effect |
 |---|---|---|---|
-| `pages` | `pages` | `--pages 2-4` | Converts only this page range. Pages count from 1 and the range includes both ends. |
+| `pages` | `pages` | `--pages 2-4` | Converts only this page range. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
 | `input_format` | `inputFormat` | `--input-format csv` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
 | `content_type` | `contentType` | `--content-type VALUE` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
 | `formats` | `formats` | `--formats html,rawHtml` | `html` adds each HTML page as cleaned HTML in `page.html`. `rawHtml` adds the HTML as it came in. Markdown, links and images always come back. |
@@ -105,7 +105,7 @@ Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as 
 
 ## Errors
 
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid or out-of-range page range, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 
