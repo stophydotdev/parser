@@ -2,8 +2,6 @@
 
 parser converts documents to Markdown one page at a time and keeps each page's number, so an AI tool can cite the page it quotes. It reads PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It is a Rust library with packages for TypeScript and Python and a command-line tool. It runs locally and uses no models or network.
 
-The packages are not on crates.io, npm or PyPI yet. Until the first release, build them from this repository as each package's README describes.
-
 ## Install
 
 | Use it from | Install | Docs |
