@@ -307,11 +307,12 @@ mod tests {
             "<office:body><office:text><text:p>hi</text:p></office:text></office:body>",
             "</office:document>"
         );
-        let documents: [&[u8]; 4] = [
+        let documents: [&[u8]; 5] = [
             include_bytes!("../../tests/fixtures/sample.pdf"),
             b"a,b\n1,2\n3,4\n",
             odt.as_bytes(),
             &zip,
+            b"<rss><channel><item><link>https://example.com/</link></item></channel></rss>",
         ];
         for bytes in documents {
             let options = ParseOptions {

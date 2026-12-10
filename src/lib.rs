@@ -30,7 +30,7 @@ mod stop;
 
 pub use formats::{Format, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
-pub use output::{Attributes, Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
+pub use output::{Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
 pub use stop::Stop;
 
 #[derive(Debug, Eq, PartialEq)]
@@ -106,6 +106,12 @@ pub struct Document {
     /// Whether a limit left out part of the document, so the pages hold less than it says.
     /// Pages outside [`ParseOptions::pages`] do not count.
     pub truncated: bool,
+    /// The items of a feed, or the addresses of a sitemap or sitemap index, up to 50,000.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Vec::is_empty")
+    )]
+    pub entries: Vec<Entry>,
 }
 
 impl Document {
@@ -120,6 +126,7 @@ impl Document {
             chunks: Vec::new(),
             attributes: Vec::new(),
             truncated: false,
+            entries: Vec::new(),
         }
     }
 }

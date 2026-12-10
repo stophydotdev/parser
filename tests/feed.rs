@@ -1,4 +1,4 @@
-use stophy_parser::{Format, ParseError, ParseOptions, parse};
+use stophy_parser::{Entry, Format, ParseError, ParseOptions, parse};
 
 fn markdown(xml: &str) -> String {
     let document = parse(xml.as_bytes(), ParseOptions::default()).unwrap();
@@ -282,5 +282,105 @@ fn validates_page_ranges() {
             page: 2,
             total_pages: 1
         })
+    );
+}
+
+#[test]
+fn lists_entries_with_their_addresses_titles_and_dates() {
+    let entries = |xml: &str| {
+        parse(xml.as_bytes(), ParseOptions::default())
+            .unwrap()
+            .entries
+    };
+    let entry = |url: &str, title: Option<&str>, updated: Option<&str>, is_sitemap| Entry {
+        url: url.to_owned(),
+        title: title.map(str::to_owned),
+        updated: updated.map(str::to_owned),
+        is_sitemap,
+    };
+    let rss = r#"<rss version="2.0"><channel><title>News</title><link>https://example.gov/</link>
+<item><title>Rule &amp; order</title><link> https://example.gov/1 </link><pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate></item>
+<item><title>No link</title></item>
+<item><link>https://example.gov/2</link></item>
+</channel></rss>"#;
+    assert_eq!(
+        entries(rss),
+        [
+            entry(
+                "https://example.gov/1",
+                Some("Rule & order"),
+                Some("Tue, 02 Jan 2024 10:00:00 GMT"),
+                false
+            ),
+            entry("https://example.gov/2", None, None, false),
+        ]
+    );
+    let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+<entry><title>One</title><link href="https://example.com/1"/><published>2024-03-01</published><updated>2024-03-02</updated></entry>
+<entry><title>Two</title><link href="https://example.com/2"/><published>2024-02-01</published></entry>
+</feed>"#;
+    assert_eq!(
+        entries(atom),
+        [
+            entry(
+                "https://example.com/1",
+                Some("One"),
+                Some("2024-03-02"),
+                false
+            ),
+            entry(
+                "https://example.com/2",
+                Some("Two"),
+                Some("2024-02-01"),
+                false
+            ),
+        ]
+    );
+    let urlset = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://example.com/</loc><lastmod>2024-01-01</lastmod></url><url><loc>https://example.com/a</loc></url>
+</urlset>"#;
+    assert_eq!(
+        entries(urlset),
+        [
+            entry("https://example.com/", None, Some("2024-01-01"), false),
+            entry("https://example.com/a", None, None, false),
+        ]
+    );
+    let index = r#"<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>https://example.com/s1.xml</loc><lastmod>2024-01-01</lastmod></sitemap></sitemapindex>"#;
+    assert_eq!(
+        entries(index),
+        [entry(
+            "https://example.com/s1.xml",
+            None,
+            Some("2024-01-01"),
+            true
+        )]
+    );
+    assert!(entries("<p>Not a feed, a web page.</p>").is_empty());
+}
+
+#[test]
+fn a_sitemap_past_the_protocol_limit_is_cut_and_says_so() {
+    let mut urlset = String::from("<urlset>");
+    for index in 0..50_001 {
+        urlset.push_str(&format!(
+            "<url><loc>https://example.com/{index}</loc></url>"
+        ));
+    }
+    urlset.push_str("</urlset>");
+    let document = parse(urlset.as_bytes(), ParseOptions::default()).unwrap();
+    assert_eq!(document.entries.len(), 50_000);
+    assert!(document.truncated);
+    assert!(
+        !document.pages[0]
+            .markdown
+            .contains("https://example.com/50000 ")
+    );
+    let short = "<urlset><url><loc>https://example.com/</loc></url></urlset>";
+    assert!(
+        !parse(short.as_bytes(), ParseOptions::default())
+            .unwrap()
+            .truncated
     );
 }

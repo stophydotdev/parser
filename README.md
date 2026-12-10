@@ -52,7 +52,8 @@ parser detects the format from the bytes, not the file name.
 | `outline` | Every heading with its level and page. |
 | `chunks` | With the chunks option, the Markdown in pieces for retrieval. Each piece starts at a heading or between blocks and lists its first page, last page and the headings above it. |
 | `attributes` | With the attributes option, the values each query read, in page order. |
-| `truncated` | Whether a limit left out part of the document. Pages outside the `pages` option don't count. |
+| `entries` | For RSS, Atom and sitemaps, each item or address in order: its `url`, its `title`, when it last changed (`updated`, as the document writes it), and `is_sitemap` for the sitemaps a sitemap index lists. Up to 50,000. |
+| `truncated` | True when a limit left part of the document out, such as files past the 10,000th in an archive or entries past the 50,000th in a feed or sitemap. Pages outside the `pages` option do not count. |
 
 A web page whose body has no text but whose JSON-LD holds the article (`articleBody`), as many sites built with JavaScript frameworks do, converts from that article.
 
