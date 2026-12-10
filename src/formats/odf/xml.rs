@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::io::{self, BufRead};
+use std::io;
 
 use quick_xml::escape::resolve_predefined_entity;
 use quick_xml::events::{BytesStart, Event};
@@ -11,7 +11,7 @@ use crate::ParseError;
 /// Element nesting a document may use before it is refused.
 const MAX_DEPTH: usize = 256;
 
-pub(super) type Xml<'p> = Reader<Box<dyn BufRead + 'p>>;
+pub(super) type Xml<'p> = Reader<&'p [u8]>;
 
 /// Receives the elements and text inside `office:body`.
 pub(super) trait Body {
@@ -35,12 +35,10 @@ pub(super) fn read(
     styles: &mut Styles,
     body: &mut impl Body,
 ) -> Result<(), ParseError> {
-    let (mut buffer, mut skipped) = (Vec::new(), Vec::new());
     let mut depth = 0usize;
     let mut zone = Zone::Root;
     loop {
-        buffer.clear();
-        let (element, empty) = match xml.read_event_into(&mut buffer).map_err(invalid)? {
+        let (element, empty) = match xml.read_event().map_err(invalid)? {
             Event::Start(element) => (element, false),
             Event::Empty(element) => (element, true),
             Event::End(_) => {
@@ -88,8 +86,7 @@ pub(super) fn read(
             (Zone::Root, _) => false,
         };
         if !descend && !empty {
-            xml.read_to_end_into(element.name(), &mut skipped)
-                .map_err(invalid)?;
+            xml.read_to_end(element.name()).map_err(invalid)?;
         } else if descend && empty {
             zone = close(zone, depth, styles, body)?;
         } else if descend {
@@ -118,10 +115,16 @@ fn close(
 
 fn invalid(error: quick_xml::Error) -> ParseError {
     match error {
-        quick_xml::Error::Io(error) if error.kind() == io::ErrorKind::FileTooLarge => {
-            ParseError::TooLarge
-        }
+        quick_xml::Error::Io(error) => io_invalid(&error),
         _ => ParseError::InvalidOpenDocument,
+    }
+}
+
+pub(super) fn io_invalid(error: &io::Error) -> ParseError {
+    if error.kind() == io::ErrorKind::FileTooLarge {
+        ParseError::TooLarge
+    } else {
+        ParseError::InvalidOpenDocument
     }
 }
 
