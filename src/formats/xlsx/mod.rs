@@ -1,3 +1,4 @@
+mod budget;
 mod drawing;
 mod numfmt;
 mod sheet;
@@ -8,7 +9,11 @@ mod workbook;
 mod xml;
 
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
+use rayon::prelude::*;
+
+pub(super) use budget::Budget;
 use sheet::{Context, Range};
 use strings::SharedStrings;
 use styles::Styles;
@@ -23,6 +28,7 @@ pub(super) const MAX_CELLS: usize = 4_000_000;
 /// Cell text a workbook may hold, across all sheets.
 pub(super) const MAX_TEXT_BYTES: usize = 256 << 20;
 const MAX_URL: usize = 2048;
+const PARALLEL_BYTES: u64 = 128 << 10;
 
 /// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -36,10 +42,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
     let workbook = workbook::read(&mut package.xml(&part)?.ok_or(ParseError::InvalidWorkbook)?)?;
-    let mut budget = Budget {
-        cells: MAX_CELLS,
-        text: MAX_TEXT_BYTES,
-    };
+    let mut budget = Budget::new(MAX_CELLS, MAX_TEXT_BYTES);
     let strings = match relationships
         .part("sharedStrings")
         .map(|path| package.xml(path))
@@ -79,41 +82,81 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         styles: &styles,
         date1904: workbook.date1904,
     };
-    let pages = pages
-        .map(|number| {
-            let (name, path) = sheets[number - 1];
-            let sheet = match package.xml(path)? {
-                Some(mut xml) => sheet::read(&mut xml, &context, &mut budget)?,
-                None => sheet::Sheet::default(),
-            };
-            let invisible =
-                !sheet.tables.is_empty() && sheet.cells.iter().any(|cell| cell.look.invisible);
-            let own = if sheet.links.is_empty() && !sheet.drawn && !invisible {
-                Relationships::default()
-            } else {
-                package.relationships(path)?
-            };
-            let links = links(&own, &sheet.links, &mut budget)?;
-            let headers = if invisible {
-                headers(&mut package, &own, &sheet.tables)?
-            } else {
-                Vec::new()
-            };
-            let mut blocks = table::blocks(sheet, &strings, &links, &headers, &mut budget)?;
-            blocks.extend(drawing::blocks(&mut package, &own, &mut budget)?);
-            if total_pages > 1 && !blocks.is_empty() {
-                blocks.insert(
-                    0,
-                    Block::Heading {
-                        level: 1,
-                        text: name.to_owned(),
-                    },
-                );
-            }
-            Ok(Page::new(number, render::markdown(&blocks)))
-        })
-        .collect::<Result<_, ParseError>>()?;
+    let convert = |package: &mut Package<'_>, budget: &mut Budget, number: usize| {
+        let (name, path) = sheets[number - 1];
+        let sheet = match package.xml(path)? {
+            Some(mut xml) => sheet::read(&mut xml, &context, budget)?,
+            None => sheet::Sheet::default(),
+        };
+        let invisible =
+            !sheet.tables.is_empty() && sheet.cells.iter().any(|cell| cell.look.invisible);
+        let own = if sheet.links.is_empty() && !sheet.drawn && !invisible {
+            Relationships::default()
+        } else {
+            package.relationships(path)?
+        };
+        let links = links(&own, &sheet.links, budget)?;
+        let headers = if invisible {
+            headers(package, &own, &sheet.tables)?
+        } else {
+            Vec::new()
+        };
+        let mut blocks = table::blocks(sheet, &strings, &links, &headers, budget)?;
+        blocks.extend(drawing::blocks(package, &own, budget)?);
+        if total_pages > 1 && !blocks.is_empty() {
+            blocks.insert(
+                0,
+                Block::Heading {
+                    level: 1,
+                    text: name.to_owned(),
+                },
+            );
+        }
+        Ok(Page::new(number, render::markdown(&blocks)))
+    };
+    let parallel = worth_threads(&package, pages.clone().map(|number| sheets[number - 1].1))
+        .then(|| in_parallel(&package, &budget, &pages, &convert))
+        .flatten();
+    let pages = match parallel {
+        Some(pages) => pages,
+        None => pages
+            .map(|number| convert(&mut package, &mut budget, number))
+            .collect::<Result<_, ParseError>>()?,
+    };
     Ok(Document::new(total_pages, pages))
+}
+
+/// Whether the wanted sheets other than the largest declare enough XML that converting them on
+/// other threads, beside the largest, saves more time than waking the threads costs.
+fn worth_threads<'p>(package: &Package<'_>, paths: impl Iterator<Item = &'p str>) -> bool {
+    let (total, largest) = paths.fold((0_u64, 0_u64), |(total, largest), path| {
+        let size = package.declared_size(path).unwrap_or(0);
+        (total.saturating_add(size), largest.max(size))
+    });
+    total - largest >= PARALLEL_BYTES
+}
+
+/// Converts the wanted sheets on several threads, or returns `None` when converting them in
+/// order might end differently: a sheet failed, or the package's reads fit its budget in the order
+/// they ran but might not in sheet order. The caller then converts them in order, so pages and
+/// errors never depend on how threads ran.
+fn in_parallel<'a>(
+    package: &Package<'a>,
+    budget: &Budget,
+    pages: &RangeInclusive<usize>,
+    convert: &(impl Fn(&mut Package<'a>, &mut Budget, usize) -> Result<Page, ParseError> + Sync),
+) -> Option<Vec<Page>> {
+    let package = package.fork();
+    let pool = budget.pool();
+    let pages = (*pages.start()..*pages.end() + 1)
+        .into_par_iter()
+        .map_init(
+            || package.clone(),
+            |package, number| convert(package, &mut Budget::leasing(&pool), number),
+        )
+        .collect::<Result<Vec<_>, _>>()
+        .ok()?;
+    package.fits_in_any_order().then_some(pages)
 }
 
 /// Resolves a sheet's hyperlinks to the URLs of their external relationships.
@@ -169,22 +212,4 @@ fn is_safe_url(url: &str) -> bool {
     !url.trim().is_empty()
         && url.len() <= MAX_URL
         && !matches!(scheme.as_deref(), Some("javascript" | "vbscript" | "data"))
-}
-
-/// What remains of the workbook's cell and text allowance.
-pub(super) struct Budget {
-    pub(in crate::formats) cells: usize,
-    pub(in crate::formats) text: usize,
-}
-
-impl Budget {
-    pub(super) fn cells(&mut self, count: usize) -> Result<(), ParseError> {
-        self.cells = self.cells.checked_sub(count).ok_or(ParseError::TooLarge)?;
-        Ok(())
-    }
-
-    pub(super) fn text(&mut self, bytes: usize) -> Result<(), ParseError> {
-        self.text = self.text.checked_sub(bytes).ok_or(ParseError::TooLarge)?;
-        Ok(())
-    }
 }
