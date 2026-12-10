@@ -1,6 +1,8 @@
 use std::borrow::Cow;
 use std::io::Read;
 
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+
 use crate::ParseError;
 
 mod charset;
@@ -10,6 +12,9 @@ pub(crate) use charset::html_text;
 pub use text::{DecodeError, Decoded, decode};
 
 const MAX_DECODED_BYTES: usize = 256 << 20;
+/// The largest zstd window a body may ask for, the 8 MiB that HTTP's `zstd` coding allows, so
+/// the decoder's buffer stays small whatever the frame claims.
+const MAX_ZSTD_WINDOW: u64 = 8 << 20;
 
 /// A response body with its transfer and content codings removed.
 pub(crate) struct Body<'a> {
@@ -186,9 +191,19 @@ fn expand_within(coding: Coding, input: &[u8], limit: usize) -> Result<Vec<u8>, 
             &mut output,
         )?,
         Coding::Zstd => {
-            let decoder =
-                ruzstd::decoding::StreamingDecoder::new(input).map_err(|_| Expansion::Corrupt)?;
-            read_within(decoder, limit, &mut output)?;
+            let mut rest = input;
+            while !rest.is_empty() {
+                match ruzstd::decoding::StreamingDecoder::new_with_max_window_size(
+                    &mut rest,
+                    MAX_ZSTD_WINDOW,
+                ) {
+                    Ok(decoder) => read_within(decoder, limit, &mut output)?,
+                    Err(FrameDecoderError::ReadFrameHeaderError(
+                        ReadFrameHeaderError::SkipFrame { length, .. },
+                    )) => rest = rest.get(length as usize..).ok_or(Expansion::Corrupt)?,
+                    Err(_) => return Err(Expansion::Corrupt),
+                }
+            }
         }
     }
     Ok(output)

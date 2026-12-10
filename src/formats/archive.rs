@@ -46,9 +46,8 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             gathered.add(&name, &body, member)?;
         }
     }
-    gathered.truncated |= (MAX_FILES..archive.len()).any(
-        |index| matches!(archive.name_for_index(index), Some(Ok(name)) if !name.ends_with('/')),
-    );
+    gathered.truncated |= (MAX_FILES..archive.len())
+        .any(|index| archive.by_index_raw(index).is_ok_and(|file| file.is_file()));
     gathered.finish(options.pages)
 }
 

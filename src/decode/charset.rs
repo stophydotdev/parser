@@ -27,7 +27,10 @@ pub(super) fn encoding(
         return found;
     }
     let declared = content_type
-        .and_then(charset_parameter)
+        .and_then(|content_type| match markup {
+            Markup::Html => charset_parameter(content_type),
+            Markup::Xml | Markup::Other => transport_charset(content_type),
+        })
         .or_else(|| match markup {
             Markup::Html => meta_charset(&bytes[..bytes.len().min(META_SCAN_BYTES)]),
             Markup::Xml => xml_charset(&bytes[..bytes.len().min(XML_DECLARATION_BYTES)]),
@@ -63,6 +66,21 @@ fn xml_charset(head: &[u8]) -> Option<&'static Encoding> {
     let quote = after.chars().next().filter(|ch| matches!(ch, '"' | '\''))?;
     let value = after[1..].split(quote).next()?;
     label(value.trim())
+}
+
+/// The `Content-Type` charset as named, `UTF-16` included, for bodies that are not HTML.
+fn transport_charset(content_type: &str) -> Option<&'static Encoding> {
+    content_type.split(';').skip(1).find_map(|parameter| {
+        let (name, value) = parameter.split_once('=')?;
+        name.trim()
+            .eq_ignore_ascii_case("charset")
+            .then(|| {
+                Encoding::for_label_no_replacement(
+                    value.trim().trim_matches(['"', '\'']).as_bytes(),
+                )
+            })
+            .flatten()
+    })
 }
 
 fn charset_parameter(content_type: &str) -> Option<&'static Encoding> {

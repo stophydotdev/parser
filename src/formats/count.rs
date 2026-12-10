@@ -6,10 +6,11 @@ use crate::{ParseError, ParseOptions};
 /// Detects the format as [`crate::parse`] does, unless `input_format` names it.
 ///
 /// A PDF counts the pages of its page tree, a PowerPoint presentation its slides, hidden ones
-/// included, and an Excel workbook its visible sheets, all without reading any page. Web pages, feeds, text,
-/// Markdown, JSON, XML, subtitles, notebooks and saved web pages are one page. The other
-/// formats have no page count of their own, so they are read to find where pages break and
-/// convert only their first page: Word, OpenDocument and RTF documents split at page breaks,
+/// included, and an Excel workbook its visible sheets, all without reading any page. Web pages,
+/// text, Markdown, JSON, XML and subtitles are one page. Feeds, notebooks and saved web pages
+/// are one page too, but are read so that an unreadable one fails as it would in `parse`. The
+/// other formats have no page count of their own, so they are read to find where pages break
+/// and convert only their first page: Word, OpenDocument and RTF documents split at page breaks,
 /// CSV every 1,000 rows, EPUB at chapters, and archives at the pages of each file inside.
 pub fn page_count(bytes: &[u8], input_format: Option<Format>) -> Result<usize, ParseError> {
     let body = crate::decode::body(bytes)?;
@@ -25,14 +26,11 @@ pub fn page_count(bytes: &[u8], input_format: Option<Format>) -> Result<usize, P
         Some(Format::Xlsx) => xlsx::page_count(&body.bytes),
         Some(
             Format::Html
-            | Format::Feed
             | Format::Text
             | Format::Markdown
             | Format::Json
             | Format::Xml
-            | Format::Subtitles
-            | Format::Notebook
-            | Format::Mhtml,
+            | Format::Subtitles,
         ) => Ok(1),
         Some(format) => {
             let first_page = ParseOptions {

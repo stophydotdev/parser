@@ -18,6 +18,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     let mut files = 0;
     let mut at = 0;
     while let Some(header) = bytes.get(at..at + BLOCK) {
+        crate::stop::check(options.stop.as_ref())?;
         if header.iter().all(|&byte| byte == 0) {
             break;
         }

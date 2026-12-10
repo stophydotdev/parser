@@ -60,8 +60,14 @@ pub fn decode(
         Expansion::Corrupt => DecodeError::Undecodable,
     };
     let mut bytes = Cow::Borrowed(body);
-    for coding in codings.into_iter().rev() {
-        bytes = Cow::Owned(expand_within(coding, &bytes, max_bytes).map_err(failed)?);
+    let layers = codings.len();
+    for (layer, coding) in codings.into_iter().rev().enumerate() {
+        let limit = if layer + 1 == layers {
+            max_bytes
+        } else {
+            max_bytes.max(body.len())
+        };
+        bytes = Cow::Owned(expand_within(coding, &bytes, limit).map_err(failed)?);
     }
     let mut media_type = content_type
         .and_then(|value| value.split(';').next())
@@ -107,7 +113,7 @@ fn transcode(
     loop {
         let step = &rest[..rest.len().min(CHUNK_BYTES)];
         let last = step.len() == rest.len();
-        text.reserve(
+        text.reserve_exact(
             decoder
                 .max_utf8_buffer_length(step.len())
                 .unwrap_or(step.len().saturating_mul(3)),
@@ -155,6 +161,23 @@ mod tests {
         assert_eq!(decoded.text, r#"{"results":[1,2,3]}"#);
         assert_eq!(decoded.media_type.as_deref(), Some("application/json"));
         assert_eq!(decoded.encoding, "UTF-8");
+        let twice = gzip(&gzip(b"abc"));
+        assert_eq!(
+            decode(&twice, None, Some("gzip, gzip"), 16)
+                .expect("decodes")
+                .text,
+            "abc"
+        );
+        let frames = [zstd(b"one "), zstd(b"two")].concat();
+        assert_eq!(
+            decode(&frames, None, Some("zstd"), 64)
+                .expect("decodes")
+                .text,
+            "one two"
+        );
+        let utf16 =
+            decode(b"h\0i\0", Some("text/plain; charset=UTF-16LE"), None, 64).expect("decodes");
+        assert_eq!(utf16.text, "hi");
         let hello = decode(b"\x0b\x02\x80hello\x03", None, Some("br"), 64).expect("decodes");
         assert_eq!(hello.text, "hello");
         let mut deflated =

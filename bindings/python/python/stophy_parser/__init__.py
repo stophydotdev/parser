@@ -228,7 +228,7 @@ def page_count(
 
     A PDF counts the pages of its page tree, a PowerPoint presentation its slides, and an Excel
     workbook its visible sheets, without reading any page. Web pages, feeds, text, JSON, XML,
-    subtitles and notebooks are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are
+    subtitles and notebooks are one page; feeds and notebooks are read to check them. Word, OpenDocument, RTF, CSV, EPUB and archives are
     read to find where their pages break, converting only the first page. Raises `ParseError`
     as `parse` does.
     """

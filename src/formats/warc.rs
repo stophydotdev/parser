@@ -19,6 +19,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         return Err(ParseError::InvalidWarc);
     }
     for record in records {
+        crate::stop::check(options.stop.as_ref())?;
         if !record
             .fields
             .get("warc-type")

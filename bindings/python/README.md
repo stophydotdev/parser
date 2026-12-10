@@ -44,7 +44,7 @@ parse("export.txt", input_format="csv")
 
 `parse` releases the GIL while it converts, so several threads can convert documents at the same time.
 
-`page_count` returns the `total_pages` that `parse` would report, reading as little as the format allows. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds, text, JSON, XML, subtitles and notebooks are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. It takes `input_format` and raises `ParseError` like `parse`.
+`page_count` returns the `total_pages` that `parse` would report, reading as little as the format allows. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds, text, JSON, XML, subtitles and notebooks are one page; feeds and notebooks are read to check them. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. It takes `input_format` and raises `ParseError` like `parse`.
 
 ```python
 from stophy_parser import page_count

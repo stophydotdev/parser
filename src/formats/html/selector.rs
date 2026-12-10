@@ -68,11 +68,11 @@ impl Selectors {
         );
         let mut matched = vec![false; document.nodes.len()];
         for (index, node) in document.nodes.iter().enumerate().skip(1) {
+            if index.is_multiple_of(STOP_EVERY) {
+                crate::stop::check(stop)?;
+            }
             if node.tag == Tag::Text {
                 continue;
-            }
-            if index % STOP_EVERY == 0 {
-                crate::stop::check(stop)?;
             }
             let element = Element {
                 document,

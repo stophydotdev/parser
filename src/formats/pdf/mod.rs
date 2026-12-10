@@ -54,6 +54,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     let pages = pages
         .into_par_iter()
         .map(|(number, lines, drawing, bounds, ocr)| {
+            crate::stop::check(stop.as_ref())?;
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
             let mut page = Page::new(
@@ -61,9 +62,9 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
                 render::markdown(&blocks::blocks(&lines, &tables, &headings)),
             );
             page.ocr = ocr;
-            page
+            Ok(page)
         })
-        .collect();
+        .collect::<Result<_, ParseError>>()?;
     let mut extracted = Document::new(total_pages, pages);
     extracted.metadata = info::metadata(&document);
     Ok(extracted)
