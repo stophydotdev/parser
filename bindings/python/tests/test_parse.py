@@ -156,6 +156,14 @@ def test_input_format_reads_csv_that_detection_would_not() -> None:
     assert parse(data, input_format=Format.CSV) == parse(data, input_format="csv")
 
 
+def test_content_type_names_a_web_page_and_its_charset() -> None:
+    cyrillic = "<p>Съешь же ещё этих мягких французских булок</p>".encode("windows-1251")
+
+    markdown = parse(cyrillic, content_type="text/html; charset=windows-1251").pages[0].markdown
+
+    assert markdown == "Съешь же ещё этих мягких французских булок"
+
+
 @pytest.mark.parametrize("format", list(Format))
 def test_the_library_reads_every_format_name(format: Format) -> None:
     try:
@@ -184,6 +192,7 @@ def test_include_tags_takes_a_list_not_a_bare_selector() -> None:
         (lambda: parse(ARTICLE, include_tags=["a[href]"]), "invalid_selector"),
         (lambda: parse(b"{\\rtf1 " + b"{" * 5000), "too_large"),
         (lambda: parse(b"not a word document", input_format="docx"), "unreadable"),
+        (lambda: parse(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"), "legacy_office"),
     ],
 )
 def test_errors_say_their_kind(convert: Callable[[], Document], kind: ErrorKind) -> None:

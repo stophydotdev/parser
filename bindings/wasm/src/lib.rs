@@ -16,6 +16,7 @@ pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
 struct Options {
     pages: Option<Pages>,
     input_format: Option<Format>,
+    content_type: Option<String>,
     base_url: Option<String>,
     formats: Vec<OutputFormat>,
     only_main_content: Option<bool>,
@@ -36,6 +37,7 @@ impl From<Options> for ParseOptions {
         Self {
             pages: options.pages.map(|pages| pages.start..=pages.end),
             input_format: options.input_format,
+            content_type: options.content_type,
             base_url: options.base_url,
             formats: options.formats,
             only_main_content: options.only_main_content.unwrap_or(true),
@@ -53,7 +55,7 @@ mod tests {
     #[test]
     fn reads_every_option_the_typescript_type_names() {
         let options: ParseOptions = serde_json::from_str::<Options>(
-            r#"{"pages":{"start":2,"end":4},"inputFormat":"mhtml","baseUrl":"https://a.example/","formats":["markdown","html","rawHtml","links","images"],"onlyMainContent":false,"includeTags":["article"],"excludeTags":["nav"],"chunkChars":1500}"#,
+            r#"{"pages":{"start":2,"end":4},"inputFormat":"mhtml","contentType":"text/html; charset=koi8-r","baseUrl":"https://a.example/","formats":["markdown","html","rawHtml","links","images"],"onlyMainContent":false,"includeTags":["article"],"excludeTags":["nav"],"chunkChars":1500}"#,
         )
         .unwrap()
         .into();
@@ -62,6 +64,7 @@ mod tests {
             ParseOptions {
                 pages: Some(2..=4),
                 input_format: Some(Format::Mhtml),
+                content_type: Some("text/html; charset=koi8-r".to_owned()),
                 base_url: Some("https://a.example/".to_owned()),
                 formats: vec![
                     OutputFormat::Markdown,

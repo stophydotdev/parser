@@ -36,6 +36,10 @@ pub struct ParseOptions {
     /// Reads the bytes as this format instead of detecting it. CSV and TSV have no
     /// magic bytes, so callers that know the format should say so.
     pub input_format: Option<Format>,
+    /// The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`,
+    /// for callers that hold a response's headers apart from its body. It marks the bytes as a
+    /// web page and names their character set. A raw HTTP response's own `Content-Type` wins.
+    pub content_type: Option<String>,
     /// The web page's address, used to resolve relative links and images.
     pub base_url: Option<String>,
     /// What to return. Markdown, links and images always come back, so naming them changes
@@ -63,6 +67,7 @@ impl Default for ParseOptions {
         Self {
             pages: None,
             input_format: None,
+            content_type: None,
             base_url: None,
             formats: Vec::new(),
             only_main_content: true,
@@ -176,8 +181,12 @@ pub enum ParseError {
     PageOutOfRange { page: usize, total_pages: usize },
     #[error("PDF is unreadable")]
     InvalidPdf,
-    #[error("PDF requires a password or restricts text extraction")]
+    #[error("document requires a password or restricts text extraction")]
     Protected,
+    #[error(
+        "old binary Office file (.doc, .xls, .ppt) is not supported; save it as .docx, .xlsx or .pptx"
+    )]
+    LegacyOffice,
     #[error("could not extract page {page}")]
     PageFailed { page: usize },
     #[error("presentation is unreadable")]

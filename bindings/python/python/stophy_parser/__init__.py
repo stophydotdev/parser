@@ -83,6 +83,7 @@ ErrorKind = Literal[
     "page_out_of_range",
     "page_failed",
     "protected",
+    "legacy_office",
     "too_large",
     "invalid_selector",
     "unreadable",
@@ -96,7 +97,9 @@ class ParseError(ValueError):
     - `invalid_page_range`: `pages` is empty or starts before page 1.
     - `page_out_of_range`: `pages` ends after the document's last page.
     - `page_failed`: one PDF page could not be read.
-    - `protected`: the PDF needs a password or forbids text extraction.
+    - `protected`: the PDF or Office file needs a password or forbids text extraction.
+    - `legacy_office`: the file is an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`,
+      `.ppt`), which converts once saved as `.docx`, `.xlsx` or `.pptx`.
     - `too_large`: the document exceeds the size, nesting or decompression limits for safe
       extraction.
     - `invalid_selector`: a selector in `include` or `exclude` is not supported.
@@ -118,6 +121,7 @@ def parse(
     *,
     pages: tuple[int, int] | int | None = None,
     input_format: Format | str | None = None,
+    content_type: str | None = None,
     base_url: str | None = None,
     formats: Sequence[OutputFormat] = (),
     only_main_content: bool = True,
@@ -132,6 +136,9 @@ def parse(
 
     - `pages`: a one-based, inclusive range such as `(2, 4)`, or one page number.
     - `input_format`: reads the bytes as this format, such as `"csv"`, instead of detecting it.
+    - `content_type`: the `Content-Type` header the bytes came with, such as
+      `"text/html; charset=windows-1251"`. It marks the bytes as a web page and names their
+      character set. A raw HTTP response's own `Content-Type` wins.
     - `base_url`: the web page's address, used to resolve relative links and images.
     - `formats`: what to return, by the names the Stophy API uses. Markdown,
       links and images always come back; `"html"` fills each web page's `Page.html` with
@@ -156,6 +163,7 @@ def parse(
             bytes(data),
             pages=pages,
             input_format=None if input_format is None else Format(input_format).value,
+            content_type=content_type,
             base_url=base_url,
             formats=formats,
             only_main_content=only_main_content,

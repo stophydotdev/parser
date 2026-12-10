@@ -114,6 +114,12 @@ test("inputFormat reads bytes as a named format, such as CSV", async () => {
   assert.equal(document.pages[0]?.markdown, "| city | rain |\n| --- | --- |\n| Leeds | 31 |\n| York | 27 |");
 });
 
+test("contentType marks bytes as a web page and names their charset", async () => {
+  const latin1 = Uint8Array.from("<p>Caf\xe9 cr\xe8me</p>", (char) => char.charCodeAt(0));
+  const document = await parse(latin1, { contentType: "text/html; charset=windows-1252" });
+  assert.equal(document.pages[0]?.markdown, "Caf\u00e9 cr\u00e8me");
+});
+
 test("a web archive converts each successful response under its address", async () => {
   const record = (uri: string, block: string) =>
     `WARC/1.1\r\nWARC-Type: response\r\nWARC-Target-URI: <${uri}>\r\nContent-Type: application/http; msgtype=response\r\nContent-Length: ${encode(block).length}\r\n\r\n${block}\r\n\r\n`;
@@ -147,4 +153,6 @@ test("bad options and unreadable documents reject with the reason", async () => 
   // @ts-expect-error
   await assert.rejects(parse(article, { formats: ["screenshot"] }), /unknown variant `screenshot`/);
   await assert.rejects(parse(encode("%PDF-1.7\nnot a pdf")), /PDF is unreadable/);
+  const ole = Uint8Array.of(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
+  await assert.rejects(parse(ole), /old binary Office file/);
 });

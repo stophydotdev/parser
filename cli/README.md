@@ -43,6 +43,7 @@ parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
 |---|---|
 | `--pages <a-b>` | Converts pages a through b. `--pages 3` converts one page. |
 | `--input-format <name>` | Reads the input as this format instead of detecting it. The names are `pdf`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `rtf`, `csv`, `tsv`, `feed`, `html`, `epub`, `txt`, `md`, `json`, `xml`, `srt`, `vtt`, `ipynb`, `zip`, `tar`, `warc` and `mhtml`. |
+| `--content-type <value>` | The `Content-Type` header the input came with, such as `text/html; charset=windows-1251`. It marks the input as a web page and names its character set. A raw HTTP response's own `Content-Type` wins. |
 | `--formats <list>` | A comma-separated list. `html` adds each HTML page's cleaned HTML, and `rawHtml` adds its HTML as it came in. Both show with `--json`. Markdown, links and images always come back. |
 | `--base-url <url>` | The page's address, used to resolve relative links and images. |
 | `--only-main-content <bool>` | `true` by default. `false` converts the whole HTML page. |

@@ -18,7 +18,7 @@ mod _native {
 /// Converts a document and returns it as the JSON the library serializes. The
 /// `stophy_parser` package wraps it with typed arguments and results.
 #[pyfunction]
-#[pyo3(signature = (data, *, pages, input_format, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars))]
+#[pyo3(signature = (data, *, pages, input_format, content_type, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars))]
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per keyword of the Python `parse`"
@@ -32,6 +32,7 @@ fn parse(
     data: &[u8],
     pages: Option<(i64, i64)>,
     input_format: Option<&str>,
+    content_type: Option<String>,
     base_url: Option<String>,
     formats: Vec<String>,
     only_main_content: bool,
@@ -42,6 +43,7 @@ fn parse(
     let options = ParseOptions {
         pages: pages.map(|(start, end)| page_number(start)..=page_number(end)),
         input_format: input_format.map(named).transpose()?,
+        content_type,
         base_url,
         formats: formats
             .iter()
@@ -79,6 +81,7 @@ fn parse_error(error: &ParseError) -> PyErr {
         ParseError::PageOutOfRange { .. } => "page_out_of_range",
         ParseError::PageFailed { .. } => "page_failed",
         ParseError::Protected => "protected",
+        ParseError::LegacyOffice => "legacy_office",
         ParseError::TooLarge => "too_large",
         ParseError::InvalidSelector { .. } => "invalid_selector",
         _ => "unreadable",

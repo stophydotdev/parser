@@ -36,6 +36,11 @@ export type ParseOptions = {
   pages?: { start: number; end: number };
   /** Reads the bytes as this format instead of detecting it. */
   inputFormat?: Format;
+  /**
+   * The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`.
+   * It marks the bytes as a web page and names their character set.
+   */
+  contentType?: string;
   /** The web page's address, used to resolve relative links and images. */
   baseUrl?: string;
   /** What to return: `html` fills `page.html` with cleaned HTML, `rawHtml` fills `page.rawHtml`. */

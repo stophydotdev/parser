@@ -101,3 +101,37 @@ fn other_formats_leave_the_web_fields_empty() {
     assert_eq!(document.metadata, stophy_parser::Metadata::default());
     assert!(document.links.is_empty() && document.images.is_empty());
 }
+
+#[test]
+fn content_type_names_the_charset_and_marks_a_web_page() {
+    let sentence = "Съешь же ещё этих мягких французских булок, да выпей чаю.";
+    let with_type = |bytes: &[u8], content_type: &str| {
+        let options = ParseOptions {
+            content_type: Some(content_type.into()),
+            ..ParseOptions::default()
+        };
+        parse(bytes, options).unwrap().pages.remove(0).markdown
+    };
+    let mac = encoding_rs::Encoding::for_label(b"x-mac-cyrillic").unwrap();
+    let mut page = b"<html><body><p>".to_vec();
+    page.extend_from_slice(&mac.encode(sentence).0);
+    let detected = parse(&page, ParseOptions::default()).unwrap();
+    assert_ne!(detected.pages[0].markdown, sentence);
+    assert_eq!(
+        with_type(&page, "text/html; charset=x-mac-cyrillic"),
+        sentence
+    );
+
+    let mut response =
+        b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=x-mac-cyrillic\r\n\r\n".to_vec();
+    response.extend_from_slice(&page);
+    assert_eq!(with_type(&response, "text/html; charset=koi8-r"), sentence);
+
+    let mut fragment = b"<p>".to_vec();
+    fragment.extend_from_slice(&encoding_rs::WINDOWS_1251.encode(sentence).0);
+    assert_eq!(Format::detect(&fragment), Some(Format::Xml));
+    assert_eq!(
+        with_type(&fragment, "text/html; charset=windows-1251"),
+        sentence
+    );
+}
