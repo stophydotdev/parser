@@ -96,7 +96,8 @@ pub struct Link {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 pub struct Image {
-    /// The address, resolved against the base URL. Inline `data:` images are left out.
+    /// The address, resolved against the base URL. Inline `data:` images are left out, unless
+    /// [`crate::Images::Inline`] keeps them.
     pub url: String,
     pub alt: String,
 }
@@ -148,4 +149,39 @@ impl Ocr {
     pub(crate) fn is_not_needed(&self) -> bool {
         *self == Self::NotNeeded
     }
+}
+
+/// Whether a web page needs a browser to show its content, judged from its HTML. Every other
+/// page is [`Render::NotNeeded`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
+pub enum Render {
+    /// The Markdown holds what the page shows, or the page shows nothing either way.
+    #[default]
+    NotNeeded,
+    /// The page has scripts but no readable text outside them, beyond a "Loading..."
+    /// notice: a JavaScript application that builds its content in the browser.
+    Needed,
+}
+
+impl Render {
+    #[cfg(feature = "serialization")]
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde passes the field by reference"
+    )]
+    pub(crate) fn is_not_needed(&self) -> bool {
+        *self == Self::NotNeeded
+    }
+}
+
+/// The values of one [`crate::AttributeQuery`], in document order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+pub struct Attributes {
+    pub selector: String,
+    pub attribute: String,
+    pub values: Vec<String>,
 }

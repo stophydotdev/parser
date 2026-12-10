@@ -2,6 +2,7 @@ use super::parse::{DROPPED, Document, HIDDEN, PRESENTATION, SPACE};
 use super::references::{is_addressable, is_followable};
 use super::tag::Tag;
 use super::url;
+use crate::Images;
 use crate::model::{Block, ListItem};
 
 /// Converts the subtrees at `roots` to blocks, skipping nodes marked in `removed`.
@@ -20,11 +21,13 @@ pub(super) fn blocks(
     removed: &[bool],
     base: Option<&str>,
     headings: Headings,
+    images: Images,
 ) -> Vec<Block> {
     let mut renderer = Renderer {
         document,
         removed,
         base,
+        images,
         blocks: Vec::new(),
         inline: Inline::default(),
     };
@@ -46,6 +49,7 @@ struct Renderer<'a> {
     document: &'a Document,
     removed: &'a [bool],
     base: Option<&'a str>,
+    images: Images,
     blocks: Vec<Block>,
     inline: Inline,
 }
@@ -56,6 +60,7 @@ impl<'a> Renderer<'a> {
             document: self.document,
             removed: self.removed,
             base: self.base,
+            images: self.images,
             blocks: Vec::new(),
             inline: Inline::default(),
         }
@@ -186,7 +191,12 @@ impl<'a> Renderer<'a> {
     fn image(&mut self, index: u32) {
         let node = self.document.nodes[index as usize];
         let source = self.document.str(node.value).trim();
-        if !is_addressable(source) {
+        let shown = match self.images {
+            Images::Omit => false,
+            Images::Inline if is_inline_image(source) => true,
+            Images::Link | Images::Inline => is_addressable(source),
+        };
+        if !shown {
             return;
         }
         let alt = self
@@ -394,6 +404,13 @@ fn drop_empty_sections(blocks: &mut Vec<Block>) {
             next_level = u8::MAX;
         }
     }
+}
+
+fn is_inline_image(source: &str) -> bool {
+    source
+        .trim_start()
+        .get(.."data:image/".len())
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:image/"))
 }
 
 fn destination(url: &str) -> String {

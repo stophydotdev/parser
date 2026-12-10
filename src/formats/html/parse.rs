@@ -2,6 +2,7 @@ use memchr::{memchr, memmem};
 
 use super::classify;
 use super::forum::{POST_CHROME, THREAD};
+use super::srcset;
 use super::tag::Tag;
 
 /// A byte range of [`Document::text`].
@@ -52,6 +53,11 @@ impl Node {
         let tag = Tag::from_name(name);
         tag == self.tag && (tag != Tag::Other || self.name == name_hash(name))
     }
+
+    /// Whether both elements have the same tag name.
+    pub(super) fn same_name(&self, other: &Node) -> bool {
+        self.tag == other.tag && self.name == other.name
+    }
 }
 
 /// A parsed page: nodes in document order, so every subtree is a contiguous range.
@@ -68,10 +74,15 @@ pub(super) struct Document {
     pub head_links: Vec<(Span, Span)>,
     /// Contents of `<script type="application/ld+json">` elements, in document order.
     pub json_ld: Vec<Span>,
+    /// Whether the page has a `<script>` that runs, rather than one that holds data.
+    pub scripts: bool,
     /// `itemtype` of each microdata item that is not a property of another, in document order.
     pub item_types: Vec<Span>,
-    /// `class` and `id` of each node, recorded only when selectors need them.
-    pub names: Vec<(Span, Span)>,
+    /// Each node's attributes as a range of [`Document::attributes`], recorded only when
+    /// selectors need them.
+    pub attribute_ranges: Vec<(u32, u32)>,
+    /// Attribute names, in lowercase, and values of every element, node after node.
+    pub attributes: Vec<(Span, Span)>,
 }
 
 impl Document {
@@ -80,15 +91,35 @@ impl Document {
             .get(span.start as usize..span.end as usize)
             .unwrap_or_default()
     }
+
+    /// The attributes recorded for a node, as names and values.
+    pub(super) fn attributes_of(&self, index: usize) -> impl Iterator<Item = (&str, &str)> {
+        let (start, end) = self
+            .attribute_ranges
+            .get(index)
+            .copied()
+            .unwrap_or_default();
+        self.attributes
+            .get(start as usize..end as usize)
+            .unwrap_or_default()
+            .iter()
+            .map(|&(name, value)| (self.str(name), self.str(value)))
+    }
+
+    /// The value of a recorded attribute, by its lowercase name.
+    pub(super) fn attribute(&self, index: usize, wanted: &str) -> Option<&str> {
+        self.attributes_of(index)
+            .find_map(|(name, value)| (name == wanted).then_some(value))
+    }
 }
 
 const MAX_DEPTH: usize = 400;
 /// `<meta>` and `<link>` tags kept per page, so a page of tags cannot grow the metadata.
 const MAX_HEAD_TAGS: usize = 512;
 
-/// Parses a page. With `record_names`, keeps each element's `class` and `id` in
-/// [`Document::names`] for selector matching.
-pub(super) fn parse(html: &str, record_names: bool) -> Document {
+/// Parses a page. With `record_attributes`, keeps every element's attributes in
+/// [`Document::attributes`] for selector matching.
+pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
     let mut parser = Parser {
         html,
         src: html.as_bytes(),
@@ -101,10 +132,12 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
             meta: Vec::new(),
             head_links: Vec::new(),
             json_ld: Vec::new(),
+            scripts: false,
             item_types: Vec::new(),
-            names: Vec::new(),
+            attribute_ranges: Vec::new(),
+            attributes: Vec::new(),
         },
-        record_names,
+        record_attributes,
         stack: vec![0],
         dropped: 0,
         preformatted: 0,
@@ -120,11 +153,8 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
         label: Span::default(),
         name: 0,
     });
-    if record_names {
-        parser
-            .document
-            .names
-            .push((Span::default(), Span::default()));
+    if record_attributes {
+        parser.document.attribute_ranges.push((0, 0));
     }
     parser.run();
     while parser.stack.len() > 1 {
@@ -139,7 +169,7 @@ struct Parser<'a> {
     html: &'a str,
     src: &'a [u8],
     document: Document,
-    record_names: bool,
+    record_attributes: bool,
     stack: Vec<u32>,
     dropped: usize,
     preformatted: usize,
@@ -172,9 +202,11 @@ struct Attributes {
     lang: Option<(usize, usize)>,
     kind: Option<(usize, usize)>,
     hidden: bool,
+    /// Every attribute's name and value as byte ranges, collected only when they are recorded.
+    all: Vec<((usize, usize), (usize, usize))>,
 }
 
-fn is_space(byte: u8) -> bool {
+pub(super) fn is_space(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)
 }
 
@@ -291,6 +323,11 @@ impl Parser<'_> {
                     value = (start, at);
                 }
             }
+            if self.record_attributes {
+                attributes
+                    .all
+                    .push(((name_start, name_start + attribute.len()), value));
+            }
             attributes.record(attribute, value);
         }
         if let Some((start, end)) = attributes.itemtype
@@ -301,30 +338,10 @@ impl Parser<'_> {
             self.document.item_types.push(item_type);
         }
         match tag {
-            Tag::Script
-                if attributes.kind.is_some_and(|(start, end)| {
-                    src[start..end].eq_ignore_ascii_case(b"application/ld+json")
-                }) =>
-            {
-                let (content, resume) = self.raw_end(at, name);
-                if self.document.json_ld.len() < MAX_HEAD_TAGS {
-                    let from = self.document.text.len() as u32;
-                    self.document.text.push_str(&self.html[at..content]);
-                    let to = self.document.text.len() as u32;
-                    self.document.json_ld.push(Span {
-                        start: from,
-                        end: to,
-                    });
-                }
-                resume
+            Tag::Script => self.script(at, name, &attributes),
+            Tag::Style | Tag::Xmp | Tag::Iframe | Tag::Noembed | Tag::Noframes | Tag::Textarea => {
+                self.skip_raw(at, name)
             }
-            Tag::Script
-            | Tag::Style
-            | Tag::Xmp
-            | Tag::Iframe
-            | Tag::Noembed
-            | Tag::Noframes
-            | Tag::Textarea => self.skip_raw(at, name),
             Tag::Title => {
                 let end = self.raw_end(at, name);
                 if self.document.title.is_empty() {
@@ -352,6 +369,26 @@ impl Parser<'_> {
                 at
             }
         }
+    }
+
+    /// Keeps a JSON-LD script's data, notes a script that runs, and skips past either.
+    fn script(&mut self, at: usize, name: &[u8], attributes: &Attributes) -> usize {
+        let kind = attributes.kind.map(|(start, end)| &self.src[start..end]);
+        if !kind.is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/ld+json")) {
+            self.document.scripts |= kind.is_none_or(runs);
+            return self.skip_raw(at, name);
+        }
+        let (content, resume) = self.raw_end(at, name);
+        if self.document.json_ld.len() < MAX_HEAD_TAGS {
+            let from = self.document.text.len() as u32;
+            self.document.text.push_str(&self.html[at..content]);
+            let to = self.document.text.len() as u32;
+            self.document.json_ld.push(Span {
+                start: from,
+                end: to,
+            });
+        }
+        resume
     }
 
     /// Keeps what `<html>`, `<meta>` and `<link>` say about the page.
@@ -509,8 +546,9 @@ impl Parser<'_> {
             label: Span::default(),
             name: 0,
         });
-        if self.record_names {
-            self.document.names.push((Span::default(), Span::default()));
+        if self.record_attributes {
+            let at = self.document.attributes.len() as u32;
+            self.document.attribute_ranges.push((at, at));
         }
     }
 
@@ -628,12 +666,8 @@ impl Parser<'_> {
             flags |= DROPPED;
         }
         let (value, label) = self.values(tag, attributes);
-        if self.record_names {
-            let mut decode = |range: Option<(usize, usize)>| {
-                range.map_or_else(Span::default, |(start, end)| self.decoded(start, end, true))
-            };
-            let names = (decode(attributes.class), decode(attributes.id));
-            self.document.names.push(names);
+        if self.record_attributes {
+            self.record(attributes);
         }
         let index = self.document.nodes.len() as u32;
         self.document.nodes.push(Node {
@@ -664,6 +698,24 @@ impl Parser<'_> {
         }
     }
 
+    fn record(&mut self, attributes: &Attributes) {
+        let first = self.document.attributes.len() as u32;
+        for &((name_start, name_end), (start, end)) in &attributes.all {
+            let name = self.decoded(name_start, name_end, true);
+            if let Some(name) = self
+                .document
+                .text
+                .get_mut(name.start as usize..name.end as usize)
+            {
+                name.make_ascii_lowercase();
+            }
+            let value = self.decoded(start, end, true);
+            self.document.attributes.push((name, value));
+        }
+        let last = self.document.attributes.len() as u32;
+        self.document.attribute_ranges.push((first, last));
+    }
+
     fn values(&mut self, tag: Tag, attributes: &Attributes) -> (Span, Span) {
         match tag {
             Tag::A | Tag::Area => {
@@ -673,23 +725,20 @@ impl Parser<'_> {
                 (href, Span::default())
             }
             Tag::Img => {
-                let source = attributes
-                    .lazy_src
-                    .or(attributes.src.filter(|&(start, end)| {
-                        !self.src[start..end].starts_with(b"data:") && end > start
-                    }))
-                    .or(attributes.srcset.and_then(|(start, end)| {
-                        let set = &self.src[start..end];
-                        let first = set
-                            .iter()
-                            .position(|&byte| !is_space(byte))
-                            .unwrap_or(set.len());
-                        let last = set[first..]
-                            .iter()
-                            .position(|&byte| is_space(byte) || byte == b',')
-                            .map_or(set.len(), |length| first + length);
-                        (last > first).then_some((start + first, start + last))
-                    }));
+                let inline = |&(start, end): &(usize, usize)| {
+                    srcset::is_data(&self.src[start..end]) || end == start
+                };
+                let set = |data| {
+                    attributes.srcset.and_then(|(start, end)| {
+                        srcset::largest(&self.src[start..end], data)
+                            .map(|(from, to)| (start + from, start + to))
+                    })
+                };
+                let source = set(false)
+                    .or(attributes.lazy_src.filter(|range| !inline(range)))
+                    .or(attributes.src.filter(|range| !inline(range)))
+                    .or(attributes.src.filter(|&(start, end)| end > start))
+                    .or(set(true));
                 let source = source
                     .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
                 let alt = attributes
@@ -869,6 +918,15 @@ fn hides(style: &[u8]) -> bool {
         (byte == b'd' && compact(at, b"display:none"))
             || (byte == b'v' && compact(at, b"visibility:hidden"))
     })
+}
+
+/// Whether a `<script>` of this `type` runs code, as a classic script or a module does.
+fn runs(kind: &[u8]) -> bool {
+    let kind = kind.trim_ascii();
+    kind.is_empty()
+        || kind.eq_ignore_ascii_case(b"module")
+        || kind.eq_ignore_ascii_case(b"text/javascript")
+        || kind.eq_ignore_ascii_case(b"application/javascript")
 }
 
 fn name_hash(name: &[u8]) -> u32 {
@@ -1178,6 +1236,6 @@ mod tests {
             .filter(|node| node.tag == Tag::Img)
             .map(|node| document.str(node.value))
             .collect();
-        assert_eq!(sources, ["a.png", "b.png"]);
+        assert_eq!(sources, ["a.png", "c.png"]);
     }
 }

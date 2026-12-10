@@ -45,12 +45,18 @@ parser detects the format from the bytes, not the file name.
 
 | Field | Contents |
 |---|---|
-| `pages` | Each page's `number`, its `markdown`, and `ocr`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. |
+| `pages` | Each page's `number`, its `markdown`, `ocr` and `render`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. A web page that is a JavaScript application, with scripts but no readable text beyond a "Loading..." notice, comes back with `render` set to needed, so you know to load it in a browser. |
 | `total_pages` | The number of pages in the document, including pages outside the `pages` option. |
 | `metadata` | Title, description, author, language, dates and keywords that the document declares about itself. HTML pages also give site name, canonical URL, preview image, favicon and every `<meta>` tag. |
 | `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
 | `outline` | Every heading with its level and page. |
 | `chunks` | With the chunks option, the Markdown in pieces for retrieval. Each piece starts at a heading or between blocks and lists its first page, last page and the headings above it. |
+| `attributes` | With the attributes option, the values each query read, in page order. |
+| `truncated` | Whether a limit left out part of the document. Pages outside the `pages` option don't count. |
+
+A web page whose body has no text but whose JSON-LD holds the article (`articleBody`), as many sites built with JavaScript frameworks do, converts from that article.
+
+To follow links as a crawler does, `page_links` lists every `<a href>` and `<area href>` on a web page, not only those in the main content: resolved against `<base href>` and the base URL, without fragments, each once.
 
 Rust and Python name fields in snake case, such as `total_pages`. TypeScript and the CLI's `--json` use camel case, such as `totalPages`.
 
@@ -69,8 +75,11 @@ All options are optional and mean the same in every language.
 | `include_tags` | `includeTags` | `--include-tags SEL` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `excludeTags` | `--exclude-tags SEL` | CSS selectors for parts of an HTML page to leave out. |
 | `chunk_chars` | `chunkChars` | `--chunks 1500` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `images` | `--images omit` | How web pages write images. `link`, the default, writes `![alt](address)` for images with an address. `inline` also keeps inline `data:` images. `omit` leaves images out. |
+| `max_output_bytes` | `maxOutputBytes` | `--max-output-bytes N` | Fails with an error once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `attributes` | `--attribute 'a.download@href'` | Reads an attribute from every element a selector matches in the converted content, such as each download link's `href`. |
 
-Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector returns an error.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, `li:nth-child(2n)` or `h2 + p`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. Those return an error. parser doesn't keep `<html>`, `<head>` and `<body>` as elements, so name what is inside them: `main`, not `body > main`.
 
 ## Formats
 
@@ -96,7 +105,7 @@ Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>
 
 ## Errors
 
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid or out-of-range page range, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid or out-of-range page range, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

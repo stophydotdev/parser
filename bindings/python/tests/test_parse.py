@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from stophy_parser import (
+    Attributes,
     Chunk,
     Document,
     ErrorKind,
@@ -16,6 +17,8 @@ from stophy_parser import (
     Link,
     Ocr,
     ParseError,
+    Render,
+    page_links,
     parse,
 )
 
@@ -177,6 +180,29 @@ def test_an_unknown_format_name_is_a_value_error() -> None:
         parse(b"plain words", input_format="pdf2")
 
 
+def test_images_attributes_and_the_render_signal_reach_python() -> None:
+    document = parse(ARTICLE, base_url=BASE_URL, images="omit", attributes=[("article a", "href")])
+
+    assert document.images == ()
+    assert "![" not in document.pages[0].markdown
+    assert document.attributes == (
+        Attributes(selector="article a", attribute="href", values=("data/rain.csv",)),
+    )
+    assert document.pages[0].render is Render.NOT_NEEDED
+    assert document.truncated is False
+
+    shell = parse(b"<html><body><div id=app>Loading...</div><script src=app.js></script>")
+    assert shell.pages[0].render is Render.NEEDED
+
+
+def test_page_links_list_every_link_on_the_page() -> None:
+    assert page_links(ARTICLE, base_url=BASE_URL) == [
+        "https://news.example/",
+        "https://news.example/weather",
+        "https://news.example/2024/03/data/rain.csv",
+    ]
+
+
 def test_include_tags_takes_a_list_not_a_bare_selector() -> None:
     with pytest.raises(TypeError):
         parse(ARTICLE, include_tags="article")
@@ -189,7 +215,8 @@ def test_include_tags_takes_a_list_not_a_bare_selector() -> None:
         (lambda: parse(SAMPLE_PDF, pages=-1), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=(2, 1)), "invalid_page_range"),
         (lambda: parse(SAMPLE_PDF, pages=(1, 999)), "page_out_of_range"),
-        (lambda: parse(ARTICLE, include_tags=["a[href]"]), "invalid_selector"),
+        (lambda: parse(ARTICLE, include_tags=["a:hover"]), "invalid_selector"),
+        (lambda: parse(ARTICLE, max_output_bytes=64), "output_too_large"),
         (lambda: parse(b"{\\rtf1 " + b"{" * 5000), "too_large"),
         (lambda: parse(b"not a word document", input_format="docx"), "unreadable"),
         (lambda: parse(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"), "legacy_office"),

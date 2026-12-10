@@ -16,5 +16,5 @@ pub(in crate::formats) fn is_followable(href: &str) -> bool {
 
 /// Whether an image's source can be written as an address: not empty and not inline data.
 pub(super) fn is_addressable(source: &str) -> bool {
-    !source.is_empty() && !source.starts_with("data:")
+    !source.is_empty() && !super::srcset::is_data(source.as_bytes())
 }

@@ -38,13 +38,13 @@ fn include_and_exclude_selectors_choose_what_converts() {
     assert!(document.images.is_empty());
 
     let options = ParseOptions {
-        include_tags: vec!["div:first-child".into()],
+        include_tags: vec!["div:hover".into()],
         ..ParseOptions::default()
     };
     assert_eq!(
         parse(ARTICLE.as_bytes(), options),
         Err(ParseError::InvalidSelector {
-            selector: "div:first-child".into()
+            selector: "div:hover".into()
         })
     );
 }
