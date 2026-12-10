@@ -1,5 +1,5 @@
-use std::io::{BufRead, BufReader, Cursor, Read};
-use std::sync::atomic::AtomicU64;
+use std::io::{Cursor, Read};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use quick_xml::Reader;
 use quick_xml::events::Event;
@@ -9,7 +9,7 @@ use super::styles::Styles;
 use super::xml::{self, Body, Xml, attribute};
 use crate::ParseError;
 use crate::formats::Format;
-use crate::formats::ooxml::Limited;
+use crate::formats::ooxml::{Limited, MAX_RESERVED};
 
 /// Decompressed XML a package may contain, across all parts.
 const MAX_XML_BYTES: u64 = 512 << 20;
@@ -132,7 +132,7 @@ impl<'a> OdfFile<'a> {
         Some(Self::Flat(bytes))
     }
 
-    /// Streams the document's styles and then its content through `styles` and `body`.
+    /// Reads the document's styles and then its content through `styles` and `body`.
     pub(super) fn read(
         &mut self,
         styles: &mut Styles,
@@ -140,7 +140,7 @@ impl<'a> OdfFile<'a> {
     ) -> Result<(), ParseError> {
         match self {
             Self::Flat(bytes) => {
-                let mut xml: Xml<'_> = Reader::from_reader(Box::new(*bytes));
+                let mut xml: Xml<'_> = Reader::from_reader(*bytes);
                 xml::read(&mut xml, styles, body)
             }
             Self::Package { .. } => {
@@ -156,7 +156,10 @@ impl<'a> OdfFile<'a> {
         }
     }
 
-    /// Streams one part of a package and returns whether the package has it.
+    /// Reads one part of a package into memory and parses it through `styles` and `body`,
+    /// returning whether the package has it. A part whose declared size exceeds what is left of
+    /// the package's decompression budget is refused before it is read, and what it inflates to
+    /// counts against that budget.
     pub(super) fn part(
         &mut self,
         name: &str,
@@ -172,12 +175,19 @@ impl<'a> OdfFile<'a> {
         let file = archive
             .by_index(index)
             .map_err(|_| ParseError::InvalidOpenDocument)?;
-        let limited = Limited {
+        if file.size() > remaining.load(Ordering::Relaxed) {
+            return Err(ParseError::TooLarge);
+        }
+        let reserved =
+            usize::try_from(file.size()).map_or(MAX_RESERVED, |size| size.min(MAX_RESERVED));
+        let mut bytes = Vec::with_capacity(reserved);
+        Limited {
             inner: file,
             remaining,
-        };
-        let source: Box<dyn BufRead + '_> = Box::new(BufReader::with_capacity(1 << 16, limited));
-        xml::read(&mut Reader::from_reader(source), styles, body)?;
+        }
+        .read_to_end(&mut bytes)
+        .map_err(|error| xml::io_invalid(&error))?;
+        xml::read(&mut Reader::from_reader(bytes.as_slice()), styles, body)?;
         Ok(true)
     }
 
@@ -227,6 +237,21 @@ mod tests {
         if let OdfFile::Package { remaining, .. } = &document {
             remaining.store(100, std::sync::atomic::Ordering::Relaxed);
         }
+        let mut flow = super::super::flow::Flow::new(false);
+        let read = document.part("content.xml", &mut Styles::default(), &mut flow);
+        assert_eq!(read, Err(ParseError::TooLarge));
+    }
+
+    #[test]
+    fn refuses_a_part_whose_declared_size_exceeds_the_budget() {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("content.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, b"<a/>").unwrap();
+        let mut bytes = zip.finish().unwrap().into_inner();
+        let entry = bytes.windows(4).position(|w| w == b"PK\x01\x02").unwrap();
+        bytes[entry + 24..entry + 28].copy_from_slice(&(u32::MAX - 1).to_le_bytes());
+        let mut document = OdfFile::open(&bytes).unwrap();
         let mut flow = super::super::flow::Flow::new(false);
         let read = document.part("content.xml", &mut Styles::default(), &mut flow);
         assert_eq!(read, Err(ParseError::TooLarge));
