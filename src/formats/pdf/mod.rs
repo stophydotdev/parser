@@ -69,6 +69,11 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     Ok(extracted)
 }
 
+/// The number of pages in the page tree, without reading any page.
+pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
+    open(pdf)?.page_count().map_err(|error| open_error(&error))
+}
+
 /// Opens and unlocks a PDF. Every thread reading pages opens its own copy, because pdf_oxide
 /// returns different text from run to run when threads share one document. Rayon makes a copy
 /// for every piece it splits the pages into, and opening can take a second, so the pages split
