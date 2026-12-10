@@ -2,6 +2,7 @@ mod area;
 mod classify;
 mod clean;
 mod content;
+mod css;
 mod forum;
 mod kind;
 mod markdown;
@@ -76,8 +77,9 @@ pub(super) fn extract(
     let base = base.as_deref().or(base_url);
     let items = metadata::linked_items(&document);
     let metadata = metadata::metadata(&document, base, &items);
-    let mut selection = if !include.is_empty() {
-        selector::selection(&document, &include.matches(&document))
+    let family = (!include.is_empty() || !exclude.is_empty()).then(|| css::Family::of(&document));
+    let mut selection = if let Some(family) = family.as_ref().filter(|_| !include.is_empty()) {
+        selector::selection(&document, &include.matches(&document, family))
     } else if !only_main_content {
         content::Selection::whole(&document)
     } else {
@@ -85,8 +87,12 @@ pub(super) fn extract(
         let kind = kind::Kind::of(&document, &items, &addresses);
         content::select(&document, &content::stats(&document), kind)
     };
-    if !exclude.is_empty() {
-        for (removed, excluded) in selection.removed.iter_mut().zip(exclude.matches(&document)) {
+    if let Some(family) = family.as_ref().filter(|_| !exclude.is_empty()) {
+        for (removed, excluded) in selection
+            .removed
+            .iter_mut()
+            .zip(exclude.matches(&document, family))
+        {
             *removed |= excluded;
         }
     }

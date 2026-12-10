@@ -34,6 +34,9 @@ brotli-decompressor = "=6.3.0"
 chardetng = "=1.0.0"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 ruzstd = { version = "=0.9.1", default-features = false, features = ["std"] }
+selectors = "0.43.0"
+cssparser = "0.38.0"
+precomputed-hash = "0.1.1"
 
 [[bench]]
 name = "extraction"

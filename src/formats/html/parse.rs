@@ -52,6 +52,11 @@ impl Node {
         let tag = Tag::from_name(name);
         tag == self.tag && (tag != Tag::Other || self.name == name_hash(name))
     }
+
+    /// Whether both elements have the same tag name.
+    pub(super) fn same_name(&self, other: &Node) -> bool {
+        self.tag == other.tag && self.name == other.name
+    }
 }
 
 /// A parsed page: nodes in document order, so every subtree is a contiguous range.
@@ -70,8 +75,11 @@ pub(super) struct Document {
     pub json_ld: Vec<Span>,
     /// `itemtype` of each microdata item that is not a property of another, in document order.
     pub item_types: Vec<Span>,
-    /// `class` and `id` of each node, recorded only when selectors need them.
-    pub names: Vec<(Span, Span)>,
+    /// Each node's attributes as a range of [`Document::attributes`], recorded only when
+    /// selectors need them.
+    pub attribute_ranges: Vec<(u32, u32)>,
+    /// Attribute names, in lowercase, and values of every element, node after node.
+    pub attributes: Vec<(Span, Span)>,
 }
 
 impl Document {
@@ -80,15 +88,35 @@ impl Document {
             .get(span.start as usize..span.end as usize)
             .unwrap_or_default()
     }
+
+    /// The attributes recorded for a node, as names and values.
+    pub(super) fn attributes_of(&self, index: usize) -> impl Iterator<Item = (&str, &str)> {
+        let (start, end) = self
+            .attribute_ranges
+            .get(index)
+            .copied()
+            .unwrap_or_default();
+        self.attributes
+            .get(start as usize..end as usize)
+            .unwrap_or_default()
+            .iter()
+            .map(|&(name, value)| (self.str(name), self.str(value)))
+    }
+
+    /// The value of a recorded attribute, by its lowercase name.
+    pub(super) fn attribute(&self, index: usize, wanted: &str) -> Option<&str> {
+        self.attributes_of(index)
+            .find_map(|(name, value)| (name == wanted).then_some(value))
+    }
 }
 
 const MAX_DEPTH: usize = 400;
 /// `<meta>` and `<link>` tags kept per page, so a page of tags cannot grow the metadata.
 const MAX_HEAD_TAGS: usize = 512;
 
-/// Parses a page. With `record_names`, keeps each element's `class` and `id` in
-/// [`Document::names`] for selector matching.
-pub(super) fn parse(html: &str, record_names: bool) -> Document {
+/// Parses a page. With `record_attributes`, keeps every element's attributes in
+/// [`Document::attributes`] for selector matching.
+pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
     let mut parser = Parser {
         html,
         src: html.as_bytes(),
@@ -102,9 +130,10 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
             head_links: Vec::new(),
             json_ld: Vec::new(),
             item_types: Vec::new(),
-            names: Vec::new(),
+            attribute_ranges: Vec::new(),
+            attributes: Vec::new(),
         },
-        record_names,
+        record_attributes,
         stack: vec![0],
         dropped: 0,
         preformatted: 0,
@@ -120,11 +149,8 @@ pub(super) fn parse(html: &str, record_names: bool) -> Document {
         label: Span::default(),
         name: 0,
     });
-    if record_names {
-        parser
-            .document
-            .names
-            .push((Span::default(), Span::default()));
+    if record_attributes {
+        parser.document.attribute_ranges.push((0, 0));
     }
     parser.run();
     while parser.stack.len() > 1 {
@@ -139,7 +165,7 @@ struct Parser<'a> {
     html: &'a str,
     src: &'a [u8],
     document: Document,
-    record_names: bool,
+    record_attributes: bool,
     stack: Vec<u32>,
     dropped: usize,
     preformatted: usize,
@@ -172,6 +198,8 @@ struct Attributes {
     lang: Option<(usize, usize)>,
     kind: Option<(usize, usize)>,
     hidden: bool,
+    /// Every attribute's name and value as byte ranges, collected only when they are recorded.
+    all: Vec<((usize, usize), (usize, usize))>,
 }
 
 fn is_space(byte: u8) -> bool {
@@ -290,6 +318,9 @@ impl Parser<'_> {
                     }
                     value = (start, at);
                 }
+            }
+            if self.record_attributes {
+                attributes.all.push(((name_start, name_start + attribute.len()), value));
             }
             attributes.record(attribute, value);
         }
@@ -509,8 +540,9 @@ impl Parser<'_> {
             label: Span::default(),
             name: 0,
         });
-        if self.record_names {
-            self.document.names.push((Span::default(), Span::default()));
+        if self.record_attributes {
+            let at = self.document.attributes.len() as u32;
+            self.document.attribute_ranges.push((at, at));
         }
     }
 
@@ -628,12 +660,8 @@ impl Parser<'_> {
             flags |= DROPPED;
         }
         let (value, label) = self.values(tag, attributes);
-        if self.record_names {
-            let mut decode = |range: Option<(usize, usize)>| {
-                range.map_or_else(Span::default, |(start, end)| self.decoded(start, end, true))
-            };
-            let names = (decode(attributes.class), decode(attributes.id));
-            self.document.names.push(names);
+        if self.record_attributes {
+            self.record(attributes);
         }
         let index = self.document.nodes.len() as u32;
         self.document.nodes.push(Node {
@@ -662,6 +690,18 @@ impl Parser<'_> {
                 _ => {}
             }
         }
+    }
+
+    fn record(&mut self, attributes: &Attributes) {
+        let first = self.document.attributes.len() as u32;
+        for &((name_start, name_end), (start, end)) in &attributes.all {
+            let name = self.decoded(name_start, name_end, true);
+            self.document.text[name.start as usize..name.end as usize].make_ascii_lowercase();
+            let value = self.decoded(start, end, true);
+            self.document.attributes.push((name, value));
+        }
+        let last = self.document.attributes.len() as u32;
+        self.document.attribute_ranges.push((first, last));
     }
 
     fn values(&mut self, tag: Tag, attributes: &Attributes) -> (Span, Span) {
