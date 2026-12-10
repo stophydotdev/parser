@@ -329,11 +329,20 @@ fn splits_pages_at_explicit_breaks_and_selects_ranges() {
             .collect::<Vec<_>>(),
         [2, 3]
     );
+    let past_the_end = parse(
+        document.as_bytes(),
+        ParseOptions {
+            pages: Some(2..=4),
+            ..ParseOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(past_the_end.pages.len(), 2);
     assert_eq!(
         parse(
             document.as_bytes(),
             ParseOptions {
-                pages: Some(2..=4),
+                pages: Some(4..=4),
                 ..ParseOptions::default()
             }
         ),

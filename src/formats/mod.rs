@@ -234,16 +234,36 @@ fn one_page(options: ParseOptions, markdown: String) -> Result<Document, ParseEr
     Ok(Document::new(1, vec![Page::new(1, markdown)]))
 }
 
-/// The pages to convert out of `total`: the requested range, or every page.
+/// The pages to convert out of `total`: the requested range up to the last page, or every
+/// page. Only a range that starts past the last page is out of range.
 fn wanted(
     pages: Option<RangeInclusive<usize>>,
     total: usize,
 ) -> Result<RangeInclusive<usize>, ParseError> {
     match pages {
-        Some(range) if *range.end() > total => Err(ParseError::PageOutOfRange {
-            page: *range.end(),
+        Some(range) if *range.start() > total => Err(ParseError::PageOutOfRange {
+            page: *range.start(),
             total_pages: total,
         }),
-        range => Ok(range.unwrap_or(1..=total)),
+        Some(range) => Ok(*range.start()..=(*range.end()).min(total)),
+        None => Ok(1..=total),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_past_the_last_page_stops_there() {
+        assert_eq!(wanted(Some(2..=9), 3), Ok(2..=3));
+        assert_eq!(wanted(None, 3), Ok(1..=3));
+        assert_eq!(
+            wanted(Some(4..=9), 3),
+            Err(ParseError::PageOutOfRange {
+                page: 4,
+                total_pages: 3
+            })
+        );
     }
 }

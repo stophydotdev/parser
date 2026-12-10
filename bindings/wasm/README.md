@@ -47,7 +47,7 @@ await parse(bytes, { inputFormat: "csv" });
 
 | Option | Type | Effect |
 |---|---|---|
-| `pages` | `{ start: number; end: number }` | Converts only this page range. Pages count from 1 and the range includes both ends. |
+| `pages` | `{ start: number; end: number }` | Converts only this page range. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
 | `inputFormat` | `Format` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
 | `contentType` | `string` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
 | `formats` | `OutputFormat[]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.rawHtml`. Markdown, links and images always come back. |
@@ -61,7 +61,7 @@ Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>
 
 ## Errors
 
-`parse` rejects with an `Error` when it cannot convert a document. The message says why, for example `page 9 is outside a document with 6 pages`. The causes are an unreadable document, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a page range outside the document, a document over the size, nesting or decompression limits, an unknown option or format, and an unsupported selector.
+`parse` rejects with an `Error` when it cannot convert a document. The message says why, for example `page 9 is outside a document with 6 pages`. The causes are an unreadable document, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a page range that starts after the last page, a document over the size, nesting or decompression limits, an unknown option or format, and an unsupported selector.
 
 ## Types
 

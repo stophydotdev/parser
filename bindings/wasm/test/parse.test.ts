@@ -143,7 +143,7 @@ test("bad options and unreadable documents reject with the reason", async () => 
   await assert.rejects(parse(pdf, { pages: { start: 3, end: 2 } }), /page range must be nonempty/);
   await assert.rejects(
     parse(pdf, { pages: { start: 200, end: 201 } }),
-    /page 201 is outside a document with 101 pages/,
+    /page 200 is outside a document with 101 pages/,
   );
   // @ts-expect-error
   await assert.rejects(parse(pdf, { inputFormat: "doc" }), /unknown variant `doc`/);
