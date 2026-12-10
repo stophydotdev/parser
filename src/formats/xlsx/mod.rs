@@ -37,7 +37,7 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 
 /// Converts each visible worksheet, in workbook order, to one page.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages, .. } = options;
+    let ParseOptions { pages, stop, .. } = options;
     let mut package = Package::open(bytes, Kind::Xlsx)?;
     let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
     let relationships = package.relationships(&part)?;
@@ -81,8 +81,10 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         strings: &strings,
         styles: &styles,
         date1904: workbook.date1904,
+        stop: stop.as_ref(),
     };
     let convert = |package: &mut Package<'_>, budget: &mut Budget, number: usize| {
+        crate::stop::check(context.stop)?;
         let (name, path) = sheets[number - 1];
         let sheet = match package.xml(path)? {
             Some(mut xml) => sheet::read(&mut xml, &context, budget)?,

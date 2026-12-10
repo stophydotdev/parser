@@ -5,10 +5,10 @@ use super::package::OdfFile;
 use super::styles::Styles;
 use super::xml::{Body, attribute, length};
 use super::{Paged, Pages};
-use crate::ParseError;
 use crate::formats::pptx::order::reading_order;
 use crate::formats::pptx::slide::Rect;
 use crate::model::Block;
+use crate::{ParseError, Stop};
 
 /// Shapes a slide may hold.
 const MAX_SHAPES: usize = 10_000;
@@ -19,9 +19,10 @@ pub(super) fn read(
     document: &mut OdfFile<'_>,
     styles: &mut Styles,
     wanted: Pages,
+    stop: Option<&Stop>,
 ) -> Result<Paged, ParseError> {
     let mut flow = Flow::new(false);
-    flow.charts = charts(document)?;
+    flow.charts = charts(document, stop)?;
     let mut slides = Slides {
         flow,
         wanted,
@@ -30,7 +31,7 @@ pub(super) fn read(
         stack: Vec::new(),
         slide: None,
     };
-    document.read(styles, &mut slides)?;
+    document.read(styles, &mut slides, stop)?;
     Ok(Paged {
         total: slides.total,
         pages: slides.pages,

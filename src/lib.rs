@@ -26,10 +26,12 @@ mod references;
 mod render;
 mod sections;
 mod split;
+mod stop;
 
 pub use formats::{Format, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
 pub use output::{Attributes, Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
+pub use stop::Stop;
 
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
@@ -171,4 +173,7 @@ pub enum ParseError {
     InvalidSelector { selector: String },
     #[error("output would exceed {max_output_bytes} bytes")]
     OutputTooLarge { max_output_bytes: usize },
+    /// [`ParseOptions::stop`] was set before the parse finished.
+    #[error("parse was stopped")]
+    Stopped,
 }

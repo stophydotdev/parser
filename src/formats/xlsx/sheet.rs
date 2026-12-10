@@ -7,6 +7,7 @@ use super::strings::{SharedStrings, push_clean};
 use super::styles::{Look, Styles};
 use super::xml::{truthy, xml_error};
 use super::{Budget, ParseError};
+use crate::Stop;
 use crate::formats::ooxml::{Xml, attr, push_reference};
 
 const MAX_COLUMNS: u32 = 16_384;
@@ -50,6 +51,7 @@ pub(super) struct Context<'a> {
     pub strings: &'a SharedStrings,
     pub styles: &'a Styles,
     pub date1904: bool,
+    pub stop: Option<&'a Stop>,
 }
 
 #[derive(Clone, Copy)]
@@ -101,6 +103,7 @@ pub(super) fn read(
             Event::Empty(element) => state.open(&element, true),
             Event::End(element) => match element.local_name().as_ref() {
                 "c" => state.close_cell(context, budget)?,
+                "row" => crate::stop::check(context.stop)?,
                 "v" | "t" => state.capture = false,
                 "rPh" => state.phonetic = false,
                 _ => {}

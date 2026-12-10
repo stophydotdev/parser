@@ -33,6 +33,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     let wanted = super::wanted(options.pages, chapters.len())?;
     let pages = wanted
         .map(|number| {
+            crate::stop::check(options.stop.as_ref())?;
             let path = chapters.get(number - 1).ok_or(ParseError::InvalidEpub)?;
             let xhtml = part(&mut archive, path, &remaining)?;
             let blocks = html::fragment(&decode::html_text(&xhtml, None));

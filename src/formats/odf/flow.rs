@@ -7,10 +7,10 @@ use super::package::OdfFile;
 use super::styles::{LIST_LEVELS, ListStyle, Marker, NumberFormat, Styles};
 use super::xml::{Body, attribute, count};
 use super::{Budget, budget};
-use crate::ParseError;
 use crate::formats::rtf::pages::is_heading_like;
 use crate::model::{Block, ListItem};
 use crate::render::{self, Emphasis, Inline};
+use crate::{ParseError, Stop};
 
 /// Rows and columns a single table cell may repeat into.
 const MAX_REPEAT: u32 = 1024;
@@ -972,14 +972,15 @@ fn ignored(name: &str) -> bool {
 /// The charts embedded in a document, each as its title and data table, by object name.
 pub(super) fn charts(
     document: &mut OdfFile<'_>,
+    stop: Option<&Stop>,
 ) -> Result<HashMap<String, Vec<Block>>, ParseError> {
     let mut charts = HashMap::new();
     for object in document.objects() {
         let mut chart = Chart(Flow::new(false));
         let path = format!("{object}/content.xml");
-        match document.part(&path, &mut Styles::default(), &mut chart) {
+        match document.part(&path, &mut Styles::default(), &mut chart, stop) {
             Ok(_) => {}
-            Err(ParseError::TooLarge) => return Err(ParseError::TooLarge),
+            Err(error @ (ParseError::TooLarge | ParseError::Stopped)) => return Err(error),
             Err(_) => continue,
         }
         let (blocks, ..) = chart.0.take();

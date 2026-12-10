@@ -78,6 +78,7 @@ All options are optional and mean the same in every language.
 | `images` | `images` | `--images omit` | How web pages write images. `link`, the default, writes `![alt](address)` for images with an address. `inline` also keeps inline `data:` images. `omit` leaves images out. |
 | `max_output_bytes` | `maxOutputBytes` | `--max-output-bytes N` | Fails with an error once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `attributes` | `--attribute 'a.download@href'` | Reads an attribute from every element a selector matches in the converted content, such as each download link's `href`. |
+| `stop` | | | Rust only. A `Stop` that ends the parse partway with `ParseError::Stopped` once you call `stop()` on a clone of it, from any thread. Use it for deadlines and for clients that go away. |
 
 Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, `li:nth-child(2n)` or `h2 + p`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. Those return an error. parser doesn't keep `<html>`, `<head>` and `<body>` as elements, so name what is inside them: `main`, not `body > main`.
 
@@ -105,7 +106,7 @@ Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as 
 
 ## Errors
 
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, an unreadable document, and a parse stopped through the `stop` option. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

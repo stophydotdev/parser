@@ -1,4 +1,4 @@
-use crate::Format;
+use crate::{Format, Stop};
 
 /// How to parse a document. The names follow the Stophy API's `parse`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -43,6 +43,9 @@ pub struct ParseOptions {
     /// Attribute values to read from a web page's converted content, such as every `href`
     /// that `a.download` matches. Each comes back in [`crate::Document::attributes`].
     pub attributes: Vec<AttributeQuery>,
+    /// Stops the parse partway with [`crate::ParseError::Stopped`] once the caller calls
+    /// [`Stop::stop`] on a clone of it.
+    pub stop: Option<Stop>,
 }
 
 /// How web pages write images into the Markdown.
@@ -85,6 +88,7 @@ impl Default for ParseOptions {
             images: Images::Link,
             max_output_bytes: None,
             attributes: Vec::new(),
+            stop: None,
         }
     }
 }

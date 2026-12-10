@@ -12,12 +12,13 @@ use rayon::prelude::*;
 use crate::{Document, Ocr, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages, .. } = options;
+    let ParseOptions { pages, stop, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
     let pages = super::wanted(pages, total_pages)?;
 
     let read = |document: &PdfDocument, number: usize| {
+        crate::stop::check(stop.as_ref())?;
         let failed = |error: Error| match error {
             Error::EncryptedPdf => ParseError::Protected,
             _ => ParseError::PageFailed { page: number },
