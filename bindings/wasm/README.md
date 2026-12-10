@@ -56,12 +56,15 @@ await parse(bytes, { inputFormat: "csv" });
 | `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunkChars` | `number` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `maxOutputBytes` | `number` | Rejects once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `{ selector: string; attribute: string }[]` | Reads an attribute from every element a selector matches in the converted content, into `document.attributes`. |
 
-Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`. Any other selector rejects.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, which reject.
 
 ## Errors
 
-`parse` rejects with an `Error` when it cannot convert a document. The message says why, for example `page 9 is outside a document with 6 pages`. The causes are an unreadable document, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a page range outside the document, a document over the size, nesting or decompression limits, an unknown option or format, and an unsupported selector.
+`parse` rejects with an `Error` when it cannot convert a document. The message says why, for example `page 9 is outside a document with 6 pages`. The causes are an unreadable document, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a page range outside the document, a document over the size, nesting or decompression limits, output over `maxOutputBytes`, an unknown option or format, and an unsupported selector.
 
 ## Types
 
@@ -76,6 +79,8 @@ interface Document {
   images: Image[];      // each image address in the Markdown once
   outline: Heading[];
   chunks?: Chunk[];     // present when `chunkChars` is set
+  attributes?: { selector: string; attribute: string; values: string[] }[];
+  truncated: boolean;   // a limit left out part of the document
 }
 
 interface Page {
@@ -84,6 +89,7 @@ interface Page {
   html?: string;        // present when `formats` has "html"
   rawHtml?: string;     // present when `formats` has "rawHtml"
   ocr?: "needed";       // a scanned PDF page, with images but no text
+  render?: "needed";    // a web page that needs a browser to show its content
 }
 
 interface Metadata {

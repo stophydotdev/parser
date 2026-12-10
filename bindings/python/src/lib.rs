@@ -2,7 +2,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
-use stophy_parser::{ParseError, ParseOptions};
+use stophy_parser::{AttributeQuery, ParseError, ParseOptions};
 
 mod python {
     pyo3::import_exception!(stophy_parser, ParseError);
@@ -12,13 +12,13 @@ mod python {
 #[pymodule]
 mod _native {
     #[pymodule_export]
-    use super::parse;
+    use super::{page_links, parse};
 }
 
 /// Converts a document and returns it as the JSON the library serializes. The
 /// `stophy_parser` package wraps it with typed arguments and results.
 #[pyfunction]
-#[pyo3(signature = (data, *, pages, input_format, content_type, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars))]
+#[pyo3(signature = (data, *, pages, input_format, content_type, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars, images, max_output_bytes, attributes))]
 #[expect(
     clippy::too_many_arguments,
     reason = "one argument per keyword of the Python `parse`"
@@ -39,6 +39,9 @@ fn parse(
     include_tags: Vec<String>,
     exclude_tags: Vec<String>,
     chunk_chars: Option<usize>,
+    images: &str,
+    max_output_bytes: Option<usize>,
+    attributes: Vec<(String, String)>,
 ) -> PyResult<String> {
     let options = ParseOptions {
         pages: pages.map(|(start, end)| page_number(start)..=page_number(end)),
@@ -53,11 +56,27 @@ fn parse(
         include_tags,
         exclude_tags,
         chunk_chars,
+        images: named(images)?,
+        max_output_bytes,
+        attributes: attributes
+            .into_iter()
+            .map(|(selector, attribute)| AttributeQuery {
+                selector,
+                attribute,
+            })
+            .collect(),
     };
     py.detach(|| {
         let document = stophy_parser::parse(data, options).map_err(|error| parse_error(&error))?;
         serde_json::to_string(&document).map_err(|error| PyValueError::new_err(error.to_string()))
     })
+}
+
+/// Every link on a web page, resolved, without fragments, each once, in page order.
+#[pyfunction]
+#[pyo3(signature = (data, *, base_url))]
+fn page_links(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
+    py.detach(|| stophy_parser::page_links(data, base_url).map_err(|error| parse_error(&error)))
 }
 
 /// The library value with this name, such as the `Format` `"csv"` or the `OutputFormat`
@@ -84,6 +103,7 @@ fn parse_error(error: &ParseError) -> PyErr {
         ParseError::LegacyOffice => "legacy_office",
         ParseError::TooLarge => "too_large",
         ParseError::InvalidSelector { .. } => "invalid_selector",
+        ParseError::OutputTooLarge { .. } => "output_too_large",
         _ => "unreadable",
     };
     python::ParseError::new_err((kind, error.to_string()))

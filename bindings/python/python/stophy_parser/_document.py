@@ -17,6 +17,17 @@ class Ocr(str, Enum):
     does. Its Markdown is empty until OCR reads the images."""
 
 
+class Render(str, Enum):
+    """Whether a web page needs a browser to show its content, judged from its HTML. Every
+    other page is `NOT_NEEDED`."""
+
+    NOT_NEEDED = "notNeeded"
+    """The Markdown holds what the page shows, or the page shows nothing either way."""
+    NEEDED = "needed"
+    """The page has scripts but no readable text outside them, beyond a "Loading..." notice:
+    a JavaScript application that builds its content in the browser."""
+
+
 @dataclass(frozen=True)
 class Page:
     """One page of Markdown."""
@@ -29,6 +40,7 @@ class Page:
     raw_html: str | None
     """The web page's HTML as it was sent, when `formats` has `"rawHtml"`."""
     ocr: Ocr
+    render: Render
 
 
 @dataclass(frozen=True)
@@ -77,10 +89,20 @@ class Link:
 @dataclass(frozen=True)
 class Image:
     """An image in the converted content, once per address, in the order it first appears.
-    Inline `data:` images and embedded office images have no address and are left out."""
+    Embedded office images have no address and are left out, and so are inline `data:` images
+    unless `images` is `"inline"`."""
 
     url: str
     alt: str
+
+
+@dataclass(frozen=True)
+class Attributes:
+    """The values of one `attributes` query, in document order."""
+
+    selector: str
+    attribute: str
+    values: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -120,6 +142,10 @@ class Document:
     """Every heading of the Markdown with its page."""
     chunks: tuple[Chunk, ...]
     """The Markdown in pieces, when `chunk_chars` asks for them."""
+    attributes: tuple[Attributes, ...]
+    """Values read for `attributes`, one entry per query, in its order."""
+    truncated: bool
+    """Whether a limit left out part of the document. Pages outside `pages` do not count."""
 
 
 def document_from_json(text: str) -> Document:
@@ -133,6 +159,7 @@ def document_from_json(text: str) -> Document:
                 html=page.get("html"),
                 raw_html=page.get("rawHtml"),
                 ocr=Ocr(page.get("ocr", Ocr.NOT_NEEDED.value)),
+                render=Render(page.get("render", Render.NOT_NEEDED.value)),
             )
             for page in document["pages"]
         ),
@@ -152,6 +179,15 @@ def document_from_json(text: str) -> Document:
             )
             for chunk in document.get("chunks", ())
         ),
+        attributes=tuple(
+            Attributes(
+                selector=found["selector"],
+                attribute=found["attribute"],
+                values=tuple(found["values"]),
+            )
+            for found in document.get("attributes", ())
+        ),
+        truncated=document["truncated"],
     )
 
 

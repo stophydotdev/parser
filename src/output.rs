@@ -96,7 +96,8 @@ pub struct Link {
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 pub struct Image {
-    /// The address, resolved against the base URL. Inline `data:` images are left out.
+    /// The address, resolved against the base URL. Inline `data:` images are left out, unless
+    /// [`crate::Images::Inline`] keeps them.
     pub url: String,
     pub alt: String,
 }

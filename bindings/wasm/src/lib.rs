@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
+use stophy_parser::{AttributeQuery, Format, Images, OutputFormat, ParseOptions, parse};
 use wasm_bindgen::prelude::*;
 
 /// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,
@@ -23,6 +23,9 @@ struct Options {
     include_tags: Vec<String>,
     exclude_tags: Vec<String>,
     chunk_chars: Option<usize>,
+    images: Images,
+    max_output_bytes: Option<usize>,
+    attributes: Vec<AttributeQuery>,
 }
 
 #[derive(Deserialize)]
@@ -44,6 +47,9 @@ impl From<Options> for ParseOptions {
             include_tags: options.include_tags,
             exclude_tags: options.exclude_tags,
             chunk_chars: options.chunk_chars,
+            images: options.images,
+            max_output_bytes: options.max_output_bytes,
+            attributes: options.attributes,
         }
     }
 }
@@ -55,7 +61,7 @@ mod tests {
     #[test]
     fn reads_every_option_the_typescript_type_names() {
         let options: ParseOptions = serde_json::from_str::<Options>(
-            r#"{"pages":{"start":2,"end":4},"inputFormat":"mhtml","contentType":"text/html; charset=koi8-r","baseUrl":"https://a.example/","formats":["markdown","html","rawHtml","links","images"],"onlyMainContent":false,"includeTags":["article"],"excludeTags":["nav"],"chunkChars":1500}"#,
+            r#"{"pages":{"start":2,"end":4},"inputFormat":"mhtml","contentType":"text/html; charset=koi8-r","baseUrl":"https://a.example/","formats":["markdown","html","rawHtml","links","images"],"onlyMainContent":false,"includeTags":["article"],"excludeTags":["nav"],"chunkChars":1500,"images":"omit","maxOutputBytes":4096,"attributes":[{"selector":"a.pdf","attribute":"href"}]}"#,
         )
         .unwrap()
         .into();
@@ -77,6 +83,12 @@ mod tests {
                 include_tags: vec!["article".to_owned()],
                 exclude_tags: vec!["nav".to_owned()],
                 chunk_chars: Some(1500),
+                images: Images::Omit,
+                max_output_bytes: Some(4096),
+                attributes: vec![AttributeQuery {
+                    selector: "a.pdf".to_owned(),
+                    attribute: "href".to_owned(),
+                }],
             }
         );
         assert!(serde_json::from_str::<Options>(r#"{"page":1}"#).is_err());

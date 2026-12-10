@@ -59,8 +59,13 @@ All options are keyword arguments.
 | `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
 
-Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>`.
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`.
+
+`page_links(data, base_url=None)` lists every link on a web page, not only those in the main content, for following links as a crawler does: resolved, without fragments, each once.
 
 ## Errors
 
@@ -74,7 +79,8 @@ Selectors accept element names, `*`, `#id` and `.class`, joined by spaces and `>
 | `protected` | the PDF or Office file needs a password or forbids text extraction |
 | `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |
 | `too_large` | the document is over the size, nesting or decompression limits |
-| `invalid_selector` | a selector in `include_tags` or `exclude_tags` is not supported |
+| `invalid_selector` | a selector in `include_tags`, `exclude_tags` or `attributes` is not supported |
+| `output_too_large` | the parsed page or the returned text would pass `max_output_bytes` |
 | `unreadable` | the bytes are not a readable document of their format |
 
 ```python
@@ -101,6 +107,8 @@ class Document:
     images: tuple[Image, ...]       # each image address in the Markdown once
     outline: tuple[Heading, ...]
     chunks: tuple[Chunk, ...]       # empty unless `chunk_chars` is set
+    attributes: tuple[Attributes, ...]  # one per `attributes` query
+    truncated: bool                 # a limit left out part of the document
 
 class Page:
     number: int                     # the PDF page, page break, slide or sheet, counting from 1
@@ -108,6 +116,7 @@ class Page:
     html: str | None                # set when `formats` has "html"
     raw_html: str | None            # set when `formats` has "rawHtml"
     ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, else Ocr.NOT_NEEDED
+    render: Render                  # Render.NEEDED for a web page that needs a browser
 
 class Metadata:
     title: str | None

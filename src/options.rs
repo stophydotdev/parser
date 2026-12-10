@@ -22,7 +22,8 @@ pub struct ParseOptions {
     /// CSS selectors for the parts of a web page to convert, such as `article`,
     /// `#content > .post` or `div[data-role=body]:not(.ad)`. When any is set, they replace
     /// main-content detection. Any selector a browser's `querySelectorAll` accepts works,
-    /// except pseudo-classes that depend on state, such as `:hover`.
+    /// except pseudo-classes that depend on state, such as `:hover`. `<html>`, `<head>` and
+    /// `<body>` are not elements here, so `main` matches where `body > main` does not.
     pub include_tags: Vec<String>,
     /// CSS selectors for parts of a web page to leave out, such as `.sidebar` or `nav`, in
     /// the same syntax as [`ParseOptions::include_tags`].

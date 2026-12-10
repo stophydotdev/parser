@@ -47,12 +47,24 @@ export type ParseOptions = {
   formats?: OutputFormat[];
   /** Converts only a web page's main content. `true` by default. */
   onlyMainContent?: boolean;
-  /** CSS selectors for the parts of a web page to convert. They replace main-content detection. */
+  /**
+   * CSS selectors for the parts of a web page to convert. They replace main-content detection.
+   * Any selector `querySelectorAll` accepts works, except pseudo-classes that depend on state.
+   */
   includeTags?: string[];
   /** CSS selectors for parts of a web page to leave out. */
   excludeTags?: string[];
   /** Also splits the Markdown into `chunks` of at most this many characters. */
   chunkChars?: number;
+  /**
+   * How web pages write images: `link` (the default) writes `![alt](address)`, `inline` also
+   * keeps inline `data:` images, and `omit` leaves images out.
+   */
+  images?: "link" | "inline" | "omit";
+  /** Rejects once the parsed page or the returned text would pass this many bytes. */
+  maxOutputBytes?: number;
+  /** Attribute values to read from a web page's converted content, by CSS selector. */
+  attributes?: { selector: string; attribute: string }[];
 };
 
 export type Page = {
@@ -64,6 +76,8 @@ export type Page = {
   rawHtml?: string;
   /** Present when the page needs OCR to be read. */
   ocr?: "needed";
+  /** Present when a web page is a JavaScript application that needs a browser to show it. */
+  render?: "needed";
 };
 
 export type Metadata = {
@@ -109,4 +123,8 @@ export type Document = {
   outline: Heading[];
   /** Present when `chunkChars` asks for chunks. */
   chunks?: Chunk[];
+  /** Values read for `attributes`, one entry per query, in its order. */
+  attributes?: { selector: string; attribute: string; values: string[] }[];
+  /** Whether a limit left out part of the document. Pages outside `pages` do not count. */
+  truncated: boolean;
 };

@@ -16,6 +16,7 @@ from typing import Literal
 
 from . import _native
 from ._document import (
+    Attributes,
     Chunk,
     Document,
     Heading,
@@ -25,16 +26,19 @@ from ._document import (
     MetaTag,
     Ocr,
     Page,
+    Render,
     document_from_json,
 )
 
 __all__ = [
+    "Attributes",
     "Chunk",
     "Document",
     "ErrorKind",
     "Format",
     "Heading",
     "Image",
+    "Images",
     "Link",
     "MetaTag",
     "Metadata",
@@ -42,6 +46,8 @@ __all__ = [
     "OutputFormat",
     "Page",
     "ParseError",
+    "Render",
+    "page_links",
     "parse",
 ]
 
@@ -78,6 +84,10 @@ class Format(str, Enum):
 OutputFormat = Literal["markdown", "html", "rawHtml", "links", "images"]
 """A result to return, by the name the Stophy API gives it."""
 
+Images = Literal["link", "inline", "omit"]
+"""How web pages write images into the Markdown: `"link"` writes `![alt](address)` for images
+with an address, `"inline"` also keeps inline `data:` images, and `"omit"` leaves images out."""
+
 ErrorKind = Literal[
     "invalid_page_range",
     "page_out_of_range",
@@ -86,6 +96,7 @@ ErrorKind = Literal[
     "legacy_office",
     "too_large",
     "invalid_selector",
+    "output_too_large",
     "unreadable",
 ]
 
@@ -102,7 +113,9 @@ class ParseError(ValueError):
       `.ppt`), which converts once saved as `.docx`, `.xlsx` or `.pptx`.
     - `too_large`: the document exceeds the size, nesting or decompression limits for safe
       extraction.
-    - `invalid_selector`: a selector in `include` or `exclude` is not supported.
+    - `invalid_selector`: a selector in `include_tags`, `exclude_tags` or `attributes` is not
+      supported.
+    - `output_too_large`: the parsed page or the returned text would pass `max_output_bytes`.
     - `unreadable`: the bytes are not a readable document of their format.
     """
 
@@ -128,6 +141,9 @@ def parse(
     include_tags: Sequence[str] = (),
     exclude_tags: Sequence[str] = (),
     chunk_chars: int | None = None,
+    images: Images = "link",
+    max_output_bytes: int | None = None,
+    attributes: Sequence[tuple[str, str]] = (),
 ) -> Document:
     """Converts a document to Markdown, one page at a time.
 
@@ -149,8 +165,15 @@ def parse(
     - `exclude_tags`: CSS selectors for parts of a web page to leave out, such as `.sidebar`.
     - `chunk_chars`: also splits the Markdown into `Document.chunks` of at most this many
       characters, starting a new chunk at every heading.
+    - `images`: how web pages write images: `"link"` (the default), `"inline"` to keep
+      inline `data:` images, or `"omit"` to leave images out.
+    - `max_output_bytes`: refuses with `output_too_large` once the parsed page or the returned
+      text would pass this many bytes.
+    - `attributes`: `(selector, attribute)` pairs to read from a web page's converted content,
+      such as `("a.download", "href")`. Each comes back in `Document.attributes`.
 
-    Selectors take element names, `*`, `#id` and `.class`, joined by spaces and `>`. Raises
+    Selectors take any CSS selector a browser's `querySelectorAll` accepts, except
+    pseudo-classes that depend on state, such as `:hover`. Raises
     `ParseError` when the document cannot be converted, and `ValueError` for an unknown
     format or output format name. Runs without holding the GIL, so threads convert documents in parallel.
     """
@@ -170,5 +193,22 @@ def parse(
             include_tags=include_tags,
             exclude_tags=exclude_tags,
             chunk_chars=chunk_chars,
+            images=images,
+            max_output_bytes=max_output_bytes,
+            attributes=[(selector, attribute) for selector, attribute in attributes],
         )
     )
+
+
+def page_links(
+    data: bytes | bytearray | memoryview | str | os.PathLike[str],
+    *,
+    base_url: str | None = None,
+) -> list[str]:
+    """Every `<a href>` and `<area href>` on a web page, for following links as a crawler does,
+    whether or not they are in the main content. Each comes back once, in page order, resolved
+    against the page's `<base href>` and then `base_url`, without its `#fragment`. Jumps within
+    the page and `javascript:` links are left out."""
+    if isinstance(data, (str, os.PathLike)):
+        data = Path(data).read_bytes()
+    return _native.page_links(bytes(data), base_url=base_url)

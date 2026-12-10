@@ -4,7 +4,7 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};
 
-use stophy_parser::{Format, OutputFormat, ParseOptions, parse};
+use stophy_parser::{AttributeQuery, Format, Images, OutputFormat, ParseOptions, parse};
 
 const USAGE: &str = "usage: parser [options] <file | ->
 
@@ -26,6 +26,10 @@ options:
   --base-url <url>              web page address, for resolving relative links and images
   --chunks <chars>              also split into cited chunks of at most that many characters (shown
                                 with --json)
+  --images <mode>               link (default), inline to keep data: images, or omit
+  --max-output-bytes <bytes>    fail once the parsed page or the output would pass this size
+  --attribute <css@name>        read attribute `name` of every element matching the selector in the
+                                converted content, such as 'a.download@href' (repeatable; --json)
   --json                        print the whole result as JSON: pages, metadata, links, images, outline
   -h, --help                    show this help";
 
@@ -80,6 +84,35 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
                     .parse()
                     .map_err(|_| format!("--chunks takes a number, not `{size}`"))?;
                 options.chunk_chars = Some(size);
+            }
+            "--images" => {
+                options.images = match value()?.as_str() {
+                    "link" => Images::Link,
+                    "inline" => Images::Inline,
+                    "omit" => Images::Omit,
+                    other => {
+                        return Err(format!(
+                            "--images takes link, inline or omit, not `{other}`"
+                        ));
+                    }
+                };
+            }
+            "--max-output-bytes" => {
+                let size = value()?;
+                let size = size
+                    .parse()
+                    .map_err(|_| format!("--max-output-bytes takes a number, not `{size}`"))?;
+                options.max_output_bytes = Some(size);
+            }
+            "--attribute" => {
+                let query = value()?;
+                let (selector, attribute) = query
+                    .rsplit_once('@')
+                    .ok_or(format!("--attribute takes selector@name, not `{query}`"))?;
+                options.attributes.push(AttributeQuery {
+                    selector: selector.to_owned(),
+                    attribute: attribute.to_owned(),
+                });
             }
             "--json" => output = Output::Json,
             _ if path.is_none() && (argument == "-" || !argument.starts_with('-')) => {
