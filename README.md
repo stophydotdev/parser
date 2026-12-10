@@ -41,20 +41,25 @@ parser --json --chunks 1500 book.epub
 
 parser detects the format from the bytes, not the file name.
 
+`page_count` returns the `total_pages` that `parse` would report while reading as little as the format allows, so you can price or split a job before converting it. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds and other one-page formats are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. Python has `page_count`, TypeScript `pageCount`, and the CLI `--page-count`.
+
 ## What you get back
 
 | Field | Contents |
 |---|---|
-| `pages` | Each page's `number`, its `markdown`, `ocr` and `render`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. A web page that is a JavaScript application, with scripts but no readable text beyond a "Loading..." notice, comes back with `render` set to needed, so you know to load it in a browser. |
+| `pages` | Each page's `number`, its `markdown`, `ocr` and `render`. A scanned PDF page has no text, so it comes back empty with `ocr` set to needed, and you can send only that page to OCR. A scan that carries only a short header, footer or page number as text is needed too, with that text as its Markdown. A web page that is a JavaScript application, with scripts but no readable text beyond a "Loading..." notice, comes back with `render` set to needed, so you know to load it in a browser. |
 | `total_pages` | The number of pages in the document, including pages outside the `pages` option. |
 | `metadata` | Title, description, author, language, dates and keywords that the document declares about itself. HTML pages also give site name, canonical URL, preview image, favicon and every `<meta>` tag. |
 | `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
 | `outline` | Every heading with its level and page. |
 | `chunks` | With the chunks option, the Markdown in pieces for retrieval. Each piece starts at a heading or between blocks and lists its first page, last page and the headings above it. |
 | `attributes` | With the attributes option, the values each query read, in page order. |
-| `truncated` | Whether a limit left out part of the document. Pages outside the `pages` option don't count. |
+| `entries` | For RSS, Atom and sitemaps, each item or address in order: its `url`, its `title`, when it last changed (`updated`, as the document writes it), and `is_sitemap` for the sitemaps a sitemap index lists. Up to 50,000. |
+| `truncated` | True when a limit left part of the document out, such as files past the 10,000th in an archive or entries past the 50,000th in a feed or sitemap. Pages outside the `pages` option do not count. |
 
 A web page whose body has no text but whose JSON-LD holds the article (`articleBody`), as many sites built with JavaScript frameworks do, converts from that article.
+
+`page_count` counts a document's pages without converting it, for example to price a job first. In Rust, `decode` turns a body that isn't a document, such as JSON from an API or a `.xml.gz` sitemap, into text. It removes `gzip`, `deflate`, `br` and `zstd` codings, finds the character set, and refuses past a byte limit you set.
 
 To follow links as a crawler does, `page_links` lists every `<a href>` and `<area href>` on a web page, not only those in the main content: resolved against `<base href>` and the base URL, without fragments, each once.
 
@@ -66,7 +71,7 @@ All options are optional and mean the same in every language.
 
 | Rust and Python | TypeScript | CLI | Effect |
 |---|---|---|---|
-| `pages` | `pages` | `--pages 2-4` | Converts only this page range. Pages count from 1 and the range includes both ends. |
+| `pages` | `pages` | `--pages 2-4` | Converts only this page range. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
 | `input_format` | `inputFormat` | `--input-format csv` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
 | `content_type` | `contentType` | `--content-type VALUE` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
 | `formats` | `formats` | `--formats html,rawHtml` | `html` adds each HTML page as cleaned HTML in `page.html`. `rawHtml` adds the HTML as it came in. Markdown, links and images always come back. |
@@ -78,6 +83,7 @@ All options are optional and mean the same in every language.
 | `images` | `images` | `--images omit` | How web pages write images. `link`, the default, writes `![alt](address)` for images with an address. `inline` also keeps inline `data:` images. `omit` leaves images out. |
 | `max_output_bytes` | `maxOutputBytes` | `--max-output-bytes N` | Fails with an error once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `attributes` | `--attribute 'a.download@href'` | Reads an attribute from every element a selector matches in the converted content, such as each download link's `href`. |
+| `stop` | | | Rust only. A `Stop` that ends the parse partway with `ParseError::Stopped` once you call `stop()` on a clone of it, from any thread. Use it for deadlines and for clients that go away. |
 
 Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, `li:nth-child(2n)` or `h2 + p`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. Those return an error. parser doesn't keep `<html>`, `<head>` and `<body>` as elements, so name what is inside them: `main`, not `body > main`.
 
@@ -105,7 +111,7 @@ Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as 
 
 ## Errors
 
-parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid or out-of-range page range, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, and an unreadable document. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
+parser treats every document as untrusted. It limits memory, nesting depth and decompressed size, and returns an error when a document breaks a limit or cannot be read. The errors are an invalid page range or one that starts after the last page, a PDF page that fails to read, a password-protected PDF or Office file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the limits, output over `max_output_bytes`, an unsupported selector, an unreadable document, and a parse stopped through the `stop` option. Rust returns `ParseError`. Python raises `ParseError` with a `kind`. TypeScript rejects with an `Error`. The CLI prints the message and exits with status 1.
 
 ## Benchmarks
 

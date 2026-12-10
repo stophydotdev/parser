@@ -19,7 +19,7 @@ use self::styles::Styles;
 use self::xml::next;
 use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
-use crate::{Document, Page, ParseError, ParseOptions, render};
+use crate::{Document, Page, ParseError, ParseOptions, Stop, render};
 
 /// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
@@ -27,7 +27,10 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages: range, .. } = options;
+    let ParseOptions {
+        pages: range, stop, ..
+    } = options;
+    let stop = stop.as_ref();
     let mut package = Package::open(bytes, Kind::Docx)?;
     let main = package.main_part()?.ok_or(ParseError::InvalidDocx)?;
     let relationships = package.relationships(&main)?;
@@ -51,6 +54,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 "footnotes",
                 &styles,
                 &numbering,
+                stop,
             )?,
             footnote_format,
         ),
@@ -61,6 +65,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 "endnotes",
                 &styles,
                 &numbering,
+                stop,
             )?,
             endnote_format,
         ),
@@ -70,6 +75,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         styles: &styles,
         numbering: &numbering,
         relationships: &relationships,
+        stop,
     };
     let mut document = body::document(&xml, part, notes)?;
     let mut used_headers = HashSet::new();
@@ -157,6 +163,7 @@ fn notes(
     kind: &str,
     styles: &Styles,
     numbering: &Numbering,
+    stop: Option<&Stop>,
 ) -> Result<HashMap<String, String>, ParseError> {
     let Some(name) = relationships.part(kind) else {
         return Ok(HashMap::new());
@@ -169,6 +176,7 @@ fn notes(
         styles,
         numbering,
         relationships: &relationships,
+        stop,
     };
     body::notes(&xml, part)
 }

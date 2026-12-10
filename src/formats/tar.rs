@@ -18,6 +18,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     let mut files = 0;
     let mut at = 0;
     while let Some(header) = bytes.get(at..at + BLOCK) {
+        crate::stop::check(options.stop.as_ref())?;
         if header.iter().all(|&byte| byte == 0) {
             break;
         }
@@ -41,11 +42,17 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             b'0' | b'\0' | b'7' => {
                 files += 1;
                 if files > MAX_FILES {
+                    gathered.truncated = true;
                     break;
                 }
+                crate::stop::check(options.stop.as_ref())?;
                 let name = long_name.take().unwrap_or_else(|| name(header));
                 if let Ok(body) = decode::body(data) {
-                    gathered.add(&name, &body, ParseOptions::default())?;
+                    let member = ParseOptions {
+                        stop: options.stop.clone(),
+                        ..ParseOptions::default()
+                    };
+                    gathered.add(&name, &body, member)?;
                 }
             }
             _ => long_name = None,

@@ -128,11 +128,20 @@ fn a_web_page_is_one_page() {
     let document = parse(html.as_bytes(), ParseOptions::default()).unwrap();
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 1);
+    let past_the_end = parse(
+        html.as_bytes(),
+        ParseOptions {
+            pages: Some(1..=2),
+            ..ParseOptions::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(past_the_end.pages.len(), 1);
     assert_eq!(
         parse(
             html.as_bytes(),
             ParseOptions {
-                pages: Some(1..=2),
+                pages: Some(2..=3),
                 ..ParseOptions::default()
             }
         ),

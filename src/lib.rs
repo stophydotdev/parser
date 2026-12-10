@@ -26,10 +26,13 @@ mod references;
 mod render;
 mod sections;
 mod split;
+mod stop;
 
-pub use formats::{Format, page_links, parse};
+pub use decode::{DecodeError, Decoded, decode};
+pub use formats::{Format, page_count, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
-pub use output::{Attributes, Chunk, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
+pub use output::{Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
+pub use stop::Stop;
 
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
@@ -104,6 +107,12 @@ pub struct Document {
     /// Whether a limit left out part of the document, so the pages hold less than it says.
     /// Pages outside [`ParseOptions::pages`] do not count.
     pub truncated: bool,
+    /// The items of a feed, or the addresses of a sitemap or sitemap index, up to 50,000.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Vec::is_empty")
+    )]
+    pub entries: Vec<Entry>,
 }
 
 impl Document {
@@ -118,6 +127,7 @@ impl Document {
             chunks: Vec::new(),
             attributes: Vec::new(),
             truncated: false,
+            entries: Vec::new(),
         }
     }
 }
@@ -171,4 +181,7 @@ pub enum ParseError {
     InvalidSelector { selector: String },
     #[error("output would exceed {max_output_bytes} bytes")]
     OutputTooLarge { max_output_bytes: usize },
+    /// [`ParseOptions::stop`] was set before the parse finished.
+    #[error("parse was stopped")]
+    Stopped,
 }

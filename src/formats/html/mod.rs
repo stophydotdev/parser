@@ -75,8 +75,10 @@ pub(super) fn extract(
         images,
         max_output_bytes,
         attributes,
+        stop,
         ..
     } = options;
+    let stop = stop.as_ref();
     super::wanted(pages, 1)?;
     let include = Selectors::parse(&include_tags)?;
     let exclude = Selectors::parse(&exclude_tags)?;
@@ -86,6 +88,7 @@ pub(super) fn extract(
     budget.check(html.len())?;
     let record = !include.is_empty() || !exclude.is_empty() || !queries.is_empty();
     let document = parse::parse(&html, record);
+    crate::stop::check(stop)?;
     budget.check(tree_bytes(&document))?;
     let family = record.then(|| css::Family::of(&document));
     let base = links::base(&document, base_url.as_deref());
@@ -94,7 +97,7 @@ pub(super) fn extract(
     let metadata = metadata::metadata(&document, base, &items);
     let mut selection = match &family {
         Some(family) if !include.is_empty() => {
-            selector::selection(&document, &include.matches(&document, family))
+            selector::selection(&document, &include.matches(&document, family, stop)?)
         }
         _ if !only_main_content => content::Selection::whole(&document),
         _ => {
@@ -107,7 +110,7 @@ pub(super) fn extract(
         for (removed, excluded) in selection
             .removed
             .iter_mut()
-            .zip(exclude.matches(&document, family))
+            .zip(exclude.matches(&document, family, stop)?)
         {
             *removed |= excluded;
         }
@@ -115,8 +118,10 @@ pub(super) fn extract(
     let found = family
         .as_ref()
         .filter(|_| !queries.is_empty())
-        .map(|family| queries.read(&document, family, &selection))
+        .map(|family| queries.read(&document, family, &selection, stop))
+        .transpose()?
         .unwrap_or_default();
+    crate::stop::check(stop)?;
     let readable = shell::readable(&document);
     let recovered = (!readable && include.is_empty())
         .then(|| recovered::article(&items))

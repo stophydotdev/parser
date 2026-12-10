@@ -19,6 +19,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidArchive)?;
     let mut gathered = Gathered::default();
     for index in 0..archive.len().min(MAX_FILES) {
+        crate::stop::check(options.stop.as_ref())?;
         let Ok(file) = archive.by_index(index) else {
             continue;
         };
@@ -38,9 +39,15 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             return Err(ParseError::TooLarge);
         }
         if let Ok(body) = decode::body(&inner) {
-            gathered.add(&name, &body, ParseOptions::default())?;
+            let member = ParseOptions {
+                stop: options.stop.clone(),
+                ..ParseOptions::default()
+            };
+            gathered.add(&name, &body, member)?;
         }
     }
+    gathered.truncated |= (MAX_FILES..archive.len())
+        .any(|index| archive.by_index_raw(index).is_ok_and(|file| file.is_file()));
     gathered.finish(options.pages)
 }
 
@@ -49,6 +56,8 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
 /// Archives inside the archive, and files no reader recognizes, add nothing.
 pub(super) struct Gathered {
     pages: Vec<Page>,
+    /// Whether a limit left out files of the archive or part of a file.
+    pub(super) truncated: bool,
     /// What is left of the archive's budget for decompressed bytes, which compressed files
     /// inside it also draw on.
     pub(super) remaining: AtomicU64,
@@ -58,6 +67,7 @@ impl Default for Gathered {
     fn default() -> Self {
         Self {
             pages: Vec::new(),
+            truncated: false,
             remaining: AtomicU64::new(MAX_INFLATED),
         }
     }
@@ -65,7 +75,7 @@ impl Default for Gathered {
 
 impl Gathered {
     /// Converts one file, already decoded, and adds its pages under `name`. Fails only when
-    /// the archive's budget runs out or a selector in `options` is invalid.
+    /// the archive's budget runs out, a selector in `options` is invalid, or `options` stops.
     pub(super) fn add(
         &mut self,
         name: &str,
@@ -88,9 +98,12 @@ impl Gathered {
         };
         let document = match super::read(&body.bytes, body.content_type, options) {
             Ok(document) => document,
-            Err(error @ ParseError::InvalidSelector { .. }) => return Err(error),
+            Err(error @ (ParseError::InvalidSelector { .. } | ParseError::Stopped)) => {
+                return Err(error);
+            }
             Err(_) => return Ok(()),
         };
+        self.truncated |= document.truncated;
         for (index, mut page) in document.pages.into_iter().enumerate() {
             if index == 0 {
                 page.markdown = format!("# {}\n\n{}", escape(name), page.markdown);
@@ -110,7 +123,9 @@ impl Gathered {
         let total = self.pages.len();
         let wanted = super::wanted(pages, total)?;
         self.pages.retain(|page| wanted.contains(&page.number));
-        Ok(Document::new(total, self.pages))
+        let mut document = Document::new(total, self.pages);
+        document.truncated = self.truncated;
+        Ok(document)
     }
 }
 

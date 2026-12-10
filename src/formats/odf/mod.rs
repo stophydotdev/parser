@@ -14,7 +14,7 @@ use styles::Styles;
 use super::Format;
 use super::xlsx::{Budget, MAX_CELLS, MAX_TEXT_BYTES};
 use crate::model::Block;
-use crate::{Document, Page, ParseError, ParseOptions, render};
+use crate::{Document, Page, ParseError, ParseOptions, Stop, render};
 
 pub(in crate::formats) use package::detect;
 
@@ -26,14 +26,17 @@ pub(super) fn extract(
     format: Format,
     options: ParseOptions,
 ) -> Result<Document, ParseError> {
-    let ParseOptions { pages: range, .. } = options;
+    let ParseOptions {
+        pages: range, stop, ..
+    } = options;
+    let stop = stop.as_ref();
     let mut document = OdfFile::open(bytes).ok_or(ParseError::InvalidOpenDocument)?;
     let mut styles = Styles::default();
     let wanted = Pages(range.clone());
     let Paged { total, pages } = match format {
-        Format::Ods => sheet::read(&mut document, &mut styles, wanted)?,
-        Format::Odp => slides::read(&mut document, &mut styles, wanted)?,
-        _ => text(&mut document, &mut styles)?,
+        Format::Ods => sheet::read(&mut document, &mut styles, wanted, stop)?,
+        Format::Odp => slides::read(&mut document, &mut styles, wanted, stop)?,
+        _ => text(&mut document, &mut styles, stop)?,
     };
     let range = super::wanted(range, total)?;
     let pages = pages
@@ -45,10 +48,14 @@ pub(super) fn extract(
 }
 
 /// Converts a text document, splitting pages at explicit page breaks only.
-fn text(document: &mut OdfFile<'_>, styles: &mut Styles) -> Result<Paged, ParseError> {
+fn text(
+    document: &mut OdfFile<'_>,
+    styles: &mut Styles,
+    stop: Option<&Stop>,
+) -> Result<Paged, ParseError> {
     let mut flow = Flow::new(true);
-    flow.charts = charts(document)?;
-    document.read(styles, &mut flow)?;
+    flow.charts = charts(document, stop)?;
+    document.read(styles, &mut flow, stop)?;
     let mut pages: Vec<_> = (1..).zip(flow.finish()).collect();
     if pages.is_empty() {
         pages.push((1, Vec::new()));

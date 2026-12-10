@@ -102,6 +102,31 @@ pub struct Image {
     pub alt: String,
 }
 
+/// An item a feed lists, an address a sitemap lists, or a sitemap a sitemap index lists, in
+/// the order the document lists them.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+#[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+pub struct Entry {
+    /// The address as the document writes it: a feed item's link, or a sitemap's `<loc>`.
+    pub url: String,
+    /// A feed item's title as plain text. Sitemaps give none.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub title: Option<String>,
+    /// When the entry last changed, as the document writes it: an Atom entry's `updated`, an
+    /// RSS item's `pubDate`, or a sitemap's `lastmod`.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub updated: Option<String>,
+    /// Whether the address is another sitemap, as each entry of a sitemap index is.
+    pub is_sitemap: bool,
+}
+
 /// A heading of the converted Markdown and the page it is on.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
@@ -135,8 +160,11 @@ pub enum Ocr {
     /// The Markdown holds the page's text, or the page draws neither text nor images.
     #[default]
     NotNeeded,
-    /// The page draws no text, but images that cover a tenth of it or more, as a scanned page
-    /// does. Its Markdown is empty until OCR reads the images.
+    /// The page is a scan. Either it draws no text, but images that cover a tenth of it or
+    /// more, and its Markdown is empty; or one image covers at least 65% of it and its only
+    /// text is at most 64 characters in the top or bottom 12% of the page, such as a header,
+    /// footer or page number stamped on the scan, and its Markdown holds only that text. OCR of
+    /// the images reads the rest.
     Needed,
 }
 

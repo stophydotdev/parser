@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 
-__all__ = ["page_links", "parse"]
+__all__ = ["page_count", "page_links", "parse"]
 
 def parse(
     data: bytes,
@@ -19,3 +19,6 @@ def parse(
     attributes: Sequence[tuple[str, str]],
 ) -> str: ...
 def page_links(data: bytes, *, base_url: str | None) -> list[str]: ...
+
+
+def page_count(data: bytes, *, input_format: str | None) -> int: ...

@@ -44,13 +44,21 @@ parse("export.txt", input_format="csv")
 
 `parse` releases the GIL while it converts, so several threads can convert documents at the same time.
 
+`page_count` returns the `total_pages` that `parse` would report, reading as little as the format allows. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds, text, JSON, XML, subtitles and notebooks are one page; feeds and notebooks are read to check them. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. It takes `input_format` and raises `ParseError` like `parse`.
+
+```python
+from stophy_parser import page_count
+
+page_count("report.pdf")
+```
+
 ## Options
 
 All options are keyword arguments.
 
 | Option | Type | Effect |
 |---|---|---|
-| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. |
+| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
 | `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
 | `content_type` | `str \| None` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
 | `formats` | `Sequence[OutputFormat]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.raw_html`. Markdown, links and images always come back. |
@@ -74,7 +82,7 @@ Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as 
 | `kind` | Cause |
 |---|---|
 | `invalid_page_range` | `pages` is empty or starts before page 1 |
-| `page_out_of_range` | `pages` ends after the last page |
+| `page_out_of_range` | `pages` starts after the last page |
 | `page_failed` | one PDF page could not be read |
 | `protected` | the PDF or Office file needs a password or forbids text extraction |
 | `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |
@@ -108,14 +116,15 @@ class Document:
     outline: tuple[Heading, ...]
     chunks: tuple[Chunk, ...]       # empty unless `chunk_chars` is set
     attributes: tuple[Attributes, ...]  # one per `attributes` query
-    truncated: bool                 # a limit left out part of the document
+    entries: tuple[Entry, ...]      # the items of a feed or the addresses of a sitemap, up to 50,000
+    truncated: bool                 # a limit left part of the document out
 
 class Page:
     number: int                     # the PDF page, page break, slide or sheet, counting from 1
     markdown: str
     html: str | None                # set when `formats` has "html"
     raw_html: str | None            # set when `formats` has "rawHtml"
-    ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, else Ocr.NOT_NEEDED
+    ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, even one whose only text is a page number
     render: Render                  # Render.NEEDED for a web page that needs a browser
 
 class Metadata:
@@ -136,6 +145,7 @@ class Link:    url: str; text: str
 class Image:   url: str; alt: str
 class Heading: level: int; text: str; page: int
 class Chunk:   text: str; first_page: int; last_page: int; headings: tuple[str, ...]
+class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: bool
 ```
 
 `Format` is a string enum of the readable formats, such as `Format.CSV`. `OutputFormat` is the type of the names in `formats`.

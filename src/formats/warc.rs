@@ -19,6 +19,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         return Err(ParseError::InvalidWarc);
     }
     for record in records {
+        crate::stop::check(options.stop.as_ref())?;
         if !record
             .fields
             .get("warc-type")
@@ -28,8 +29,10 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         }
         responses += 1;
         if responses > MAX_FILES {
+            gathered.truncated = true;
             break;
         }
+        crate::stop::check(options.stop.as_ref())?;
         let Ok(body) = decode::body(record.block) else {
             continue;
         };
@@ -52,6 +55,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             only_main_content: options.only_main_content,
             include_tags: options.include_tags.clone(),
             exclude_tags: options.exclude_tags.clone(),
+            stop: options.stop.clone(),
             ..ParseOptions::default()
         };
         gathered.add(address, &body, page_options)?;

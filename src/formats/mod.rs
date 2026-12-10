@@ -1,4 +1,5 @@
 mod archive;
+mod count;
 mod csv;
 mod docx;
 mod epub;
@@ -26,6 +27,8 @@ mod xlsx;
 mod xml;
 
 use std::ops::RangeInclusive;
+
+pub use count::page_count;
 
 use crate::{Document, Page, ParseError, ParseOptions, render};
 
@@ -173,6 +176,7 @@ pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseE
     {
         return Err(ParseError::InvalidPageRange);
     }
+    crate::stop::check(options.stop.as_ref())?;
     let body = crate::decode::body(bytes)?;
     let given = options.content_type.take();
     let content_type = body.content_type.or(given.as_deref());
@@ -257,16 +261,68 @@ fn one_page(options: ParseOptions, markdown: String) -> Result<Document, ParseEr
     Ok(Document::new(1, vec![Page::new(1, markdown)]))
 }
 
-/// The pages to convert out of `total`: the requested range, or every page.
+/// The pages to convert out of `total`: the requested range up to the last page, or every
+/// page. Only a range that starts past the last page is out of range.
 fn wanted(
     pages: Option<RangeInclusive<usize>>,
     total: usize,
 ) -> Result<RangeInclusive<usize>, ParseError> {
     match pages {
-        Some(range) if *range.end() > total => Err(ParseError::PageOutOfRange {
-            page: *range.end(),
+        Some(range) if *range.start() > total => Err(ParseError::PageOutOfRange {
+            page: *range.start(),
             total_pages: total,
         }),
-        range => Ok(range.unwrap_or(1..=total)),
+        Some(range) => Ok(*range.start()..=(*range.end()).min(total)),
+        None => Ok(1..=total),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_range_past_the_last_page_stops_there() {
+        assert_eq!(wanted(Some(2..=9), 3), Ok(2..=3));
+        assert_eq!(wanted(None, 3), Ok(1..=3));
+        assert_eq!(
+            wanted(Some(4..=9), 3),
+            Err(ParseError::PageOutOfRange {
+                page: 4,
+                total_pages: 3
+            })
+        );
+    }
+
+    #[test]
+    fn readers_stop_between_pages_rows_and_files() {
+        let stop = crate::Stop::new();
+        stop.stop();
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file("a.txt", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, b"hello").unwrap();
+        let zip = zip.finish().unwrap().into_inner();
+        let odt = concat!(
+            r#"<office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
+            r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" "#,
+            r#"office:mimetype="application/vnd.oasis.opendocument.text">"#,
+            "<office:body><office:text><text:p>hi</text:p></office:text></office:body>",
+            "</office:document>"
+        );
+        let documents: [&[u8]; 5] = [
+            include_bytes!("../../tests/fixtures/sample.pdf"),
+            b"a,b\n1,2\n3,4\n",
+            odt.as_bytes(),
+            &zip,
+            b"<rss><channel><item><link>https://example.com/</link></item></channel></rss>",
+        ];
+        for bytes in documents {
+            let options = ParseOptions {
+                stop: Some(stop.clone()),
+                ..ParseOptions::default()
+            };
+            assert_eq!(read(bytes, None, options), Err(ParseError::Stopped));
+        }
     }
 }

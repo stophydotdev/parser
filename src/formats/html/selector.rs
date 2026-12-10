@@ -9,11 +9,13 @@ use super::content::Selection;
 use super::css::{Element, Family, Parser, Simple};
 use super::parse::Document;
 use super::tag::Tag;
-use crate::ParseError;
+use crate::{ParseError, Stop};
 
 /// Selectors per option, so a caller cannot make matching cost more than this per node.
 const MAX_SELECTORS: usize = 64;
 const MAX_SELECTOR_BYTES: usize = 1024;
+/// Elements matched between checks of [`crate::ParseOptions::stop`].
+const STOP_EVERY: usize = 256;
 
 /// A list of CSS selectors, compiled once.
 #[derive(Debug, Default)]
@@ -46,9 +48,15 @@ impl Selectors {
         self.list.is_empty()
     }
 
-    /// Marks every element that any selector matches. The document must have been parsed
-    /// with its attributes recorded.
-    pub(super) fn matches(&self, document: &Document, family: &Family) -> Vec<bool> {
+    /// Marks every element that any selector matches, checking `stop` as it goes, since a
+    /// selector such as `.a ~ li` costs time with the square of a long list. The document must
+    /// have been parsed with its attributes recorded.
+    pub(super) fn matches(
+        &self,
+        document: &Document,
+        family: &Family,
+        stop: Option<&Stop>,
+    ) -> Result<Vec<bool>, ParseError> {
         let mut caches = SelectorCaches::default();
         let mut context = MatchingContext::new(
             MatchingMode::Normal,
@@ -60,6 +68,9 @@ impl Selectors {
         );
         let mut matched = vec![false; document.nodes.len()];
         for (index, node) in document.nodes.iter().enumerate().skip(1) {
+            if index.is_multiple_of(STOP_EVERY) {
+                crate::stop::check(stop)?;
+            }
             if node.tag == Tag::Text {
                 continue;
             }
@@ -73,7 +84,7 @@ impl Selectors {
                 .iter()
                 .any(|selector| matches_selector(selector, 0, None, element, &mut context));
         }
-        matched
+        Ok(matched)
     }
 }
 
@@ -103,7 +114,9 @@ mod tests {
     fn matched(html: &str, selector: &str) -> Vec<String> {
         let document = parse(html, true);
         let selectors = Selectors::parse(&[selector.to_owned()]).expect("selector should parse");
-        let matches = selectors.matches(&document, &Family::of(&document));
+        let matches = selectors
+            .matches(&document, &Family::of(&document), None)
+            .expect("nothing stops the match");
         (0..document.nodes.len())
             .filter(|&index| matches[index])
             .map(|index| {
@@ -147,6 +160,20 @@ mod tests {
         assert_eq!(matched(spaced, "p:empty"), ["b#"]);
         assert!(matched(spaced, "|p").is_empty());
         assert_eq!(matched(html, "[DATA-X]"), ["a#"]);
+    }
+
+    #[test]
+    fn a_stopped_parse_ends_a_long_match() {
+        let html = format!("<ul>{}</ul>", "<li>x</li>".repeat(2_000));
+        let document = parse(&html, true);
+        let selectors =
+            Selectors::parse(&[".start ~ li".to_owned()]).expect("selector should parse");
+        let stop = Stop::new();
+        stop.stop();
+        assert_eq!(
+            selectors.matches(&document, &Family::of(&document), Some(&stop)),
+            Err(ParseError::Stopped)
+        );
     }
 
     #[test]

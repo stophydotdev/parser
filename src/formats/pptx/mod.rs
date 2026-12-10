@@ -30,8 +30,14 @@ pub(super) fn is_presentation(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Pptx)
 }
 
-pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages, .. } = options;
+/// The number of slides, read from the presentation part alone.
+pub(super) fn page_count(bytes: &[u8]) -> Result<usize, ParseError> {
+    let (_, _, (ids, ..)) = open(bytes)?;
+    Ok(ids.len())
+}
+
+/// The package, the name of its presentation part, and what [`presentation`] reads from it.
+fn open(bytes: &[u8]) -> Result<(Package<'_>, String, Presentation), ParseError> {
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
         .main_part()?
@@ -39,7 +45,13 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     let text = package
         .text(&main)?
         .ok_or(ParseError::InvalidPresentation)?;
-    let (ids, masters, size) = presentation(&text).ok_or(ParseError::InvalidPresentation)?;
+    let presentation = presentation(&text).ok_or(ParseError::InvalidPresentation)?;
+    Ok((package, main, presentation))
+}
+
+pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let ParseOptions { pages, stop, .. } = options;
+    let (mut package, main, (ids, masters, size)) = open(bytes)?;
     let relationships = package.relationships(&main)?;
     let slides: Vec<Option<&str>> = ids.iter().map(|id| relationships.target(id)).collect();
     let sole_master: Vec<String> = match masters.as_slice() {
@@ -60,6 +72,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 .map_init(
                     || package.clone(),
                     |package, number| {
+                        crate::stop::check(stop.as_ref())?;
                         let name =
                             slides[number - 1].ok_or(ParseError::PageFailed { page: number })?;
                         load(package, name, number)
@@ -103,9 +116,11 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     Ok(Document::new(total_pages, pages))
 }
 
-/// The slide relationship IDs in presentation order, the master relationship
-/// IDs, and the slide size.
-fn presentation(text: &str) -> Option<(Vec<String>, Vec<String>, Rect)> {
+/// The slide relationship IDs in presentation order, the master relationship IDs, and the
+/// slide size.
+type Presentation = (Vec<String>, Vec<String>, Rect);
+
+fn presentation(text: &str) -> Option<Presentation> {
     let mut xml = Xml::new(text);
     let mut ids = Vec::new();
     let mut masters = Vec::new();

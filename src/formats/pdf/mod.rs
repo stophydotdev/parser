@@ -9,25 +9,22 @@ mod tables;
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
-use crate::{Document, Ocr, Page, ParseError, ParseOptions, render};
+use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let ParseOptions { pages, .. } = options;
+    let ParseOptions { pages, stop, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
     let pages = super::wanted(pages, total_pages)?;
 
     let read = |document: &PdfDocument, number: usize| {
+        crate::stop::check(stop.as_ref())?;
         let failed = |error: Error| match error {
             Error::EncryptedPdf => ParseError::Protected,
             _ => ParseError::PageFailed { page: number },
         };
         let spans = page::spans(document, number - 1).map_err(failed)?;
-        let ocr = if spans.is_empty() {
-            scan::ocr(document, number - 1)
-        } else {
-            Ocr::NotNeeded
-        };
+        let ocr = scan::ocr(document, number - 1, &spans);
         let drawing = tables::drawing(document, number - 1).map_err(failed)?;
         let bounds = document
             .get_page_media_box(number - 1)
@@ -57,6 +54,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     let pages = pages
         .into_par_iter()
         .map(|(number, lines, drawing, bounds, ocr)| {
+            crate::stop::check(stop.as_ref())?;
             let tables = tables::detect(&lines, &drawing);
             let headings = headings::detect(&lines, &fonts, bounds);
             let mut page = Page::new(
@@ -64,12 +62,17 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
                 render::markdown(&blocks::blocks(&lines, &tables, &headings)),
             );
             page.ocr = ocr;
-            page
+            Ok(page)
         })
-        .collect();
+        .collect::<Result<_, ParseError>>()?;
     let mut extracted = Document::new(total_pages, pages);
     extracted.metadata = info::metadata(&document);
     Ok(extracted)
+}
+
+/// The number of pages in the page tree, without reading any page.
+pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
+    open(pdf)?.page_count().map_err(|error| open_error(&error))
 }
 
 /// Opens and unlocks a PDF. Every thread reading pages opens its own copy, because pdf_oxide
