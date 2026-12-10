@@ -9,6 +9,7 @@ mod mhtml;
 mod mime;
 mod notebook;
 mod odf;
+mod ole;
 mod ooxml;
 mod pdf;
 mod plain;
@@ -159,8 +160,10 @@ impl Format {
 }
 
 /// Converts a document to Markdown, one page at a time. Reads the format named in
-/// `options`, or detects it, and treats unrecognized bytes as a PDF.
-pub fn parse(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+/// `options`, or detects it, and treats unrecognized bytes as a PDF. Detection refuses an old
+/// binary Office file with [`ParseError::LegacyOffice`], and a password-encrypted Office file
+/// with [`ParseError::Protected`].
+pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseError> {
     if options
         .pages
         .as_ref()
@@ -169,8 +172,10 @@ pub fn parse(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError
         return Err(ParseError::InvalidPageRange);
     }
     let body = crate::decode::body(bytes)?;
+    let given = options.content_type.take();
+    let content_type = body.content_type.or(given.as_deref());
     let chunk_chars = options.chunk_chars;
-    let mut document = read(&body.bytes, body.content_type, options)?;
+    let mut document = read(&body.bytes, content_type, options)?;
     (document.links, document.images) = crate::references::references(&document.pages);
     (document.outline, document.chunks) = crate::sections::sections(&document.pages, chunk_chars);
     Ok(document)
@@ -182,6 +187,11 @@ fn read(
     content_type: Option<&str>,
     options: ParseOptions,
 ) -> Result<Document, ParseError> {
+    if options.input_format.is_none()
+        && let Some(error) = ole::error(bytes)
+    {
+        return Err(error);
+    }
     let format = options
         .input_format
         .or_else(|| Format::sniff(bytes, content_type));

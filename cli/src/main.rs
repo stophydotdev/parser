@@ -16,6 +16,8 @@ options:
   --pages <a-b>                 convert pages a through b (or one page: --pages 3)
   --input-format <name>         read as pdf, docx, xlsx, pptx, odt, ods, odp, rtf, csv, tsv, feed,
                                 html, epub, txt, md, json, xml, srt, vtt, ipynb, zip, tar, warc or mhtml
+  --content-type <value>        the Content-Type header the file came with, such as
+                                'text/html; charset=windows-1251'
   --formats <list>              what to return, comma-separated: markdown, html (cleaned), rawHtml
                                 (as sent), links, images; html and rawHtml show with --json
   --only-main-content <bool>    false converts the whole web page, not just its main content
@@ -56,6 +58,7 @@ fn run(arguments: Vec<String>) -> Result<(), String> {
             }
             "--pages" => options.pages = Some(pages(&value()?)?),
             "--input-format" => options.input_format = Some(format(&value()?)?),
+            "--content-type" => options.content_type = Some(value()?),
             "--formats" => options.formats = formats(&value()?)?,
             "--only-main-content" => {
                 options.only_main_content = match value()?.as_str() {

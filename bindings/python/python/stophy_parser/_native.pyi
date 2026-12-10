@@ -7,6 +7,7 @@ def parse(
     *,
     pages: tuple[int, int] | None,
     input_format: str | None,
+    content_type: str | None,
     base_url: str | None,
     formats: Sequence[str],
     only_main_content: bool,
