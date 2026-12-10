@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{Format, ParseError, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, page_count, parse};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -154,6 +154,7 @@ fn detects_workbooks_and_renders_visible_sheets_in_order() {
     assert_eq!(Format::detect(&xlsx), Some(Format::Xlsx));
     let document = parse(&xlsx, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 2);
+    assert_eq!(page_count(&xlsx, None), Ok(2));
     assert_eq!(document.pages[0].number, 1);
     assert_eq!(
         document.pages[0].markdown,

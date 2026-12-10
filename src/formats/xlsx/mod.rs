@@ -61,20 +61,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         Some(mut xml) => styles::read(&mut xml)?,
         None => Styles::default(),
     };
-    let worksheets: HashMap<&str, &str> = relationships
-        .parts("worksheet")
-        .chain(relationships.parts("chartsheet"))
-        .map(|relationship| (relationship.id.as_str(), relationship.target.as_str()))
-        .collect();
-    let sheets: Vec<(&str, &str)> = workbook
-        .sheets
-        .iter()
-        .filter(|sheet| sheet.visible)
-        .filter_map(|sheet| {
-            let target = worksheets.get(sheet.relationship.as_str())?;
-            Some((sheet.name.as_str(), *target))
-        })
-        .collect();
+    let sheets = visible_sheets(&workbook, &relationships);
     let total_pages = sheets.len();
     let pages = super::wanted(pages, total_pages)?;
     let context = Context {
@@ -126,6 +113,36 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             .collect::<Result<_, ParseError>>()?,
     };
     Ok(Document::new(total_pages, pages))
+}
+
+/// The number of visible sheets, read from the workbook part alone.
+pub(super) fn page_count(bytes: &[u8]) -> Result<usize, ParseError> {
+    let mut package = Package::open(bytes, Kind::Xlsx)?;
+    let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
+    let relationships = package.relationships(&part)?;
+    let workbook = workbook::read(&mut package.xml(&part)?.ok_or(ParseError::InvalidWorkbook)?)?;
+    Ok(visible_sheets(&workbook, &relationships).len())
+}
+
+/// The name and part of each visible sheet, in workbook order.
+fn visible_sheets<'w>(
+    workbook: &'w workbook::Workbook,
+    relationships: &'w Relationships,
+) -> Vec<(&'w str, &'w str)> {
+    let worksheets: HashMap<&str, &str> = relationships
+        .parts("worksheet")
+        .chain(relationships.parts("chartsheet"))
+        .map(|relationship| (relationship.id.as_str(), relationship.target.as_str()))
+        .collect();
+    workbook
+        .sheets
+        .iter()
+        .filter(|sheet| sheet.visible)
+        .filter_map(|sheet| {
+            let target = worksheets.get(sheet.relationship.as_str())?;
+            Some((sheet.name.as_str(), *target))
+        })
+        .collect()
 }
 
 /// Whether the wanted sheets other than the largest declare enough XML that converting them on

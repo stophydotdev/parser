@@ -41,6 +41,8 @@ parser --json --chunks 1500 book.epub
 
 parser detects the format from the bytes, not the file name.
 
+`page_count` returns the `total_pages` that `parse` would report while reading as little as the format allows, so you can price or split a job before converting it. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds and other one-page formats are one page. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. Python has `page_count`, TypeScript `pageCount`, and the CLI `--page-count`.
+
 ## What you get back
 
 | Field | Contents |

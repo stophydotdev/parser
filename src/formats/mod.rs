@@ -1,4 +1,5 @@
 mod archive;
+mod count;
 mod csv;
 mod docx;
 mod epub;
@@ -26,6 +27,8 @@ mod xlsx;
 mod xml;
 
 use std::ops::RangeInclusive;
+
+pub use count::page_count;
 
 use crate::{Document, Page, ParseError, ParseOptions, render};
 

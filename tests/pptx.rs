@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{Format, ParseError, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, page_count, parse};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -248,6 +248,7 @@ fn numbers_visible_slides_in_presentation_order() {
     ]);
     let document = parse(&presentation, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 3);
+    assert_eq!(page_count(&presentation, None), Ok(3));
     assert_eq!(
         markdown(&presentation),
         [(1, "# First".to_owned()), (3, "# Third".to_owned())]
