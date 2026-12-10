@@ -32,8 +32,8 @@ past the old mill. Read the <a href="../forecast">forecast</a> for the coming we
 </article></main>
 <aside>Most read: snow in April</aside></body></html>`);
 
-test("the package exports parse and nothing else", async () => {
-  assert.deepEqual(Object.keys(await import("@stophy/parser")), ["parse"]);
+test("the package exports pageCount and parse and nothing else", async () => {
+  assert.deepEqual(Object.keys(await import("@stophy/parser")).sort(), ["pageCount", "parse"]);
 });
 
 test("a PDF converts every page under its number, or only the pages asked for", async () => {
