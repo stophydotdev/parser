@@ -118,3 +118,20 @@ fn a_heading_that_links_to_itself_keeps_its_text() {
         &["## What Is Ownership?", "*Ownership* is a set of rules"],
     );
 }
+
+#[test]
+fn a_page_of_quotes_keeps_each_quote_and_author_without_tag_links() {
+    let quotes = page(
+        include_bytes!("../fixtures/html/golden/toscrape-quotes.html.gz"),
+        "https://quotes.toscrape.com/",
+    );
+    in_order(
+        &quotes,
+        &[
+            "“The world as we have created it is a process of our thinking.",
+            "by Albert Einstein [(about)](https://quotes.toscrape.com/author/Albert-Einstein)",
+            "“A day without sunshine is like, you know, night.” by Steve Martin",
+        ],
+    );
+    assert!(!quotes.contains("/tag/"), "{quotes}");
+}

@@ -246,7 +246,8 @@ enum Pass {
     /// A forum thread or a product page's main element: drops chrome by tag, role and class,
     /// keeping a thread's comments, then cleans only post controls and link lists.
     Area,
-    /// A listing, cleaned as an area, whose items keep their fields, such as author and date.
+    /// A listing, cleaned as an area, whose items keep their fields, such as author and date,
+    /// but not a field of links, such as tags, which lead to other listings.
     Listing,
     /// Drops landmark chrome and boilerplate by class name, then cleans conditionally.
     Strict,
@@ -781,7 +782,8 @@ fn clean(
                     && (node.tag == Tag::Figcaption
                         || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
                         || (node.flags & META != 0
-                            && pass != Pass::Listing
+                            && (pass != Pass::Listing
+                                || stats[index as usize].link_density() > LINKED)
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
                         || (pass.is_strict()
