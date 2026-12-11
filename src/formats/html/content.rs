@@ -119,7 +119,11 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
                 stat.inline = chars;
             }
             Tag::A if !node.value.is_empty() => {
-                stat.links = stat.chars;
+                stat.links = if is_jump(document.str(node.value)) {
+                    stat.chars * 3 / 10
+                } else {
+                    stat.chars
+                };
                 stat.anchors = stat.anchors.saturating_add(1);
             }
             Tag::P => stat.paragraphs = stat.paragraphs.saturating_add(1),
@@ -146,6 +150,13 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
         }
     }
     stats
+}
+
+/// Whether a link jumps within the page, such as to a footnote. Readability counts such a
+/// link's text at 30% when it measures link density.
+fn is_jump(href: &str) -> bool {
+    let href = href.trim();
+    href.len() > 1 && href.starts_with('#')
 }
 
 /// Counts the characters that are not whitespace, and the commas, including the full-width one.
@@ -668,7 +679,7 @@ fn clean(
             continue;
         }
         for &(index, in_data_table) in kept.iter().rev() {
-            if in_data_table {
+            if in_data_table || is_titled_prose(document, stats, index) {
                 continue;
             }
             let node = nodes[index as usize];

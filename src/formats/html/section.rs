@@ -6,7 +6,7 @@ use super::tag::Tag;
 /// No heading control's text is longer than this.
 const CONTROL_CHARS: u32 = 16;
 /// A section with more of its text in links than this is a list of links, not prose.
-const PROSE_LINKED: f32 = 0.3;
+const PROSE_LINKED: f32 = 0.5;
 
 /// The heading that titles `section`: an `h2` to `h6` that is its first element, alone or in
 /// a wrapper that comes first, and that no class or id marks as page furniture. An `h1` heads

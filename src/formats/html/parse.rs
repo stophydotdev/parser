@@ -659,7 +659,7 @@ impl Parser<'_> {
             _ => {}
         }
         let parent = self.top();
-        let mut flags = attributes.flags(self.src);
+        let mut flags = attributes.flags(self.src, tag);
         if tag.is_hidden_content()
             && !(tag == Tag::Button && self.in_scope(Tag::is_heading, Tag::is_scope).is_some())
         {
@@ -847,13 +847,15 @@ impl Attributes {
         }
     }
 
-    fn flags(&self, src: &[u8]) -> u32 {
+    /// The signals in the element's attributes. A heading's `id` is an anchor made from its
+    /// own text, so its words say nothing about the element.
+    fn flags(&self, src: &[u8], tag: Tag) -> u32 {
         let value = |range: Option<(usize, usize)>| range.map(|(start, end)| &src[start..end]);
         let mut flags = 0;
         if let Some(class) = value(self.class) {
             flags |= classify::signals(class);
         }
-        if let Some(id) = value(self.id) {
+        if let Some(id) = value(self.id).filter(|_| !tag.is_heading()) {
             flags |= classify::signals(id);
         }
         if self.hidden
