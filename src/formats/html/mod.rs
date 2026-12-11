@@ -7,6 +7,7 @@ mod css;
 mod forum;
 mod kind;
 mod links;
+mod listing;
 mod markdown;
 mod metadata;
 mod parse;

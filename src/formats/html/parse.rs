@@ -45,6 +45,8 @@ pub(super) struct Node {
     /// `alt` of an image, or the language of a code block.
     pub label: Span,
     name: u32,
+    /// A hash of the `class` value's words, so elements styled alike compare equal.
+    style: u32,
 }
 
 impl Node {
@@ -57,6 +59,11 @@ impl Node {
     /// Whether both elements have the same tag name.
     pub(super) fn same_name(&self, other: &Node) -> bool {
         self.tag == other.tag && self.name == other.name
+    }
+
+    /// Whether both elements have the same tag name and the same classes, or none.
+    pub(super) fn same_style(&self, other: &Node) -> bool {
+        self.same_name(other) && self.style == other.style
     }
 }
 
@@ -152,6 +159,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
         value: Span::default(),
         label: Span::default(),
         name: 0,
+        style: 0,
     });
     if record_attributes {
         parser.document.attribute_ranges.push((0, 0));
@@ -545,6 +553,7 @@ impl Parser<'_> {
             value,
             label: Span::default(),
             name: 0,
+            style: 0,
         });
         if self.record_attributes {
             let at = self.document.attributes.len() as u32;
@@ -682,6 +691,9 @@ impl Parser<'_> {
             } else {
                 0
             },
+            style: attributes
+                .class
+                .map_or(0, |(start, end)| class_hash(&self.src[start..end])),
         });
         let opens = !tag.is_void() && !(self_closing && tag == Tag::Other);
         if opens && self.stack.len() < MAX_DEPTH {
@@ -929,6 +941,15 @@ fn runs(kind: &[u8]) -> bool {
         || kind.eq_ignore_ascii_case(b"module")
         || kind.eq_ignore_ascii_case(b"text/javascript")
         || kind.eq_ignore_ascii_case(b"application/javascript")
+}
+
+fn class_hash(class: &[u8]) -> u32 {
+    class
+        .split(|&byte| is_space(byte))
+        .filter(|word| !word.is_empty())
+        .fold(1, |hash, word| {
+            (hash ^ name_hash(word)).wrapping_mul(0x0100_0193)
+        })
 }
 
 fn name_hash(name: &[u8]) -> u32 {

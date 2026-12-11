@@ -10,7 +10,7 @@ use super::section::{
 };
 use super::table::is_data_table;
 use super::tag::Tag;
-use super::{area, forum, product};
+use super::{area, forum, listing, product};
 
 /// A pass that finds less text than this is retried with fewer removals.
 const ENOUGH_TEXT: u32 = 500;
@@ -231,7 +231,9 @@ enum Pass {
 
 /// Picks the main content: a forum's thread or a product page's main element when the page
 /// has one, or else the best of passes that retry with fewer removals when one finds too
-/// little text.
+/// little text. A listing, such as a product grid, takes the article's place when no pass
+/// finds enough text, or when the article holds the listing and the listing holds most of
+/// the article's text.
 pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selection {
     let area = (kind.forum.then(|| forum::thread(document, stats)))
         .flatten()
@@ -240,19 +242,17 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
                 .then(|| product::main(document, stats))
                 .flatten()
         });
-    if let Some(area) = area {
-        let mut working = stats.to_vec();
-        let roots = area::with_title(document, &working, area);
-        let junk = junk(document, &working, Pass::Area, kind, &roots);
-        let selection = clean(document, &mut working, &junk, roots, Pass::Area, kind);
-        if selection
-            .roots
-            .iter()
-            .any(|&root| working[root as usize].chars > 0)
-        {
-            return selection;
-        }
+    if let Some(selection) = area.and_then(|area| area_selection(document, stats, area, kind)) {
+        return selection;
     }
+    let listing = listing::find(document, stats);
+    let as_listing = |listing| {
+        let kind = Kind {
+            listing: true,
+            ..kind
+        };
+        area_selection(document, stats, listing, kind)
+    };
     let mut best: Option<(u32, Selection)> = None;
     for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
         let mut working = stats.to_vec();
@@ -264,13 +264,36 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
             .sum();
         if length >= ENOUGH_TEXT || (length >= SHORT_TEXT && marks_body(document, &selection.roots))
         {
-            return selection;
+            let holds_listing = listing.filter(|&listing| {
+                stats[listing as usize].chars * 2 > length
+                    && selection
+                        .roots
+                        .iter()
+                        .any(|&root| is_inside(document, listing, root))
+            });
+            return holds_listing.and_then(as_listing).unwrap_or(selection);
         }
         if best.as_ref().is_none_or(|(longest, _)| length > *longest) {
             best = Some((length, selection));
         }
     }
+    if let Some(selection) = listing.and_then(as_listing) {
+        return selection;
+    }
     best.map_or_else(|| Selection::whole(document), |(_, selection)| selection)
+}
+
+/// Selects `area` with the page's title, cleaned as an area, when any of its text survives.
+fn area_selection(document: &Document, stats: &[Stat], area: u32, kind: Kind) -> Option<Selection> {
+    let mut working = stats.to_vec();
+    let roots = area::with_title(document, &working, area);
+    let junk = junk(document, &working, Pass::Area, kind, &roots);
+    let selection = clean(document, &mut working, &junk, roots, Pass::Area, kind);
+    selection
+        .roots
+        .iter()
+        .any(|&root| working[root as usize].chars > 0)
+        .then_some(selection)
 }
 
 fn marks_body(document: &Document, roots: &[u32]) -> bool {
@@ -666,6 +689,7 @@ fn clean(
                     && (node.tag == Tag::Figcaption
                         || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
                         || (node.flags & META != 0
+                            && !kind.listing
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
                         || (matches!(pass, Pass::Strict | Pass::Area)
