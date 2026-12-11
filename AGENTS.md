@@ -1,6 +1,6 @@
 # parser
 
-Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV and feeds, in Rust, with thin WebAssembly, Node and Python wrappers.
+Documents into page-cited Markdown for AI tools: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds and EPUB, in Rust, with thin WebAssembly, Node and Python wrappers.
 
 ## Checks
 
@@ -17,7 +17,7 @@ Warnings are errors. When a lint is wrong for one item, write `#[expect(clippy::
 Each top-level folder is lowercase, one word, and exists only once it holds code.
 
 - `src/` the library. `src/formats/<format>/` reads one format into `src/model.rs` blocks; `src/render.rs` is the only Markdown writer.
-- `bindings/` the WebAssembly and Python packages; Node comes with its own PR.
+- `bindings/` the WebAssembly and Python packages.
 - `bench/` quality benchmarks against public corpora; `benches/` speed.
 
 ## Code

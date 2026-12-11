@@ -8,11 +8,18 @@ description = "Documents into page-cited Markdown for AI tools: PDF, web pages, 
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.9"
-keywords = ["pdf", "markdown", "docx", "html", "extraction"]
+keywords = ["pdf", "markdown", "docx", "pptx", "xlsx", "epub", "extraction"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.9",
+  "Programming Language :: Python :: 3.13",
   "Programming Language :: Rust",
   "Topic :: Text Processing :: Markup :: Markdown",
   "Typing :: Typed",
@@ -20,6 +27,9 @@ classifiers = [
 dynamic = ["version"]
 
 [project.urls]
+Homepage = "https://github.com/stophydotdev/parser"
+Documentation = "https://docs.rs/stophy-parser"
+Issues = "https://github.com/stophydotdev/parser/issues"
 Repository = "https://github.com/stophydotdev/parser"
 
 [tool.maturin]
