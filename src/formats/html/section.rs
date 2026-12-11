@@ -6,7 +6,7 @@ use super::tag::Tag;
 /// No heading control's text is longer than this.
 const CONTROL_CHARS: u32 = 16;
 /// A section with more of its text in links than this is a list of links, not prose.
-const PROSE_LINKED: f32 = 0.5;
+pub(super) const PROSE_LINKED: f32 = 0.5;
 
 /// The heading that titles `section`: an `h2` to `h6` that is its first element, alone or in
 /// a wrapper that comes first, and that no class or id marks as page furniture. An `h1` heads
@@ -58,6 +58,32 @@ pub(super) fn heading_controls(document: &Document, stats: &[Stat], wrapper: u32
     controls
 }
 
+/// The permalinks inside `heading`, such as a trailing "¶" or "#": links to a fragment whose
+/// text has no letter or digit.
+pub(super) fn permalinks(document: &Document, heading: u32) -> Vec<u32> {
+    let nodes = &document.nodes;
+    let end = nodes[heading as usize].end;
+    let mut found = Vec::new();
+    let mut index = heading + 1;
+    while index < end {
+        let node = nodes[index as usize];
+        if node.tag == Tag::A && document.str(node.value).contains('#') {
+            let text = &nodes[index as usize + 1..node.end as usize];
+            let symbolic = text.iter().all(|inner| {
+                inner.tag != Tag::Text
+                    || !document.str(inner.value).chars().any(char::is_alphanumeric)
+            });
+            if symbolic {
+                found.push(index);
+            }
+            index = node.end;
+        } else {
+            index += 1;
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::content::stats;
@@ -85,6 +111,17 @@ mod tests {
         assert_eq!(controls(dated), 0);
         let loose = r#"<div><h2>History</h2>Since 1990 <a href="/e">edit</a></div>"#;
         assert_eq!(controls(loose), 0);
+    }
+
+    #[test]
+    fn finds_symbol_permalinks_inside_a_heading() {
+        let permalinks = |html: &str| {
+            let document = parse(html, false);
+            permalinks(&document, find(&document, Tag::H2)).len()
+        };
+        assert_eq!(permalinks(r##"<h2>Tasks<a href="#tasks">¶</a></h2>"##), 1);
+        assert_eq!(permalinks(r##"<h2><a href="/a#b">Tasks</a></h2>"##), 0);
+        assert_eq!(permalinks(r#"<h2>Tasks<a href="/tasks">→</a></h2>"#), 0);
     }
 
     #[test]

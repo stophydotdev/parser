@@ -5,7 +5,9 @@ use super::forum::POST_CHROME;
 use super::kind::Kind;
 use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN};
 use super::product::PRODUCT_CHROME;
-use super::section::{heading_controls, is_titled, is_titled_prose, title};
+use super::section::{
+    PROSE_LINKED, heading_controls, is_titled, is_titled_prose, permalinks, title,
+};
 use super::table::is_data_table;
 use super::tag::Tag;
 use super::{area, forum, product};
@@ -242,16 +244,7 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
         let mut working = stats.to_vec();
         let roots = area::with_title(document, &working, area);
         let junk = junk(document, &working, Pass::Area, kind, &roots);
-        let scores = scores(document, &working, &junk);
-        let selection = clean(
-            document,
-            &mut working,
-            &junk,
-            &scores,
-            roots,
-            Pass::Area,
-            kind,
-        );
+        let selection = clean(document, &mut working, &junk, roots, Pass::Area, kind);
         if selection
             .roots
             .iter()
@@ -303,7 +296,7 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
         Some(top) => with_siblings(document, stats, &junk, &scores, top),
         None => vec![0],
     };
-    clean(document, stats, &junk, &scores, roots, pass, kind)
+    clean(document, stats, &junk, roots, pass, kind)
 }
 
 /// Marks page furniture: hidden content, landmark chrome and boilerplate by class name, and,
@@ -513,7 +506,8 @@ fn top_candidate(
     Some(top)
 }
 
-/// Adds the siblings that continue the top candidate, such as an article split around an ad.
+/// Adds the siblings that continue the top candidate, such as an article split around an ad,
+/// and each heading that introduces a sibling it adds.
 fn with_siblings(
     document: &Document,
     stats: &[Stat],
@@ -531,9 +525,24 @@ fn with_siblings(
     let threshold = (top_score * 0.2).max(10.0);
     let classes = POSITIVE | NEGATIVE | BODY;
     let top_classes = nodes[top as usize].flags & classes;
-    let top_titled = title(document, top).is_some();
-    element_children(document, parent)
-        .filter(|&sibling| {
+    let children: Vec<u32> = element_children(document, parent).collect();
+    let introduced = |at: usize| {
+        at.checked_sub(1).is_some_and(|before| {
+            let heading = nodes[children[before] as usize];
+            heading.tag.is_heading()
+                && !junk[children[before] as usize]
+                && heading.flags & NEGATIVE == 0
+        })
+    };
+    let top_titled = title(document, top).is_some()
+        || children
+            .iter()
+            .position(|&child| child == top)
+            .is_some_and(introduced);
+    let joined: Vec<bool> = children
+        .iter()
+        .enumerate()
+        .map(|(at, &sibling)| {
             if sibling == top {
                 return true;
             }
@@ -552,7 +561,8 @@ fn with_siblings(
             let stat = stats[sibling as usize];
             if top_titled
                 && scores[sibling as usize].is_some()
-                && is_titled(document, stats, sibling)
+                && (is_titled(document, stats, sibling)
+                    || (introduced(at) && stat.link_density() <= PROSE_LINKED))
             {
                 return true;
             }
@@ -563,6 +573,17 @@ fn with_siblings(
                         && stat.links == 0
                         && ends_sentence(document, sibling)))
         })
+        .collect();
+    children
+        .iter()
+        .enumerate()
+        .filter(|&(at, &sibling)| {
+            joined[at]
+                || (nodes[sibling as usize].tag.is_heading()
+                    && !junk[sibling as usize]
+                    && joined.get(at + 1) == Some(&true))
+        })
+        .map(|(_, &sibling)| sibling)
         .collect()
 }
 
@@ -622,7 +643,6 @@ fn clean(
     document: &Document,
     stats: &mut [Stat],
     junk: &[bool],
-    scores: &[Option<f32>],
     roots: Vec<u32>,
     pass: Pass,
     kind: Kind,
@@ -657,11 +677,12 @@ fn clean(
                 index = node.end;
                 continue;
             }
-            if pass != Pass::Bare
-                && node.tag.is_heading()
-                && element_children(document, node.parent).next() == Some(index)
-            {
-                for control in heading_controls(document, stats, node.parent) {
+            if pass != Pass::Bare && node.tag.is_heading() {
+                let wrapped = element_children(document, node.parent).next() == Some(index);
+                let controls = wrapped
+                    .then(|| heading_controls(document, stats, node.parent))
+                    .unwrap_or_default();
+                for control in permalinks(document, index).into_iter().chain(controls) {
                     remove(document, stats, &mut removed, control);
                 }
             }
@@ -699,7 +720,7 @@ fn clean(
                         | Tag::Fieldset
                         | Tag::Figure
                 ) || (node.tag == Tag::Other && stat.has_blocks))
-                    && conditionally_removed(document, stats, scores, index)
+                    && conditionally_removed(document, stats, index)
             };
             if drop {
                 remove(document, stats, &mut removed, index);
@@ -727,19 +748,14 @@ fn clean(
 }
 
 /// Readability's test for a container that holds more furniture than prose.
-fn conditionally_removed(
-    document: &Document,
-    stats: &[Stat],
-    scores: &[Option<f32>],
-    index: u32,
-) -> bool {
+fn conditionally_removed(document: &Document, stats: &[Stat], index: u32) -> bool {
     let node = document.nodes[index as usize];
     let stat = stats[index as usize];
     if stat.is_quote() {
         return false;
     }
     let weight = class_weight(node.flags);
-    if weight + scores[index as usize].unwrap_or(0.0) < 0.0 {
+    if weight < 0.0 {
         return true;
     }
     if stat.commas >= 10 {
