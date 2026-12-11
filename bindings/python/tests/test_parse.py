@@ -33,6 +33,7 @@ ARTICLE = b"""<!doctype html>
 <title>Rain in March</title>
 <meta name="description" content="How much rain fell in the valley.">
 <meta name="author" content="Ana Lima">
+<meta property="og:type" content="article">
 </head>
 <body>
 <nav><a href="/">Home</a> <a href="/weather">Weather</a></nav>

@@ -20,7 +20,7 @@ const pdf = await readFile(new URL("../../../tests/fixtures/sample.pdf", import.
 const encode = (text: string) => new TextEncoder().encode(text);
 
 const article = encode(`<!doctype html><html lang="en"><head><title>Rain in March</title>
-<meta name="author" content="Ada Lovelace"></head><body>
+<meta name="author" content="Ada Lovelace"><meta property="og:type" content="article"></head><body>
 <nav><a href="/">Home</a> <a href="/weather">Weather</a></nav>
 <main><article><h1>Rain in March</h1>
 <p>It rained for three days in a row, the longest spell since records began, and the river rose
