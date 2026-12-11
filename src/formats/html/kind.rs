@@ -6,6 +6,20 @@ use super::{forum, product, url};
 
 const FORUM_TYPES: &[&str] = &["DiscussionForumPosting"];
 const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup", "IndividualProduct"];
+/// News and blog types. A reference page's `TechArticle` is left out: its heading is content.
+const ARTICLE_TYPES: &[&str] = &[
+    "Article",
+    "NewsArticle",
+    "AnalysisNewsArticle",
+    "OpinionNewsArticle",
+    "ReportageNewsArticle",
+    "ReviewNewsArticle",
+    "BackgroundNewsArticle",
+    "BlogPosting",
+    "LiveBlogPosting",
+    "Report",
+    "ScholarlyArticle",
+];
 
 /// What a page is, when that changes which of its parts are content.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,12 +29,15 @@ pub(super) struct Kind {
     /// A product page: the product's details are content, and its reviews and other products
     /// are not.
     pub product: bool,
+    /// A page that declares itself an article, whose headline is metadata rather than text.
+    pub article: bool,
 }
 
 impl Kind {
     /// Reads the kind from the page's addresses, such as its URL and canonical URL, and from
     /// the types of its top-level JSON-LD `items` and microdata. A JSON-LD product counts only
-    /// when it is for sale, since review articles describe the product they review too.
+    /// when it is for sale, since review articles describe the product they review too. An
+    /// article declares itself by `og:type`, JSON-LD or microdata.
     pub(super) fn of(document: &Document, items: &[Value], addresses: &[Option<&str>]) -> Self {
         let addresses: Vec<(String, String)> = addresses
             .iter()
@@ -47,6 +64,17 @@ impl Kind {
                         && (item.get("offers").is_some() || item.get("hasVariant").is_some())
                 })
                 || item_type("schema.org/Product"),
+            article: document.meta.iter().any(|&(name, content)| {
+                document.str(name).trim().eq_ignore_ascii_case("og:type")
+                    && document.str(content).trim().eq_ignore_ascii_case("article")
+            }) || items.iter().any(|item| is_a(item, ARTICLE_TYPES))
+                || document.item_types.iter().any(|&span| {
+                    document
+                        .str(span)
+                        .rsplit('/')
+                        .next()
+                        .is_some_and(|kind| ARTICLE_TYPES.contains(&kind.trim()))
+                }),
         }
     }
 }
@@ -105,5 +133,13 @@ mod tests {
         assert!(kind(body, None, None).product);
         let property = r#"<div itemprop="item" itemscope itemtype="https://schema.org/Product">"#;
         assert_eq!(kind(property, None, None), article);
+        let declared = r#"<meta property="og:type" content="article">"#;
+        assert!(kind(declared, None, None).article);
+        let posting = r#"<script type="application/ld+json">{"@type": "BlogPosting"}</script>"#;
+        assert!(kind(posting, None, None).article);
+        let body = r#"<body itemscope itemtype="https://schema.org/NewsArticle"><p>x</p></body>"#;
+        assert!(kind(body, None, None).article);
+        let reference = r#"<script type="application/ld+json">{"@type": "TechArticle"}</script>"#;
+        assert_eq!(kind(reference, None, None), article);
     }
 }

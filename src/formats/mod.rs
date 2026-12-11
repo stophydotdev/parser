@@ -6,7 +6,7 @@ mod epub;
 mod feed;
 mod html;
 
-pub use html::page_links;
+pub use html::{page_images, page_links};
 mod json;
 mod mhtml;
 mod mime;

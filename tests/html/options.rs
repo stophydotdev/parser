@@ -47,6 +47,16 @@ fn include_and_exclude_selectors_choose_what_converts() {
             selector: "div:hover".into()
         })
     );
+    let options = ParseOptions {
+        exclude_tags: vec!["p >".into()],
+        ..ParseOptions::default()
+    };
+    assert_eq!(
+        parse(ARTICLE.as_bytes(), options),
+        Err(ParseError::InvalidSelector {
+            selector: "p >".into()
+        })
+    );
 }
 
 #[test]

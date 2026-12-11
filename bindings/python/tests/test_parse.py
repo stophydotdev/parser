@@ -19,6 +19,7 @@ from stophy_parser import (
     Ocr,
     ParseError,
     Render,
+    page_images,
     page_links,
     page_count,
     parse,
@@ -32,6 +33,7 @@ ARTICLE = b"""<!doctype html>
 <title>Rain in March</title>
 <meta name="description" content="How much rain fell in the valley.">
 <meta name="author" content="Ana Lima">
+<meta property="og:type" content="article">
 </head>
 <body>
 <nav><a href="/">Home</a> <a href="/weather">Weather</a></nav>
@@ -230,6 +232,12 @@ def test_page_links_list_every_link_on_the_page() -> None:
         "https://news.example/",
         "https://news.example/weather",
         "https://news.example/2024/03/data/rain.csv",
+    ]
+
+
+def test_page_images_list_every_image_on_the_page() -> None:
+    assert page_images(ARTICLE, base_url=BASE_URL) == [
+        "https://news.example/images/chart.png",
     ]
 
 

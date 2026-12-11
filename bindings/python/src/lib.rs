@@ -12,7 +12,7 @@ mod python {
 #[pymodule]
 mod _native {
     #[pymodule_export]
-    use super::{page_count, page_links, parse};
+    use super::{page_count, page_images, page_links, parse};
 }
 
 /// Converts a document and returns it as the JSON the library serializes. The
@@ -78,6 +78,13 @@ fn parse(
 #[pyo3(signature = (data, *, base_url))]
 fn page_links(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
     py.detach(|| stophy_parser::page_links(data, base_url).map_err(|error| parse_error(&error)))
+}
+
+/// Every image on a web page, resolved, each once, in page order.
+#[pyfunction]
+#[pyo3(signature = (data, *, base_url))]
+fn page_images(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
+    py.detach(|| stophy_parser::page_images(data, base_url).map_err(|error| parse_error(&error)))
 }
 
 /// Counts a document's pages as `parse` would report them, reading as little as the format

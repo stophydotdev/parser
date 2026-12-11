@@ -7,19 +7,22 @@ mod css;
 mod forum;
 mod kind;
 mod links;
+mod listing;
 mod markdown;
 mod metadata;
 mod parse;
 mod product;
 mod recovered;
 mod references;
+mod section;
 mod selector;
 mod shell;
 mod srcset;
+mod table;
 mod tag;
 mod url;
 
-pub use links::page_links;
+pub use links::{page_images, page_links};
 pub(super) use references::is_followable;
 use selector::Selectors;
 
