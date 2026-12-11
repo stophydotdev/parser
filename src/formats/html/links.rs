@@ -12,29 +12,45 @@ use crate::ParseError;
 /// the page and `javascript:` links are left out. Raw HTTP responses and compressed bodies are
 /// decoded first.
 pub fn page_links(bytes: &[u8], base_url: Option<&str>) -> Result<Vec<String>, ParseError> {
+    addresses(bytes, base_url, |tag| matches!(tag, Tag::A | Tag::Area))
+}
+
+/// Every image on a web page, whether or not it is in the main content: the source the
+/// Markdown would use (the widest `srcset` candidate, then a lazy-loading `data-src`, then
+/// `src`). Each comes back once, in page order, resolved like [`page_links`] and without its `#fragment`. Inline
+/// `data:` images are left out.
+pub fn page_images(bytes: &[u8], base_url: Option<&str>) -> Result<Vec<String>, ParseError> {
+    addresses(bytes, base_url, |tag| tag == Tag::Img)
+}
+
+fn addresses(
+    bytes: &[u8],
+    base_url: Option<&str>,
+    wanted: impl Fn(Tag) -> bool,
+) -> Result<Vec<String>, ParseError> {
     let body = crate::decode::body(bytes)?;
     let html = crate::decode::html_text(&body.bytes, body.content_type);
     let document = parse(&html, false);
     let base = base(&document, base_url);
     let mut seen = HashSet::new();
-    let mut links = Vec::new();
+    let mut addresses = Vec::new();
     for node in &document.nodes {
-        if !matches!(node.tag, Tag::A | Tag::Area) {
+        if !wanted(node.tag) {
             continue;
         }
-        let href = document.str(node.value).trim();
-        if !is_followable(href) {
+        let value = document.str(node.value).trim();
+        if !is_followable(value) {
             continue;
         }
-        let mut link = url::resolve(base.as_deref(), href);
-        if let Some(fragment) = link.find('#') {
-            link.truncate(fragment);
+        let mut address = url::resolve(base.as_deref(), value);
+        if let Some(fragment) = address.find('#') {
+            address.truncate(fragment);
         }
-        if is_followable(&link) && seen.insert(link.clone()) {
-            links.push(link);
+        if is_followable(&address) && seen.insert(address.clone()) {
+            addresses.push(address);
         }
     }
-    Ok(links)
+    Ok(addresses)
 }
 
 /// The address relative references resolve against: `<base href>`, itself resolved against
@@ -72,6 +88,22 @@ mod tests {
                 "https://site.example/docs/guide",
                 "https://other.example/map",
                 "mailto:team@site.example",
+            ]
+        );
+    }
+
+    #[test]
+    fn lists_every_image_once_with_the_source_markdown_uses() {
+        let html = "<html><head><base href='/img/'></head><body><header><img src='logo.png'></header>\
+                    <main><img src='data:,' data-src='lazy.png'>\
+                    <img src='small.png' srcset='small.png 300w, large.png 1200w'>\
+                    <img src='logo.png'><img src='data:image/png;base64,AAAA'></main></body></html>";
+        assert_eq!(
+            page_images(html.as_bytes(), Some("https://site.example/a")).unwrap(),
+            [
+                "https://site.example/img/logo.png",
+                "https://site.example/img/lazy.png",
+                "https://site.example/img/large.png",
             ]
         );
     }

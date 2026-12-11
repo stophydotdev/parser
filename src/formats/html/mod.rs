@@ -19,7 +19,7 @@ mod srcset;
 mod tag;
 mod url;
 
-pub use links::page_links;
+pub use links::{page_images, page_links};
 pub(super) use references::is_followable;
 use selector::Selectors;
 

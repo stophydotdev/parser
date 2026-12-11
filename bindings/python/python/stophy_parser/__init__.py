@@ -49,6 +49,7 @@ __all__ = [
     "Page",
     "ParseError",
     "Render",
+    "page_images",
     "page_links",
     "page_count",
     "parse",
@@ -216,6 +217,20 @@ def page_links(
     if isinstance(data, (str, os.PathLike)):
         data = Path(data).read_bytes()
     return _native.page_links(bytes(data), base_url=base_url)
+
+
+def page_images(
+    data: bytes | bytearray | memoryview | str | os.PathLike[str],
+    *,
+    base_url: str | None = None,
+) -> list[str]:
+    """Every image on a web page, whether or not it is in the main content: the source the
+    Markdown would use (the widest `srcset` candidate, then a lazy-loading `data-src`, then
+    `src`). Each comes back once, in page order, resolved like `page_links`. Inline `data:`
+    images are left out."""
+    if isinstance(data, (str, os.PathLike)):
+        data = Path(data).read_bytes()
+    return _native.page_images(bytes(data), base_url=base_url)
 
 
 def page_count(
