@@ -21,6 +21,20 @@ jobs:
       - run: cargo clippy --all-targets --all-features --locked -- -D warnings
       - run: cargo test --locked --all-features
 
+  allocations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: scrapinghub/article-extraction-benchmark
+          ref: 4a3bc979f76c0df73cb95fe272e2fc1b96f9f010
+          path: aeb
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: bench/throughput.sh aeb 2 1
+
   typescript:
     runs-on: ubuntu-latest
     timeout-minutes: 45
