@@ -23,6 +23,8 @@ const LINKED: f32 = 0.7;
 const BYLINE_TEXT: u32 = 200;
 const CAPTION_TEXT: u32 = 400;
 const SHARE_TEXT: u32 = 500;
+/// The longest label, such as "Filed under:", beside the links of a listing item's field.
+const FIELD_LABEL: u32 = 12;
 /// Forum and product furniture holding more than this share of the text is content.
 const KEEP_SHARE: f32 = 0.4;
 
@@ -210,6 +212,11 @@ fn is_chrome_tag(tag: Tag) -> bool {
         tag,
         Tag::Nav | Tag::Aside | Tag::Footer | Tag::Header | Tag::Dialog | Tag::Menu | Tag::Form
     )
+}
+
+/// A listing item's field of links, such as its tags: links with at most a label beside them.
+fn is_link_field(stat: &Stat) -> bool {
+    stat.anchors > 0 && stat.chars - stat.links <= FIELD_LABEL
 }
 
 /// Whether a block is prose rather than a banner: at least two paragraphs, mostly not links.
@@ -783,8 +790,7 @@ fn clean(
                     && (node.tag == Tag::Figcaption
                         || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
                         || (node.flags & META != 0
-                            && (pass != Pass::Listing
-                                || stats[index as usize].link_density() > LINKED)
+                            && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
                         || (pass.is_strict()
