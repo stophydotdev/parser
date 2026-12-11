@@ -1,4 +1,5 @@
 mod forums_and_products;
+mod golden;
 mod options;
 mod web_apps;
 

@@ -13,9 +13,11 @@ mod parse;
 mod product;
 mod recovered;
 mod references;
+mod section;
 mod selector;
 mod shell;
 mod srcset;
+mod table;
 mod tag;
 mod url;
 

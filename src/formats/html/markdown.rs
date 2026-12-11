@@ -1,5 +1,6 @@
-use super::parse::{DROPPED, Document, HIDDEN, PRESENTATION, SPACE};
+use super::parse::{DROPPED, Document, HIDDEN, SPACE};
 use super::references::{is_addressable, is_followable};
+use super::table::is_data_table;
 use super::tag::Tag;
 use super::url;
 use crate::Images;
@@ -144,7 +145,7 @@ impl<'a> Renderer<'a> {
                     self.blocks.push(Block::List(items));
                 }
             }
-            Tag::Table if self.is_data_table(index) => {
+            Tag::Table if is_data_table(self.document, index) => {
                 self.flush();
                 let rows = self.table(index);
                 if !rows.is_empty() {
@@ -305,40 +306,6 @@ impl<'a> Renderer<'a> {
             items.append(&mut nested);
             child = next;
         }
-    }
-
-    fn is_data_table(&self, index: u32) -> bool {
-        let node = self.document.nodes[index as usize];
-        if node.flags & PRESENTATION != 0 {
-            return false;
-        }
-        let mut rows = 0;
-        let mut columns = 0;
-        let mut cells = 0;
-        let mut header = false;
-        for child in &self.document.nodes[index as usize + 1..node.end as usize] {
-            match child.tag {
-                Tag::Table => return false,
-                Tag::Tr => {
-                    rows += 1;
-                    cells = 0;
-                }
-                Tag::Td | Tag::Th => {
-                    cells += 1;
-                    columns = columns.max(cells);
-                    header |= child.tag == Tag::Th;
-                }
-                Tag::Caption | Tag::Thead | Tag::Tfoot | Tag::Colgroup | Tag::Col => header = true,
-                _ => {}
-            }
-        }
-        if header {
-            return rows > 0;
-        }
-        if rows <= 1 || columns <= 1 {
-            return false;
-        }
-        rows >= 10 || columns > 4 || rows * columns > 10
     }
 
     fn table(&mut self, index: u32) -> Vec<Vec<String>> {

@@ -5,6 +5,8 @@ use super::forum::POST_CHROME;
 use super::kind::Kind;
 use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN};
 use super::product::PRODUCT_CHROME;
+use super::section::{heading_controls, is_titled, is_titled_prose, title};
+use super::table::is_data_table;
 use super::tag::Tag;
 use super::{area, forum, product};
 
@@ -32,7 +34,7 @@ pub(super) struct Stat {
     commas: u32,
     /// Characters of text that sit directly in this element rather than in a nested block.
     inline: u32,
-    paragraphs: u16,
+    pub paragraphs: u16,
     images: u16,
     items: u16,
     inputs: u16,
@@ -69,7 +71,7 @@ impl Stat {
         self.quoted = self.quoted.saturating_sub(other.quoted);
     }
 
-    fn link_density(&self) -> f32 {
+    pub(super) fn link_density(&self) -> f32 {
         if self.chars == 0 {
             0.0
         } else {
@@ -230,7 +232,15 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
         let roots = area::with_title(document, &working, area);
         let junk = junk(document, &working, Pass::Area, kind, &roots);
         let scores = scores(document, &working, &junk);
-        let selection = clean(document, &mut working, &junk, &scores, roots, Pass::Area);
+        let selection = clean(
+            document,
+            &mut working,
+            &junk,
+            &scores,
+            roots,
+            Pass::Area,
+            kind,
+        );
         if selection
             .roots
             .iter()
@@ -282,7 +292,7 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
         Some(top) => with_siblings(document, stats, &junk, &scores, top),
         None => vec![0],
     };
-    clean(document, stats, &junk, &scores, roots, pass)
+    clean(document, stats, &junk, &scores, roots, pass, kind)
 }
 
 /// Marks page furniture: hidden content, landmark chrome and boilerplate by class name, and,
@@ -354,7 +364,10 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
         let by_page = node.flags & page_chrome != 0
             && !holds_title[index]
             && stats[index].chars as f32 <= KEEP_SHARE * area;
-        let by_class = (node.flags & classes != 0 && !stats[index].is_quote()) || by_page;
+        let by_class = (node.flags & classes != 0
+            && !stats[index].is_quote()
+            && (node.flags & COMMENTS != 0 || !is_titled_prose(document, stats, index as u32)))
+            || by_page;
         let holds_prose =
             pass == Pass::Area && node.tag == Tag::Form && stats[index].paragraphs > 0;
         let marked = titled[index]
@@ -507,6 +520,7 @@ fn with_siblings(
     let threshold = (top_score * 0.2).max(10.0);
     let classes = POSITIVE | NEGATIVE | BODY;
     let top_classes = nodes[top as usize].flags & classes;
+    let top_titled = title(document, top).is_some();
     element_children(document, parent)
         .filter(|&sibling| {
             if sibling == top {
@@ -525,6 +539,12 @@ fn with_siblings(
                 return true;
             }
             let stat = stats[sibling as usize];
+            if top_titled
+                && scores[sibling as usize].is_some()
+                && is_titled(document, stats, sibling)
+            {
+                return true;
+            }
             node.tag == Tag::P
                 && ((stat.chars > 80 && stat.link_density() < 0.25)
                     || (stat.chars > 0
@@ -557,7 +577,7 @@ fn is_inside(document: &Document, mut node: u32, ancestor: u32) -> bool {
     false
 }
 
-fn element_children(document: &Document, parent: u32) -> impl Iterator<Item = u32> + '_ {
+pub(super) fn element_children(document: &Document, parent: u32) -> impl Iterator<Item = u32> + '_ {
     let end = document.nodes[parent as usize].end;
     let mut at = parent + 1;
     std::iter::from_fn(move || {
@@ -594,15 +614,21 @@ fn clean(
     scores: &[Option<f32>],
     roots: Vec<u32>,
     pass: Pass,
+    kind: Kind,
 ) -> Selection {
     let nodes = &document.nodes;
     let mut removed = vec![false; nodes.len()];
     for &root in &roots {
         let end = nodes[root as usize].end;
         let mut kept = Vec::new();
+        let mut table_end = 0;
         let mut index = root + 1;
         while index < end {
             let node = nodes[index as usize];
+            if removed[index as usize] {
+                index = node.end;
+                continue;
+            }
             let chars = stats[index as usize].chars;
             let drop = junk[index as usize]
                 || (pass != Pass::Bare
@@ -618,10 +644,21 @@ fn clean(
             if drop {
                 remove(document, stats, &mut removed, index);
                 index = node.end;
-            } else {
-                kept.push(index);
-                index += 1;
+                continue;
             }
+            if pass != Pass::Bare
+                && node.tag.is_heading()
+                && element_children(document, node.parent).next() == Some(index)
+            {
+                for control in heading_controls(document, stats, node.parent) {
+                    remove(document, stats, &mut removed, control);
+                }
+            }
+            if node.tag == Tag::Table && index >= table_end && is_data_table(document, index) {
+                table_end = node.end;
+            }
+            kept.push((index, index < table_end));
+            index += 1;
         }
         if pass == Pass::Bare {
             continue;
@@ -630,7 +667,10 @@ fn clean(
             area::tidy(document, stats, &mut removed, root);
             continue;
         }
-        for &index in kept.iter().rev() {
+        for &(index, in_data_table) in kept.iter().rev() {
+            if in_data_table {
+                continue;
+            }
             let node = nodes[index as usize];
             let stat = stats[index as usize];
             let paragraph = node.tag == Tag::P || (node.tag == Tag::Div && !stat.has_blocks);
@@ -662,7 +702,8 @@ fn clean(
                 continue;
             }
             if matches!(node.tag, Tag::H1 | Tag::H2)
-                && (class_weight(node.flags) < 0.0 || repeats_title(document, index))
+                && (class_weight(node.flags) < 0.0
+                    || (kind.article && repeats_title(document, index)))
             {
                 remove(document, stats, &mut removed, index);
                 index = node.end;
