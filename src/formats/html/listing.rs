@@ -1,6 +1,7 @@
 use super::classify::JUNK;
 use super::content::{Stat, element_children};
 use super::parse::{DROPPED, Document, HIDDEN, ROLE_CHROME};
+use super::section::title;
 use super::tag::Tag;
 
 /// A listing has at least this many items.
@@ -63,7 +64,8 @@ fn longest_run(document: &Document, stats: &[Stat], parent: u32) -> Option<u32> 
         let stat = stats[child as usize];
         let item = matches!(node.tag, Tag::Li | Tag::Div | Tag::Article | Tag::Section)
             && !is_furniture(node.tag, node.flags)
-            && stat.anchors > 0;
+            && stat.anchors > 0
+            && !is_section(document, stats, child);
         let text = stat.chars - stat.links;
         run = match run {
             Some((first, items, sum)) if item && nodes[first as usize].same_style(&node) => {
@@ -77,6 +79,15 @@ fn longest_run(document: &Document, stats: &[Stat], parent: u32) -> Option<u32> 
     }
     finish(run);
     best
+}
+
+/// Whether `item` is a section of an article rather than an item of a listing: it opens with
+/// a heading whose text is not a link, where a listing's item links its title to the item.
+fn is_section(document: &Document, stats: &[Stat], item: u32) -> bool {
+    title(document, item).is_some_and(|heading| {
+        let stat = stats[heading as usize];
+        stat.links * 2 < stat.chars
+    })
 }
 
 #[cfg(test)]
@@ -110,6 +121,23 @@ mod tests {
         assert_eq!(listing(&plain).as_deref(), Some("Ul"));
         let mixed = format!("<body><ol>{}{}</ol></body>", items("a", 2), items("b", 2));
         assert_eq!(listing(&mixed), None);
+        let teasers: String = (0..5)
+            .map(|at| format!(r#"<div><h3><a href="/s/{at}">Story {at}</a></h3><p>Summary of story {at}.</p></div>"#))
+            .collect();
+        assert_eq!(
+            listing(&format!("<main>{teasers}</main>")).as_deref(),
+            Some("Main")
+        );
+    }
+
+    #[test]
+    fn an_article_in_sections_is_not_a_listing() {
+        let sections: String = (0..5)
+            .map(|at| {
+                format!(r#"<section><h2>Part {at}</h2><p>Text of part {at}, see <a href="/r/{at}">this source</a>.</p></section>"#)
+            })
+            .collect();
+        assert_eq!(listing(&format!("<main>{sections}</main>")), None);
     }
 
     #[test]

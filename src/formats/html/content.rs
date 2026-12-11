@@ -387,7 +387,7 @@ fn sectioned(document: &Document, stats: &[Stat], junk: &[bool], top: u32) -> u3
 /// in strict passes on forums and product pages, their own furniture unless it holds the
 /// title or more than [`KEEP_SHARE`] of the text. Neither the `kept` subtrees, the last of
 /// which is the area whose text that share is of, nor their ancestors are ever junk, and no
-/// part of a heading is junk by its class.
+/// part of a heading, nor a table's header cell, is junk by its class.
 fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32]) -> Vec<bool> {
     let nodes = &document.nodes;
     let total = stats[0].chars as f32;
@@ -458,6 +458,7 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
             && stats[index].chars as f32 <= KEEP_SHARE * area;
         let by_class = (node.flags & classes != 0
             && !in_heading[index]
+            && node.tag != Tag::Th
             && !stats[index].is_quote()
             && (node.flags & COMMENTS != 0
                 || !(is_titled_prose(document, stats, index as u32)
@@ -854,7 +855,7 @@ fn clean(
             }
             if matches!(node.tag, Tag::H1 | Tag::H2)
                 && (class_weight(node.flags) < 0.0
-                    || (kind.article && repeats_title(document, index)))
+                    || (kind.article && node.tag == Tag::H1 && repeats_title(document, index)))
             {
                 remove(document, stats, &mut removed, index);
                 index = node.end;
