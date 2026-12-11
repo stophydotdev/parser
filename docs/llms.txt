@@ -1,0 +1,30 @@
+# parser
+
+> Documents into page-numbered Markdown an AI tool can cite. Reads PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks and archives, locally, with no models or network. Rust crate `stophy-parser`; npm package `@stophy/parser` (WebAssembly); PyPI package `stophy-parser`; command `parser`.
+
+## Core calls
+
+- `parse(bytes, options) -> Document`: finds the format from the bytes. Python `parse(path_or_bytes, **options)`, TypeScript `await parse(bytes, options)`, Rust `parse(&bytes, ParseOptions { .., ..ParseOptions::default() })`, CLI `parser file`.
+- `Document`: `pages` (each `number`, `markdown`, `ocr`, `render`, and `html`/`raw_html` when asked), `total_pages`, `metadata`, `links`, `images`, `outline` (heading, level, page), `chunks`, `attributes`, `entries` (feeds and sitemaps), `truncated`.
+- `page_count(bytes)` returns `total_pages` while reading as little as the format allows. `page_links(bytes, base_url)` lists every link on a web page. Rust also has `decode` for non-document bodies (gzip, deflate, br, zstd, character sets) and `Stop` to end a parse from another thread.
+- Options: `pages` (1-based, inclusive; past the end is clamped), `input_format`, `content_type`, `formats` (`html`, `rawHtml`), `base_url`, `only_main_content` (default true), `include_tags`, `exclude_tags`, `chunk_chars`, `images` (`link`, `inline`, `omit`), `max_output_bytes`, `attributes`. TypeScript names are camelCase.
+
+## Rules that prevent mistakes
+
+- Python: `parse` reads a `str` as a path. Pass HTML as bytes.
+- A scanned PDF page has empty Markdown and `ocr` set to needed. A web page that is a JavaScript application has `render` set to needed. Send only those pages on to OCR or a browser.
+- CSV and TSV have no signature: pass `input_format`.
+- `base_url` is needed to resolve relative links and images.
+- Selectors are CSS, but not state pseudo-classes such as `:hover`, nor `:is()`, `:where()` or `:has()`; those return an error. `<html>`, `<head>` and `<body>` are not kept as elements.
+- Errors: an invalid page range, a page past the end, a PDF page that fails, a password-protected file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the size, nesting or decompression limits, output over `max_output_bytes`, an unsupported selector, an unreadable document, a stopped parse. Python raises `ParseError` with a `kind`; TypeScript rejects with `Error`; the CLI exits 1.
+- Every document is untrusted: limits bound memory, nesting and decompressed size, and a parse returns an error rather than panic or hang. `truncated` is true when a limit left part of a document out.
+- Output is faithful to the document. parser does not run JavaScript, call a network, or use a model.
+- `parse` blocks its thread. In Node.js on a server run it in worker threads; in a browser, in a Web Worker.
+
+## Docs
+
+- [README](../README.md)
+- [TypeScript](../bindings/wasm/README.md)
+- [Python](../bindings/python/README.md)
+- [Command line](../cli/README.md)
+- [Benchmarks](../bench)

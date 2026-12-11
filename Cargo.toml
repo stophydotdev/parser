@@ -11,10 +11,11 @@ edition = "2024"
 rust-version = "1.100"
 repository = "https://github.com/stophydotdev/parser"
 documentation = "https://docs.rs/stophy-parser"
-readme = "README.md"
-keywords = ["pdf", "markdown", "docx", "html", "extraction"]
+homepage = "https://github.com/stophydotdev/parser"
+readme = "docs/crate.md"
+keywords = ["pdf", "markdown", "docx", "pptx", "epub"]
 categories = ["parser-implementations", "text-processing", "encoding"]
-include = ["/src", "/benches", "/README.md", "/LICENSE"]
+include = ["/src", "/benches", "/docs/crate.md", "/LICENSE"]
 
 [features]
 serialization = ["dep:serde"]

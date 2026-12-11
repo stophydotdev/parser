@@ -1,46 +1,106 @@
 # @stophy/parser
 
-`@stophy/parser` converts documents to Markdown one page at a time and keeps each page's number. It is the Rust [parser](https://github.com/stophydotdev/parser) library compiled to WebAssembly, so it runs inside Node.js, Bun and browsers with no native build, no models and no network. It reads PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It detects the format from the bytes, not the file name. Benchmarks are in [the repository README](https://github.com/stophydotdev/parser#benchmarks).
+<p>
+  <a href="https://www.npmjs.com/package/@stophy/parser"><img src="https://img.shields.io/npm/v/@stophy/parser.svg" alt="npm"></a>
+  <a href="https://github.com/stophydotdev/parser/actions/workflows/checks.yml"><img src="https://github.com/stophydotdev/parser/actions/workflows/checks.yml/badge.svg" alt="checks"></a>
+  <a href="https://github.com/stophydotdev/parser/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT licensed"></a>
+</p>
 
-## Install
+Documents into page-numbered Markdown an AI tool can cite, in Node.js, Bun and browsers. It is the Rust [parser](https://github.com/stophydotdev/parser) library compiled to WebAssembly: no native build, no models, no network.
 
 ```sh
 npm install @stophy/parser
 ```
 
-It needs Node.js 22.12 or later, Bun, or a browser with WebAssembly and ES modules. The package has no postinstall step.
-
-## Use
+Node.js 22.12 or later, Bun, or a browser with WebAssembly and ES modules. No postinstall step.
 
 ```ts
 import { readFile } from "node:fs/promises";
 import { parse } from "@stophy/parser";
 
-const document = await parse(await readFile("report.pdf"));
+const document = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
 for (const page of document.pages) {
   console.log(page.number, page.markdown);
 }
 ```
 
-`parse` takes a `Uint8Array`, a Node.js `Buffer`, an `ArrayBuffer` or a `Blob`. The first call loads the engine, and later calls reuse it.
+`parse` takes a `Uint8Array`, a Node.js `Buffer`, an `ArrayBuffer` or a `Blob`, and finds the format from the bytes: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. The first call loads the engine and later calls reuse it.
 
-A web page, with its address for resolving links, and chunks for retrieval:
+## Read a web page
 
 ```ts
 const html = await (await fetch("https://example.org/article")).arrayBuffer();
 const article = await parse(html, {
   baseUrl: "https://example.org/article",
   excludeTags: [".newsletter", "aside"],
-  formats: ["html", "rawHtml"],
-  chunkChars: 1500,
+  formats: ["html"],
+});
+console.log(article.metadata.title, article.pages[0].markdown);
+```
+
+## Chunk for retrieval
+
+```ts
+const { chunks = [] } = await parse(bytes, { chunkChars: 1500 });
+for (const chunk of chunks) console.log(chunk.firstPage, chunk.lastPage, chunk.headings);
+```
+
+## Find the pages that need OCR
+
+```ts
+const { pages } = await parse(bytes);
+const scanned = pages.filter((page) => page.ocr === "needed").map((page) => page.number);
+```
+
+A web page that is a JavaScript application comes back with `render: "needed"`.
+
+## Keep a server responsive
+
+`parse` runs on the thread that calls it. In a browser, call it from a Web Worker so the page stays responsive.
+
+On a server, `parse` blocks the event loop while it converts, so one large upload delays every other request. Run it in a pool of worker threads instead. Each worker loads its own copy of the engine and converts one document at a time, so memory grows with the pool.
+
+```ts
+// parse-worker.ts
+import { parentPort } from "node:worker_threads";
+import { parse } from "@stophy/parser";
+
+parentPort!.on("message", async ({ id, bytes, options }) => {
+  try {
+    parentPort!.postMessage({ id, document: await parse(bytes, options) });
+  } catch (error) {
+    parentPort!.postMessage({ id, error: (error as Error).message });
+  }
 });
 ```
 
-A page range, and a CSV file whose format the bytes cannot show:
-
 ```ts
-await parse(deck, { pages: { start: 2, end: 4 } });
-await parse(bytes, { inputFormat: "csv" });
+// pool.ts
+import { Worker } from "node:worker_threads";
+import { availableParallelism } from "node:os";
+import type { Document, ParseOptions } from "@stophy/parser";
+
+const workers = Array.from(
+  { length: availableParallelism() },
+  () => new Worker(new URL("./parse-worker.ts", import.meta.url)),
+);
+const waiting = new Map<number, { resolve: (document: Document) => void; reject: (error: Error) => void }>();
+for (const worker of workers) {
+  worker.on("message", ({ id, document, error }) => {
+    const call = waiting.get(id)!;
+    waiting.delete(id);
+    error ? call.reject(new Error(error)) : call.resolve(document);
+  });
+}
+
+let next = 0;
+export function parseInWorker(bytes: Uint8Array, options: ParseOptions = {}): Promise<Document> {
+  const id = next++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    workers[id % workers.length].postMessage({ id, bytes, options });
+  });
+}
 ```
 
 ## Options
@@ -111,57 +171,11 @@ type Format =
 type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
 ```
 
-## Threads
+## Quality
 
-`parse` runs on the thread that calls it. In a browser, call it from a Web Worker so the page stays responsive.
+On the 181 pages of the article extraction benchmark parser scores F1 0.980, against 0.970 for the next extractor, and on 200 PDFs of opendataloader-bench it scores 0.928 overall, against 0.907. Both ran on parser 0.3.0 (commit `9dd4cf7`) on an Intel Core i5-10310U; tables and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
 
-On a server, `parse` blocks the event loop while it converts, so one large upload delays every other request. Run it in a pool of worker threads instead. Each worker loads its own copy of the engine and converts one document at a time, so memory grows with the pool.
-
-```ts
-// parse-worker.ts
-import { parentPort } from "node:worker_threads";
-import { parse } from "@stophy/parser";
-
-parentPort!.on("message", async ({ id, bytes, options }) => {
-  try {
-    parentPort!.postMessage({ id, document: await parse(bytes, options) });
-  } catch (error) {
-    parentPort!.postMessage({ id, error: (error as Error).message });
-  }
-});
-```
-
-```ts
-// pool.ts
-import { Worker } from "node:worker_threads";
-import { availableParallelism } from "node:os";
-import type { Document, ParseOptions } from "@stophy/parser";
-
-const workers = Array.from(
-  { length: availableParallelism() },
-  () => new Worker(new URL("./parse-worker.ts", import.meta.url)),
-);
-const waiting = new Map<number, { resolve: (document: Document) => void; reject: (error: Error) => void }>();
-for (const worker of workers) {
-  worker.on("message", ({ id, document, error }) => {
-    const call = waiting.get(id)!;
-    waiting.delete(id);
-    error ? call.reject(new Error(error)) : call.resolve(document);
-  });
-}
-
-let next = 0;
-export function parseInWorker(bytes: Uint8Array, options: ParseOptions = {}): Promise<Document> {
-  const id = next++;
-  return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    workers[id % workers.length].postMessage({ id, bytes, options });
-  });
-}
-```
-
-On an 8-thread machine, 74 concurrent uploads finished in 10.8 s through this pool and in 24.7 s on the event loop. A health check during the load answered within 0.4 s through the pool and stalled for up to 8.5 s on the event loop. The eight workers used about 1 GB of memory, and the event loop used 320 MB.
-
+[Repository](https://github.com/stophydotdev/parser) · [Report a bad conversion](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) · MIT licensed.
 ## Build from source
 
 Install the Rust `wasm32-unknown-unknown` target, wasm-bindgen CLI 0.2.130, and Node.js 22.18 or later. Then run these commands in `bindings/wasm`:

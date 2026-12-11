@@ -1,79 +1,65 @@
 # stophy-parser
 
-`stophy-parser` converts documents to Markdown one page at a time and keeps each page's number. It is the Rust [parser](https://github.com/stophydotdev/parser) library built into a Python package, with no models, no network and no Python dependencies. It reads PDF, HTML, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It detects the format from the bytes, not the file name. Benchmarks are in [the repository README](https://github.com/stophydotdev/parser#benchmarks).
+[![PyPI](https://img.shields.io/pypi/v/stophy-parser.svg)](https://pypi.org/project/stophy-parser/)
+[![checks](https://github.com/stophydotdev/parser/actions/workflows/checks.yml/badge.svg)](https://github.com/stophydotdev/parser/actions/workflows/checks.yml)
+[![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
 
-## Install
+Documents into page-numbered Markdown an AI tool can cite. It is the Rust [parser](https://github.com/stophydotdev/parser) library built into a Python package, with no models, no network and no Python dependencies.
 
 ```sh
 pip install stophy-parser
 ```
 
-It needs CPython 3.9 or later. Wheels are built for Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64. On other platforms pip builds the package from source, which needs a Rust toolchain.
-
-## Use
+CPython 3.9 or later. Wheels cover Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64; elsewhere pip builds from source and needs a Rust toolchain. The package is typed.
 
 ```python
 from stophy_parser import parse
 
-document = parse("report.pdf")
+document = parse("report.pdf", pages=(2, 4))
 for page in document.pages:
     print(page.number, page.markdown)
 ```
 
-`parse` takes a path, or the document's bytes as `bytes`, `bytearray` or `memoryview`. Pass HTML as bytes, because `parse` reads a `str` as a path.
+`parse` takes a path, or the bytes as `bytes`, `bytearray` or `memoryview`, and finds the format from the bytes: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It releases the GIL while it converts, so threads can convert documents at the same time.
 
-A web page, with its address for resolving links, and chunks for retrieval:
+## Read a web page
+
+Pass HTML as bytes, because `parse` reads a `str` as a path.
 
 ```python
 article = parse(
     html_bytes,
     base_url="https://example.org/article",
     exclude_tags=[".newsletter", "aside"],
-    formats=["html", "rawHtml"],
-    chunk_chars=1500,
+    formats=["html"],
 )
+print(article.metadata.title, article.pages[0].markdown)
 ```
 
-A page range, one page, and a CSV file whose format the bytes cannot show:
+## Chunk for retrieval
 
 ```python
-parse("slides.pptx", pages=(2, 4))
-parse("slides.pptx", pages=3)
-parse("export.txt", input_format="csv")
+for chunk in parse("handbook.pdf", chunk_chars=1500).chunks:
+    print(chunk.first_page, chunk.last_page, chunk.headings)
 ```
 
-`parse` releases the GIL while it converts, so several threads can convert documents at the same time.
+## Find the pages that need OCR
 
-`page_count` returns the `total_pages` that `parse` would report, reading as little as the format allows. A PDF counts its page tree, a PowerPoint file its slides and an Excel file its visible sheets without reading any page. Web pages, feeds, text, JSON, XML, subtitles and notebooks are one page; feeds and notebooks are read to check them. Word, OpenDocument, RTF, CSV, EPUB and archives are read to find where their pages break. It takes `input_format` and raises `ParseError` like `parse`.
+```python
+from stophy_parser import Ocr, parse
+
+scanned = [page.number for page in parse("scan.pdf").pages if page.ocr == Ocr.NEEDED]
+```
+
+A web page that is a JavaScript application has `page.render == Render.NEEDED`.
+
+## Price a job first
 
 ```python
 from stophy_parser import page_count
 
-page_count("report.pdf")
+page_count("report.pdf")  # without converting any page
 ```
-
-## Options
-
-All options are keyword arguments.
-
-| Option | Type | Effect |
-|---|---|---|
-| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
-| `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
-| `content_type` | `str \| None` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
-| `formats` | `Sequence[OutputFormat]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.raw_html`. Markdown, links and images always come back. |
-| `base_url` | `str \| None` | The page's address, used to resolve relative links and images. |
-| `only_main_content` | `bool` | `True` by default, so an HTML page converts without its menus, headers and footers. `False` converts the whole page. |
-| `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
-| `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
-| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
-| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
-| `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
-| `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
-
-Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
-
-`page_links(data, base_url=None)` lists every link on a web page, not only those in the main content, for following links as a crawler does: resolved, without fragments, each once.
 
 ## Errors
 
@@ -101,6 +87,29 @@ except ParseError as error:
 ```
 
 An unknown format name raises a plain `ValueError`.
+
+## Options
+
+All options are keyword arguments.
+
+| Option | Type | Effect |
+|---|---|---|
+| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
+| `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
+| `content_type` | `str \| None` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
+| `formats` | `Sequence[OutputFormat]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.raw_html`. Markdown, links and images always come back. |
+| `base_url` | `str \| None` | The page's address, used to resolve relative links and images. |
+| `only_main_content` | `bool` | `True` by default, so an HTML page converts without its menus, headers and footers. `False` converts the whole page. |
+| `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
+| `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
+| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
+
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
+
+`page_links(data, base_url=None)` lists every link on a web page, not only those in the main content, for following links as a crawler does: resolved, without fragments, each once.
 
 ## Types
 
@@ -150,6 +159,11 @@ class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: boo
 
 `Format` is a string enum of the readable formats, such as `Format.CSV`. `OutputFormat` is the type of the names in `formats`.
 
+## Quality
+
+On 200 PDFs of opendataloader-bench parser scores 0.928 overall, against 0.907 for the next engine, and on the 181 pages of the article extraction benchmark it scores F1 0.980, against 0.970. Both ran on parser 0.3.0 (commit `9dd4cf7`) on an Intel Core i5-10310U; tables and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
+
+[Repository](https://github.com/stophydotdev/parser) · [Report a bad conversion](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) · MIT licensed.
 ## Build from source
 
 Install Rust and [maturin](https://www.maturin.rs). Then run these commands in a checkout of [the repository](https://github.com/stophydotdev/parser):
