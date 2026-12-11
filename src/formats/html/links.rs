@@ -94,16 +94,20 @@ mod tests {
 
     #[test]
     fn lists_every_image_once_with_the_source_markdown_uses() {
-        let html = "<html><head><base href='/img/'></head><body><header><img src='logo.png'></header>\
+        let html = "<html><head><base href='/img/'></head><body><header><img src='logo.png'>\
+                    <nav><img src='menu.svg'></nav></header>\
                     <main><img src='data:,' data-src='lazy.png'>\
                     <img src='small.png' srcset='small.png 300w, large.png 1200w'>\
-                    <img src='logo.png'><img src='data:image/png;base64,AAAA'></main></body></html>";
+                    <img src='logo.png'><img src='data:image/png;base64,AAAA'></main>\
+                    <footer><img src='badge.png'></footer></body></html>";
         assert_eq!(
             page_images(html.as_bytes(), Some("https://site.example/a")).unwrap(),
             [
                 "https://site.example/img/logo.png",
+                "https://site.example/img/menu.svg",
                 "https://site.example/img/lazy.png",
                 "https://site.example/img/large.png",
+                "https://site.example/img/badge.png",
             ]
         );
     }

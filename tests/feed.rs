@@ -384,3 +384,30 @@ fn a_sitemap_past_the_protocol_limit_is_cut_and_says_so() {
             .truncated
     );
 }
+
+#[test]
+fn gzipped_feeds_and_sitemaps_list_their_entries() {
+    use std::io::Write;
+    let gzip = |xml: &str| {
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(xml.as_bytes()).unwrap();
+        encoder.finish().unwrap()
+    };
+    let urls = |xml: &str| {
+        parse(&gzip(xml), ParseOptions::default())
+            .unwrap()
+            .entries
+            .into_iter()
+            .map(|entry| entry.url)
+            .collect::<Vec<_>>()
+    };
+    let urlset = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<url><loc>https://example.com/</loc></url><url><loc>https://example.com/a</loc></url></urlset>"#;
+    assert_eq!(
+        urls(urlset),
+        ["https://example.com/", "https://example.com/a"]
+    );
+    let rss = r#"<rss version="2.0"><channel><title>News</title>
+<item><title>One</title><link>https://example.gov/1</link></item></channel></rss>"#;
+    assert_eq!(urls(rss), ["https://example.gov/1"]);
+}
