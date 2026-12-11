@@ -385,7 +385,8 @@ fn sectioned(document: &Document, stats: &[Stat], junk: &[bool], top: u32) -> u3
 /// Marks page furniture: hidden content, landmark chrome and boilerplate by class name, and,
 /// in strict passes on forums and product pages, their own furniture unless it holds the
 /// title or more than [`KEEP_SHARE`] of the text. Neither the `kept` subtrees, the last of
-/// which is the area whose text that share is of, nor their ancestors are ever junk.
+/// which is the area whose text that share is of, nor their ancestors are ever junk, and no
+/// part of a heading is junk by its class.
 fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32]) -> Vec<bool> {
     let nodes = &document.nodes;
     let total = stats[0].chars as f32;
@@ -429,8 +430,11 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
         }
     }
     let mut junk = vec![false; nodes.len()];
+    let mut in_heading = vec![false; nodes.len()];
     for index in 1..nodes.len() {
         let node = nodes[index];
+        let parent = nodes[node.parent as usize];
+        in_heading[index] = parent.tag.is_heading() || in_heading[node.parent as usize];
         if junk[node.parent as usize] {
             junk[index] = true;
             continue;
@@ -452,6 +456,7 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
             && !holds_title[index]
             && stats[index].chars as f32 <= KEEP_SHARE * area;
         let by_class = (node.flags & classes != 0
+            && !in_heading[index]
             && !stats[index].is_quote()
             && (node.flags & COMMENTS != 0
                 || !(is_titled_prose(document, stats, index as u32)

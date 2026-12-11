@@ -106,3 +106,15 @@ fn reference_pages_keep_the_synopsis_and_every_section() {
         ],
     );
 }
+
+#[test]
+fn a_heading_that_links_to_itself_keeps_its_text() {
+    let chapter = page(
+        include_bytes!("../fixtures/html/golden/rust-book-ownership.html.gz"),
+        "https://doc.rust-lang.org/book/ch04-01-what-is-ownership.html",
+    );
+    in_order(
+        &chapter,
+        &["## What Is Ownership?", "*Ownership* is a set of rules"],
+    );
+}
