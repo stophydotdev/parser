@@ -212,6 +212,31 @@ fn is_chrome_tag(tag: Tag) -> bool {
     )
 }
 
+/// Whether a block is prose rather than a banner: at least two paragraphs, mostly not links.
+fn is_prose(stat: &Stat) -> bool {
+    stat.paragraphs >= 2 && stat.link_density() <= PROSE_LINKED
+}
+
+/// Whether `index` is a `<header>` inside an article, main element or section: the header of
+/// that element, such as its title and byline, rather than the page's banner.
+fn heads_section(document: &Document, index: u32) -> bool {
+    let nodes = &document.nodes;
+    if nodes[index as usize].tag != Tag::Header {
+        return false;
+    }
+    let mut ancestor = nodes[index as usize].parent;
+    while ancestor != 0 {
+        if matches!(
+            nodes[ancestor as usize].tag,
+            Tag::Article | Tag::Main | Tag::Section
+        ) {
+            return true;
+        }
+        ancestor = nodes[ancestor as usize].parent;
+    }
+    false
+}
+
 fn is_marked_body(node: &Node) -> bool {
     node.tag == Tag::Article || node.flags & (BODY | ARTICLE_BODY) != 0
 }
@@ -221,12 +246,24 @@ enum Pass {
     /// A forum thread or a product page's main element: drops chrome by tag, role and class,
     /// keeping a thread's comments, then cleans only post controls and link lists.
     Area,
+    /// A listing, cleaned as an area, whose items keep their fields, such as author and date.
+    Listing,
     /// Drops landmark chrome and boilerplate by class name, then cleans conditionally.
     Strict,
     /// Keeps elements that only their class names mark as boilerplate, except comments.
     Loose,
     /// Drops only hidden content and cleans nothing.
     Bare,
+}
+
+impl Pass {
+    fn is_area(self) -> bool {
+        matches!(self, Self::Area | Self::Listing)
+    }
+
+    fn is_strict(self) -> bool {
+        self == Self::Strict || self.is_area()
+    }
 }
 
 /// Picks the main content: a forum's thread or a product page's main element when the page
@@ -242,17 +279,13 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
                 .then(|| product::main(document, stats))
                 .flatten()
         });
-    if let Some(selection) = area.and_then(|area| area_selection(document, stats, area, kind)) {
+    if let Some(selection) =
+        area.and_then(|area| area_selection(document, stats, area, Pass::Area, kind))
+    {
         return selection;
     }
     let listing = listing::find(document, stats);
-    let as_listing = |listing| {
-        let kind = Kind {
-            listing: true,
-            ..kind
-        };
-        area_selection(document, stats, listing, kind)
-    };
+    let as_listing = |listing| area_selection(document, stats, listing, Pass::Listing, kind);
     let mut best: Option<(u32, Selection)> = None;
     for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
         let mut working = stats.to_vec();
@@ -265,11 +298,11 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
         if length >= ENOUGH_TEXT || (length >= SHORT_TEXT && marks_body(document, &selection.roots))
         {
             let holds_listing = listing.filter(|&listing| {
-                stats[listing as usize].chars * 2 > length
+                working[listing as usize].chars * 2 > length
                     && selection
                         .roots
                         .iter()
-                        .any(|&root| is_inside(document, listing, root))
+                        .any(|&root| kept_inside(document, &selection.removed, listing, root))
             });
             return holds_listing.and_then(as_listing).unwrap_or(selection);
         }
@@ -284,11 +317,17 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
 }
 
 /// Selects `area` with the page's title, cleaned as an area, when any of its text survives.
-fn area_selection(document: &Document, stats: &[Stat], area: u32, kind: Kind) -> Option<Selection> {
+fn area_selection(
+    document: &Document,
+    stats: &[Stat],
+    area: u32,
+    pass: Pass,
+    kind: Kind,
+) -> Option<Selection> {
     let mut working = stats.to_vec();
     let roots = area::with_title(document, &working, area);
-    let junk = junk(document, &working, Pass::Area, kind, &roots);
-    let selection = clean(document, &mut working, &junk, roots, Pass::Area, kind);
+    let junk = junk(document, &working, pass, kind, &roots);
+    let selection = clean(document, &mut working, &junk, roots, pass, kind);
     selection
         .roots
         .iter()
@@ -316,10 +355,31 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
     let junk = junk(document, stats, pass, kind, &[]);
     let scores = scores(document, stats, &junk);
     let roots = match top_candidate(document, stats, &junk, &scores) {
-        Some(top) => with_siblings(document, stats, &junk, &scores, top),
+        Some(top) => {
+            let top = sectioned(document, stats, &junk, top);
+            with_siblings(document, stats, &junk, &scores, top)
+        }
         None => vec![0],
     };
     clean(document, stats, &junk, roots, pass, kind)
+}
+
+/// The article that the top candidate is one titled section of, so the article's title,
+/// introduction and every section come with it: the parent of a titled top candidate with a
+/// titled sibling styled alike, unless the parent is the page's body or furniture.
+fn sectioned(document: &Document, stats: &[Stat], junk: &[bool], top: u32) -> u32 {
+    let parent = document.nodes[top as usize].parent;
+    let promoted = parent != 0
+        && document.nodes[parent as usize].tag != Tag::Body
+        && !junk[parent as usize]
+        && title(document, top).is_some()
+        && element_children(document, parent).any(|sibling| {
+            sibling != top
+                && !junk[sibling as usize]
+                && document.nodes[sibling as usize].same_style(&document.nodes[top as usize])
+                && is_titled(document, stats, sibling)
+        });
+    if promoted { parent } else { top }
 }
 
 /// Marks page furniture: hidden content, landmark chrome and boilerplate by class name, and,
@@ -331,10 +391,10 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
     let total = stats[0].chars as f32;
     let classes = match pass {
         Pass::Area if kind.forum => JUNK & !COMMENTS,
-        Pass::Strict | Pass::Area => JUNK,
+        Pass::Strict | Pass::Area | Pass::Listing => JUNK,
         Pass::Loose | Pass::Bare => COMMENTS,
     };
-    let page_chrome = if matches!(pass, Pass::Strict | Pass::Area) {
+    let page_chrome = if pass.is_strict() {
         (if kind.forum { POST_CHROME } else { 0 }) | if kind.product { PRODUCT_CHROME } else { 0 }
     } else {
         0
@@ -360,7 +420,7 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
             holds_title[index] = true;
             holds_title[node.parent as usize] = true;
         }
-        if matches!(pass, Pass::Strict | Pass::Area)
+        if pass.is_strict()
             && node.tag.is_heading()
             && node.flags & (RELATED | COMMENTS | PROMO | SHARE) & classes != 0
             && element_children(document, node.parent).next() == Some(index as u32)
@@ -393,13 +453,14 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
             && stats[index].chars as f32 <= KEEP_SHARE * area;
         let by_class = (node.flags & classes != 0
             && !stats[index].is_quote()
-            && (node.flags & COMMENTS != 0 || !is_titled_prose(document, stats, index as u32)))
+            && (node.flags & COMMENTS != 0
+                || !(is_titled_prose(document, stats, index as u32)
+                    || (holds_title[index] && is_prose(&stats[index])))))
             || by_page;
-        let holds_prose =
-            pass == Pass::Area && node.tag == Tag::Form && stats[index].paragraphs > 0;
+        let holds_prose = pass.is_area() && node.tag == Tag::Form && stats[index].paragraphs > 0;
         let marked = titled[index]
             || by_class
-            || (is_chrome_tag(node.tag) && !holds_prose)
+            || (is_chrome_tag(node.tag) && !holds_prose && !heads_section(document, index as u32))
             || node.flags & ROLE_CHROME != 0;
         let holds_page = stats[index].chars as f32 > 0.5 * total;
         junk[index] =
@@ -530,7 +591,7 @@ fn top_candidate(
 }
 
 /// Adds the siblings that continue the top candidate, such as an article split around an ad,
-/// and each heading that introduces a sibling it adds.
+/// the title and introduction before it, and each heading that introduces a sibling it adds.
 fn with_siblings(
     document: &Document,
     stats: &[Stat],
@@ -582,6 +643,9 @@ fn with_siblings(
                 return true;
             }
             let stat = stats[sibling as usize];
+            if sibling < top && is_prose(&stat) && holds_heading(document, sibling, Tag::H1) {
+                return true;
+            }
             if top_titled
                 && scores[sibling as usize].is_some()
                 && (is_titled(document, stats, sibling)
@@ -610,6 +674,13 @@ fn with_siblings(
         .collect()
 }
 
+fn holds_heading(document: &Document, index: u32, tag: Tag) -> bool {
+    let end = document.nodes[index as usize].end as usize;
+    document.nodes[index as usize + 1..end]
+        .iter()
+        .any(|node| node.tag == tag)
+}
+
 fn ends_sentence(document: &Document, index: u32) -> bool {
     let end = document.nodes[index as usize].end as usize;
     let mut text = String::new();
@@ -620,6 +691,22 @@ fn ends_sentence(document: &Document, index: u32) -> bool {
     }
     let text = text.trim_end();
     text.ends_with('.') || text.contains(". ")
+}
+
+/// Whether `node` is inside `root`, with neither it nor anything between them removed.
+fn kept_inside(document: &Document, removed: &[bool], mut node: u32, root: u32) -> bool {
+    loop {
+        if removed[node as usize] {
+            return false;
+        }
+        if node == root {
+            return true;
+        }
+        if node == 0 {
+            return false;
+        }
+        node = document.nodes[node as usize].parent;
+    }
 }
 
 fn is_inside(document: &Document, mut node: u32, ancestor: u32) -> bool {
@@ -689,10 +776,10 @@ fn clean(
                     && (node.tag == Tag::Figcaption
                         || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
                         || (node.flags & META != 0
-                            && !kind.listing
+                            && pass != Pass::Listing
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
-                        || (matches!(pass, Pass::Strict | Pass::Area)
+                        || (pass.is_strict()
                             && node.flags & SHARE != 0
                             && chars < SHARE_TEXT
                             && !stats[index as usize].is_quote())));
@@ -702,10 +789,11 @@ fn clean(
                 continue;
             }
             if pass != Pass::Bare && node.tag.is_heading() {
-                let wrapped = element_children(document, node.parent).next() == Some(index);
-                let controls = wrapped
-                    .then(|| heading_controls(document, stats, node.parent))
-                    .unwrap_or_default();
+                let controls = if element_children(document, node.parent).next() == Some(index) {
+                    heading_controls(document, stats, node.parent)
+                } else {
+                    Vec::new()
+                };
                 for control in permalinks(document, index).into_iter().chain(controls) {
                     remove(document, stats, &mut removed, control);
                 }
@@ -719,7 +807,7 @@ fn clean(
         if pass == Pass::Bare {
             continue;
         }
-        if pass == Pass::Area {
+        if pass.is_area() {
             area::tidy(document, stats, &mut removed, root);
             continue;
         }
@@ -786,7 +874,11 @@ fn conditionally_removed(document: &Document, stats: &[Stat], index: u32) -> boo
         return false;
     }
     let is_list = matches!(node.tag, Tag::Ul | Tag::Ol);
-    let in_figure = node.tag == Tag::Figure || has_ancestor(document, index, Tag::Figure);
+    let in_figure = node.tag == Tag::Figure
+        || has_ancestor(document, index, Tag::Figure)
+        || (stat.images > 0
+            && element_children(document, index)
+                .all(|child| document.nodes[child as usize].tag == Tag::Figure));
     let paragraphs = f32::from(stat.paragraphs);
     let images = f32::from(stat.images);
     let items = f32::from(stat.items) - 100.0;

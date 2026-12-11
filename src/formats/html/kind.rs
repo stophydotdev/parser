@@ -31,9 +31,6 @@ pub(super) struct Kind {
     pub product: bool,
     /// A page that declares itself an article, whose headline is metadata rather than text.
     pub article: bool,
-    /// A listing, such as search results or a product grid: each item's author, date and tags
-    /// are content. Found from the page's structure while selecting content, never declared.
-    pub listing: bool,
 }
 
 impl Kind {
@@ -78,7 +75,6 @@ impl Kind {
                         .next()
                         .is_some_and(|kind| ARTICLE_TYPES.contains(&kind.trim()))
                 }),
-            listing: false,
         }
     }
 }

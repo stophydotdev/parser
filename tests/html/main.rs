@@ -161,15 +161,22 @@ fn a_web_page_is_one_page() {
 }
 
 #[test]
-fn the_headline_that_repeats_the_title_is_metadata() {
-    let html = "<html><head><title>Big news | Daily</title></head><body><article>\
+fn an_article_headline_that_repeats_the_title_is_metadata() {
+    let article = "<html><head><title>Big news | Daily</title>\
+        <meta property=\"og:type\" content=\"article\"></head><body><article>\
         <h1>Big news</h1><p>Something happened today, and people across the town are talking \
         about it in the market, at the station and on the long walk home.</p>\
         <h2>What comes next</h2><p>Nobody knows yet, but the council meets again on Friday to \
         decide whether the plan goes ahead or waits for another year.</p></article></body></html>";
-    let page = markdown(html, ParseOptions::default());
+    let page = markdown(article, ParseOptions::default());
     assert!(page.starts_with("Something happened today"), "{page}");
     assert!(page.contains("\n\n## What comes next\n\n"), "{page}");
+    let reference = article.replace(r#"<meta property="og:type" content="article">"#, "");
+    let page = markdown(&reference, ParseOptions::default());
+    assert!(
+        page.starts_with("# Big news\n\nSomething happened today"),
+        "{page}"
+    );
 }
 
 #[test]
