@@ -18,7 +18,7 @@ Each top-level folder is lowercase, one word, and exists only once it holds code
 
 - `src/` the library. `src/formats/<format>/` reads one format into `src/model.rs` blocks; `src/render.rs` is the only Markdown writer.
 - `bindings/` the WebAssembly and Python packages.
-- `bench/` quality benchmarks against public corpora; `benches/` speed.
+- `bench/` benchmarks: quality against public corpora, and speed (`cargo bench`, `throughput.sh`).
 
 ## Code
 

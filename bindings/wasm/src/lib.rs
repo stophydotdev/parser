@@ -4,8 +4,6 @@ use stophy_parser::{
 };
 use wasm_bindgen::prelude::*;
 
-/// Converts a document with options written as the JSON of the TypeScript `ParseOptions`,
-/// and returns the document as JSON.
 #[wasm_bindgen(js_name = parseDocument)]
 pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
     let options = serde_json::from_str::<Options>(options)?.into();
@@ -13,8 +11,6 @@ pub fn parse_document(bytes: &[u8], options: &str) -> Result<String, JsError> {
     Ok(serde_json::to_string(&document)?)
 }
 
-/// Counts a document's pages as `parseDocument` would report them, with options written as the
-/// JSON of the TypeScript `PageCountOptions`.
 #[wasm_bindgen(js_name = countPages)]
 pub fn count_pages(bytes: &[u8], options: &str) -> Result<usize, JsError> {
     let options = serde_json::from_str::<CountOptions>(options)?;

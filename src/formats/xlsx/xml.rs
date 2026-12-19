@@ -19,7 +19,6 @@ pub(super) enum Tag<'e> {
     Close(&'e str),
 }
 
-/// Visits every element of a part that holds no text we need.
 pub(super) fn walk(
     xml: &mut Xml<'_, '_>,
     mut visit: impl FnMut(Tag<'_>),
@@ -43,7 +42,6 @@ pub(super) fn walk(
     }
 }
 
-/// Parses an OOXML boolean attribute value.
 pub(super) fn truthy(value: &str) -> bool {
     matches!(value, "1" | "true")
 }

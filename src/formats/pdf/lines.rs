@@ -1,16 +1,13 @@
 use super::page::Span;
 
-/// Spans that read as one line of text.
 #[derive(Debug)]
 pub(super) struct Line {
     pub spans: Vec<Span>,
     pub text: String,
-    /// The line starts a new paragraph.
     pub breaks: bool,
 }
 
 impl Line {
-    /// The font size, to the nearest half point, that most characters use.
     pub fn font_size(&self) -> f32 {
         let mut sizes: Vec<(f32, usize)> = Vec::new();
         for span in &self.spans {
@@ -27,7 +24,6 @@ impl Line {
             .map_or(0.0, |(size, _)| size)
     }
 
-    /// Nearly every character is bold.
     pub fn is_bold(&self) -> bool {
         let (bold, total) = self.spans.iter().fold((0, 0), |(bold, total), span| {
             let chars = span.text.chars().count();
@@ -37,12 +33,10 @@ impl Line {
     }
 }
 
-/// Rounds a font size to the nearest half point.
 pub(super) fn half_point(size: f32) -> f32 {
     (size * 2.0).round() / 2.0
 }
 
-/// Groups reading-ordered spans into lines.
 pub(super) fn lines(spans: Vec<Span>) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::new();
     let mut trailing_space = false;

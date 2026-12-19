@@ -13,7 +13,6 @@ use crate::render;
 /// Layout and master text can repeat on each slide even though it is read only once.
 const MAX_TEMPLATE_WEIGHT: u64 = 64 << 20;
 
-/// A parsed layout or master, and the master a layout inherits from.
 pub(super) struct Template {
     pub part: Part,
     pub master: Option<String>,
@@ -85,7 +84,6 @@ pub(super) fn check_budget<'a>(
     Ok(())
 }
 
-/// Parses layouts, or masters, in parallel.
 pub(super) fn load_templates(
     package: &Package,
     names: Vec<String>,

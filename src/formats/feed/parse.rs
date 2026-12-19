@@ -5,7 +5,7 @@ use quick_xml::reader::Reader;
 use super::super::html;
 use crate::{ParseError, Stop};
 
-/// Items a feed, or addresses a sitemap, may list. The sitemap protocol allows 50,000.
+/// The sitemap protocol allows 50,000.
 const MAX_ENTRIES: usize = 50_000;
 
 pub(super) enum FeedFile {
@@ -19,7 +19,6 @@ pub(super) struct Feed {
     pub link: String,
     pub description: String,
     pub items: Vec<Item>,
-    /// Whether the feed lists more than [`MAX_ENTRIES`] items.
     pub truncated: bool,
 }
 
@@ -27,15 +26,12 @@ pub(super) struct Feed {
 pub(super) struct Item {
     pub title: String,
     pub link: String,
-    /// When the item was published, or else last updated.
     pub date: String,
-    /// When an Atom entry was last updated.
     pub updated: String,
     pub author: String,
     pub body: Body,
 }
 
-/// Item text as the feed wrote it. HTML text still needs converting.
 #[derive(Default)]
 pub(super) struct Body {
     pub markup: String,
@@ -45,11 +41,9 @@ pub(super) struct Body {
 pub(super) struct Sitemap {
     pub index: bool,
     pub locations: Vec<Location>,
-    /// Whether the sitemap lists more than [`MAX_ENTRIES`] addresses.
     pub truncated: bool,
 }
 
-/// A `<url>` of a sitemap, or a `<sitemap>` of a sitemap index.
 #[derive(Default)]
 pub(super) struct Location {
     pub loc: String,
@@ -67,7 +61,6 @@ pub(super) enum Kind {
     SitemapIndex,
 }
 
-/// Reads up to the root element and says what kind of document it opens.
 pub(super) fn open(reader: &mut Reader<&[u8]>) -> Option<Kind> {
     loop {
         match reader.read_event().ok()? {
@@ -92,8 +85,6 @@ pub(super) fn open(reader: &mut Reader<&[u8]>) -> Option<Kind> {
     }
 }
 
-/// Parses a feed or sitemap. A document that breaks after its root element keeps
-/// whatever was read before the break.
 pub(super) fn parse(text: &str, stop: Option<&Stop>) -> Result<FeedFile, ParseError> {
     let mut reader = Reader::from_str(text);
     let kind = open(&mut reader).ok_or(ParseError::InvalidFeed)?;
@@ -106,8 +97,6 @@ pub(super) fn parse(text: &str, stop: Option<&Stop>) -> Result<FeedFile, ParseEr
     })
 }
 
-/// Element names without prefixes, except for the few prefixed names that carry
-/// feed fields. Other prefixed names, such as media extensions, never match.
 fn key(qualified: &str) -> &str {
     match qualified {
         "dc:creator" => "creator",
@@ -374,9 +363,6 @@ fn sitemap(
     Ok(sitemap)
 }
 
-/// The content of the element whose start tag was just read, through its end tag.
-/// Text becomes HTML source: escaped text and CDATA are taken as written, and nested
-/// XML elements, as in XHTML content, are written back out as tags.
 fn inner(reader: &mut Reader<&[u8]>) -> String {
     let mut output = String::new();
     let mut depth = 0usize;

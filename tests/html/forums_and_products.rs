@@ -2,8 +2,6 @@ use stophy_parser::ParseOptions;
 
 use super::markdown;
 
-/// Converts `html` at `url` and checks that each line of `kept` appears, in that order, and
-/// that no line or `|`-separated phrase of `dropped` does.
 fn check(html: &str, url: &str, kept: &'static str, dropped: &'static str) {
     let options = ParseOptions {
         base_url: Some(url.into()),

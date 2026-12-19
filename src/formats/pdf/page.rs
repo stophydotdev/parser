@@ -3,12 +3,10 @@ mod order;
 use pdf_oxide::document::ReadingOrder;
 use pdf_oxide::{PdfDocument, Result};
 
-/// A run of text with one font, in PDF user space.
 #[derive(Clone, Debug)]
 pub(super) struct Span {
     pub text: String,
     pub x: f32,
-    /// The baseline.
     pub y: f32,
     pub width: f32,
     pub font_size: f32,
@@ -29,7 +27,6 @@ impl Span {
     }
 }
 
-/// The page's text spans in reading order.
 pub(super) fn spans(document: &PdfDocument, index: usize) -> Result<Vec<Span>> {
     let mut spans = Vec::new();
     let mut sideways = Vec::new();
@@ -70,9 +67,7 @@ pub(super) fn spans(document: &PdfDocument, index: usize) -> Result<Vec<Span>> {
     Ok(order::reading_order(spans))
 }
 
-/// A run of text turned a quarter turn, measured along its own direction.
 struct Sideways {
-    /// Reads bottom to top.
     up: bool,
     x: f32,
     start: f32,
@@ -82,8 +77,6 @@ struct Sideways {
     text: String,
 }
 
-/// Joins the pieces of each sideways run and stands it upright at its foot, so
-/// rotated axis labels read in a row and a margin stamp stays out of the text.
 fn upright(mut runs: Vec<Sideways>) -> Vec<Span> {
     runs.sort_unstable_by(|a, b| {
         a.up.cmp(&b.up)
@@ -120,12 +113,10 @@ fn upright(mut runs: Vec<Sideways>) -> Vec<Span> {
         .collect()
 }
 
-/// Whitespace, or a soft hyphen, which marks a possible break and prints nothing.
 fn blank(char: char) -> bool {
     char.is_whitespace() || char == '\u{ad}'
 }
 
-/// Drops soft hyphens, spells out ligatures, and closes up dot leaders.
 fn clean(mut text: String) -> String {
     if !text.is_ascii() {
         let mut clean = String::with_capacity(text.len());
@@ -149,8 +140,6 @@ fn clean(mut text: String) -> String {
     text
 }
 
-/// The advance of blank characters at each end of a span. Justified text
-/// stretches trailing spaces into the gutter.
 fn blank_widths(text: &str, widths: &[f32]) -> (f32, f32) {
     if text.chars().count() != widths.len() {
         return (0.0, 0.0);

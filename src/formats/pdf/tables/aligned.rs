@@ -1,13 +1,11 @@
 use super::stream::{columns, place};
 use super::{Item, largest_font, segments, visual_rows};
 
-/// Text aligned in columns, with a split under the header of a two-row table.
 pub(super) struct AlignedBlock<'a> {
     pub items: Vec<Item<'a>>,
     pub header_split: Option<f32>,
 }
 
-/// Rows of text that line up in columns, each block with at most one header row above.
 pub(super) fn aligned_blocks<'a>(items: &[Item<'a>]) -> Vec<AlignedBlock<'a>> {
     let rows = visual_rows(items);
     let mut blocks = Vec::new();
@@ -40,8 +38,6 @@ pub(super) fn aligned_blocks<'a>(items: &[Item<'a>]) -> Vec<AlignedBlock<'a>> {
     blocks
 }
 
-/// A block's items, with the row above when its items fall in separate columns, unless
-/// its rows crowd closer than lines of text do, as rotated chart labels do.
 fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<AlignedBlock<'a>> {
     let (&first, &last) = (block.first()?, block.last()?);
     let tabular: Vec<&Vec<Item>> = block
@@ -76,7 +72,6 @@ fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<AlignedBlock<'a
     })
 }
 
-/// A bold header and one line of values form a table when their column starts align.
 fn short_table<'a>(rows: &[Vec<Item<'a>>], body: usize) -> Option<AlignedBlock<'a>> {
     let header = rows.get(body.checked_sub(1)?)?;
     let values = &rows[body];

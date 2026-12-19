@@ -11,21 +11,15 @@ use super::lines::Line;
 use super::page::Span;
 use crate::model::Cell;
 
-/// A table that replaces some of a page's lines.
 #[derive(Debug)]
 pub(super) struct Table {
-    /// The line the table goes before.
     pub at: usize,
-    /// Indices of the replaced lines, in ascending order.
     pub lines: Vec<usize>,
     pub rows: Vec<Vec<Cell>>,
 }
 
-/// How far apart two strokes or edges can be and still count as one.
 const SNAP: f32 = 3.0;
 
-/// Finds tables among a page's lines: grids of rules first, then text between stacked
-/// rules of the same width, then text that lines up in columns on its own.
 pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
     let items: Vec<Item> = lines.iter().enumerate().flat_map(items).collect();
     let horizontal = paths::merge(drawing.horizontal.clone());
@@ -104,7 +98,6 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
     tables
 }
 
-/// Tables found so far and the lines they took.
 struct Found<'a> {
     lines: &'a [Line],
     items: &'a [Item<'a>],
@@ -113,8 +106,6 @@ struct Found<'a> {
 }
 
 impl Found<'_> {
-    /// Lays out the unclaimed lines mostly inside `area` and keeps the table, unless it
-    /// reads as a table of contents.
     fn claim(
         &mut self,
         area: &Region,
@@ -154,13 +145,10 @@ impl Found<'_> {
     }
 }
 
-/// A span with its line and the spacing its line put before it.
 #[derive(Clone, Copy)]
 struct Item<'a> {
     line: usize,
-    /// Position of the span within its line.
     index: usize,
-    /// The line has a space before this span.
     space: bool,
     span: &'a Span,
 }
@@ -175,7 +163,6 @@ impl Item<'_> {
     }
 }
 
-/// A line's spans with the spacing the line put between them.
 fn items((line, spans): (usize, &Line)) -> impl Iterator<Item = Item<'_>> {
     let mut offset = 0;
     spans.spans.iter().enumerate().map(move |(index, span)| {
@@ -193,7 +180,6 @@ fn items((line, spans): (usize, &Line)) -> impl Iterator<Item = Item<'_>> {
     })
 }
 
-/// The text of a cell's items, line by line.
 fn text(items: &[Item]) -> String {
     let mut text = String::new();
     for row in visual_rows(items) {
@@ -216,7 +202,6 @@ fn text(items: &[Item]) -> String {
     text
 }
 
-/// Items grouped into visual lines from top to bottom, each sorted left to right.
 fn visual_rows<'a>(items: &[Item<'a>]) -> Vec<Vec<Item<'a>>> {
     let mut sorted = items.to_vec();
     sorted.sort_by(|a, b| b.center_y().total_cmp(&a.center_y()));
@@ -238,7 +223,6 @@ fn visual_rows<'a>(items: &[Item<'a>]) -> Vec<Vec<Item<'a>>> {
     rows
 }
 
-/// The largest font size among the items.
 fn largest_font(items: &[Item]) -> f32 {
     items
         .iter()
@@ -246,7 +230,6 @@ fn largest_font(items: &[Item]) -> f32 {
         .fold(0.0, f32::max)
 }
 
-/// Horizontal extents of a row's runs of text, split where the gap is at least `gap` ems.
 fn segments(row: &[Item], gap: f32) -> Vec<(f32, f32)> {
     let mut segments: Vec<(f32, f32)> = Vec::new();
     for item in row {
@@ -259,7 +242,6 @@ fn segments(row: &[Item], gap: f32) -> Vec<(f32, f32)> {
     segments
 }
 
-/// Whether the rows read as a table of contents: titles followed by ascending page numbers.
 fn contents(rows: &[Vec<Cell>]) -> bool {
     let mut previous = 0;
     rows.len() >= 3
@@ -278,7 +260,6 @@ fn contents(rows: &[Vec<Cell>]) -> bool {
             })
 }
 
-/// An area of the page, with the rules that split it into slabs from top to bottom.
 struct Region {
     left: f32,
     right: f32,
@@ -310,7 +291,6 @@ impl Region {
             && (self.bottom..=self.top).contains(&item.center_y())
     }
 
-    /// Whether labels sit on the region's rules, as on chart gridlines, or it holds bars.
     fn chart(&self, items: &[Item], shades: &[paths::Shade]) -> bool {
         let rules = std::iter::once(self.top)
             .chain(self.splits.iter().copied())
@@ -318,7 +298,6 @@ impl Region {
         self.pierced(items, rules) >= 2 || self.bars(items, shades, 0.0)
     }
 
-    /// How many of the horizontal rules at `ys` run through text.
     fn pierced(&self, items: &[Item], ys: impl Iterator<Item = f32>) -> usize {
         let across = |item: &&Item| (self.left..=self.right).contains(&item.center_x());
         ys.filter(|&y| {
@@ -330,7 +309,6 @@ impl Region {
         .count()
     }
 
-    /// Whether a shaded box without text, like a chart bar, lies within `margin` of the region.
     fn bars(&self, items: &[Item], shades: &[paths::Shade], margin: f32) -> bool {
         shades.iter().any(|shade| {
             (self.left..=self.right).contains(&f32::midpoint(shade.left, shade.right))
@@ -342,7 +320,6 @@ impl Region {
         })
     }
 
-    /// Whether the line lies below the region and beside it, so the region reads first.
     fn over(&self, line: &Line) -> bool {
         line.spans
             .iter()
@@ -358,7 +335,6 @@ impl Region {
 mod tests {
     use super::*;
 
-    /// A line at baseline `y` of `(text, x)` spans, five points wide per character.
     fn line(y: f32, spans: &[(&str, f32)]) -> Line {
         Line {
             spans: spans

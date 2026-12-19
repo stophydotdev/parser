@@ -6,18 +6,15 @@ use crate::ParseError;
 const LEASE_CELLS: usize = 1 << 12;
 const LEASE_TEXT: usize = 1 << 16;
 
-/// What remains of the workbook's cell and text allowance.
 pub(in crate::formats) struct Budget {
     cells: usize,
     text: usize,
-    /// Where this budget leases more when it runs out, and returns what it holds when dropped.
     pool: Option<Arc<Pool>>,
 }
 
-/// The allowance that budgets on several threads lease from, so together they never lay out
-/// more than one budget would. Budgets lease a few thousand cells or tens of kilobytes at a
-/// time, so threads seldom meet on the counters; what other threads hold unused can run the pool
-/// dry a few leases per thread short of the limit.
+/// Budgets on several threads lease from the pool, so together they never lay out more than one
+/// budget would; what other threads hold unused can run the pool dry a few leases per thread
+/// short of the limit.
 pub(super) struct Pool {
     cells: AtomicUsize,
     text: AtomicUsize,
@@ -32,7 +29,6 @@ impl Budget {
         }
     }
 
-    /// A pool holding what remains of this budget.
     pub(super) fn pool(&self) -> Arc<Pool> {
         Arc::new(Pool {
             cells: AtomicUsize::new(self.cells),
@@ -40,7 +36,6 @@ impl Budget {
         })
     }
 
-    /// An empty budget that leases from `pool` as it goes.
     pub(super) fn leasing(pool: &Arc<Pool>) -> Self {
         Self {
             cells: 0,
@@ -68,7 +63,6 @@ impl Budget {
     }
 }
 
-/// Takes at least `needed` from `pool`, and a whole `lease` while the pool holds that much.
 fn lease(pool: Option<&AtomicUsize>, needed: usize, lease: usize) -> Result<usize, ParseError> {
     let pool = pool.ok_or(ParseError::TooLarge)?;
     let taken = |left: usize| needed.max(lease).min(left);

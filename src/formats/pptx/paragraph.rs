@@ -12,9 +12,8 @@ pub(super) struct Paragraph {
     pub level: u8,
     pub slide_number: bool,
     pub bullet: Option<Bullet>,
-    /// The text in runs of one style, with line breaks as `\n`.
     pub runs: Vec<Run>,
-    /// The largest explicit font size of the paragraph's text, in hundredths of a point.
+    /// In hundredths of a point.
     pub size: Option<i64>,
 }
 
@@ -24,13 +23,11 @@ pub(super) struct Run {
     pub style: Style,
 }
 
-/// Character formatting set directly on a run. Unset emphasis comes from the list style.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct Style {
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub strike: bool,
-    /// The relationship ID of the run's hyperlink.
     pub link: Option<String>,
 }
 
@@ -54,14 +51,9 @@ impl Paragraph {
 pub(super) enum Bullet {
     None,
     Unordered,
-    /// Automatic numbering in a scheme, counting from `start`.
-    Ordered {
-        scheme: Scheme,
-        start: u32,
-    },
+    Ordered { scheme: Scheme, start: u32 },
 }
 
-/// What a list style or master text style sets for one indent level.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Level {
     pub bullet: Option<Bullet>,
@@ -72,7 +64,6 @@ pub(super) struct Level {
 }
 
 impl Level {
-    /// These settings, with those left unset taken from `other`.
     pub fn or(self, other: Self) -> Self {
         Self {
             bullet: self.bullet.or(other.bullet),
@@ -108,7 +99,6 @@ pub(super) fn text_body(xml: &mut Xml) -> Result<(Levels, Vec<Paragraph>)> {
     Ok((own, paragraphs))
 }
 
-/// Bullets and emphasis per indent level from a list style or master text style.
 pub(super) fn levels(xml: &mut Xml) -> Result<Levels> {
     let mut levels = Levels::default();
     let mut current = None;
@@ -142,7 +132,6 @@ pub(super) fn levels(xml: &mut Xml) -> Result<Levels> {
     }
 }
 
-/// Character properties of a run or list level.
 #[derive(Default)]
 struct Character {
     bold: Option<bool>,
@@ -246,7 +235,6 @@ fn paragraph(xml: &mut Xml) -> Result<Paragraph> {
     Ok(paragraph)
 }
 
-/// Paragraph texts joined into one line.
 pub(super) fn join(paragraphs: &[Paragraph]) -> String {
     let mut line = String::new();
     for paragraph in paragraphs {

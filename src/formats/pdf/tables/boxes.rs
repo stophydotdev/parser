@@ -2,7 +2,6 @@ use super::paths::Shade;
 use super::{Item, Region, SNAP, text};
 use crate::model::Cell;
 
-/// A table drawn as repeated text boxes with matching column edges and row tops.
 #[derive(Debug)]
 pub(super) struct BoxedTable {
     left: f32,
@@ -84,7 +83,6 @@ impl BoxedTable {
         }
     }
 
-    /// The box tops start new rows, with lines wrapped inside each resulting cell.
     pub(super) fn rows(&self, items: &[Item]) -> Option<Vec<Vec<Cell>>> {
         let columns = self.gutters.len() + 1;
         let mut rows = vec![vec![Vec::<Item>::new(); columns]; self.tops.len()];

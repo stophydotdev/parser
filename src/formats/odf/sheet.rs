@@ -13,7 +13,6 @@ use crate::{ParseError, Stop};
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1 << 24;
 
-/// Converts each visible sheet, in document order, to one page.
 pub(super) fn read(
     document: &mut OdfFile<'_>,
     styles: &mut Styles,
@@ -44,10 +43,8 @@ struct Sheets {
     pages: Vec<(usize, Vec<Block>)>,
     stack: Vec<Node>,
     sheet: Option<Sheet>,
-    /// The open cell's text so far, with whitespace collapsed.
     text: String,
     space: bool,
-    /// The open cell's stored value, for a cell without text.
     value: String,
     budget: Budget,
 }
@@ -64,7 +61,6 @@ enum Node {
 #[derive(Default)]
 struct Sheet {
     name: String,
-    /// Hidden column ranges, as start and end columns.
     hidden: Vec<(u32, u32)>,
     columns: u32,
     rows: u32,
@@ -73,7 +69,6 @@ struct Sheet {
     next_column: u32,
     row: Vec<(u32, String)>,
     cell: Option<Cell>,
-    /// Visible, nonempty cells in row order: row, column, text.
     cells: Vec<(u32, u32, String)>,
 }
 
@@ -83,7 +78,6 @@ struct Cell {
     kind: Option<Kind>,
 }
 
-/// The value types whose stored value a cell without text can show.
 #[derive(Clone, Copy)]
 enum Kind {
     Number,
@@ -286,7 +280,6 @@ impl Body for Sheets {
     }
 }
 
-/// The text a cell shows when the file stores only its value.
 fn value(kind: Kind, value: &str) -> Option<String> {
     let number = || value.parse::<f64>().ok();
     let text = match kind {
@@ -317,7 +310,6 @@ fn general(number: f64) -> String {
     trimmed.to_owned()
 }
 
-/// An ISO 8601 duration such as `PT12H30M05S` as `12:30:05`.
 fn duration(text: &str) -> Option<String> {
     let rest = text
         .strip_prefix("PT")
@@ -346,9 +338,6 @@ fn duration(text: &str) -> Option<String> {
     ))
 }
 
-/// Lays out a sheet as XLSX sheets are: the name as a heading, single-cell title rows above the
-/// table and note rows below it as paragraphs, and the used range between them as a table
-/// without empty rows or columns.
 fn layout(
     name: &str,
     cells: Vec<(u32, u32, String)>,

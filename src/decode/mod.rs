@@ -16,18 +16,12 @@ const MAX_DECODED_BYTES: usize = 256 << 20;
 /// the decoder's buffer stays small whatever the frame claims.
 const MAX_ZSTD_WINDOW: u64 = 8 << 20;
 
-/// A response body with its transfer and content codings removed.
 pub(crate) struct Body<'a> {
     pub bytes: Cow<'a, [u8]>,
     pub content_type: Option<&'a str>,
-    /// The HTTP status code, when the bytes were a response.
     pub status: Option<u16>,
 }
 
-/// Strips an HTTP response head, chunked framing and content codings from raw bytes.
-///
-/// Bytes that are not an HTTP response pass through, except that a gzip or zstd stream is
-/// recognized by its magic number and expanded.
 pub(crate) fn body(input: &[u8]) -> Result<Body<'_>, ParseError> {
     let Some((status, headers, payload)) = response(input) else {
         let bytes = match sniffed_coding(input) {
@@ -165,13 +159,11 @@ fn expand(coding: Coding, input: &[u8]) -> Result<Vec<u8>, ParseError> {
     expand_within(coding, input, MAX_DECODED_BYTES).map_err(|_| ParseError::Undecodable)
 }
 
-/// Why a body did not expand.
 enum Expansion {
     TooLarge,
     Corrupt,
 }
 
-/// Removes one content coding, refusing once the output would pass `limit` bytes.
 fn expand_within(coding: Coding, input: &[u8], limit: usize) -> Result<Vec<u8>, Expansion> {
     let mut output = Vec::with_capacity(input.len().saturating_mul(4).min(limit));
     match coding {
@@ -209,7 +201,6 @@ fn expand_within(coding: Coding, input: &[u8], limit: usize) -> Result<Vec<u8>, 
     Ok(output)
 }
 
-/// Reads to the end in chunks, growing `output` no further than `limit` bytes.
 fn read_within(mut reader: impl Read, limit: usize, output: &mut Vec<u8>) -> Result<(), Expansion> {
     let mut chunk = [0u8; 8 << 10];
     loop {

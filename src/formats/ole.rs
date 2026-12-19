@@ -18,8 +18,6 @@ const SECTOR_SHIFT_AT: usize = 0x1e;
 const FIRST_DIRECTORY_SECTOR_AT: usize = 0x30;
 const HEADER_TABLE_AT: usize = 0x4c;
 
-/// The error for an OLE compound file: [`ParseError::Protected`] when its directory names an
-/// encrypted package, else [`ParseError::LegacyOffice`]. `None` for any other bytes.
 pub(super) fn error(bytes: &[u8]) -> Option<ParseError> {
     bytes.starts_with(SIGNATURE).then(|| {
         if names_encrypted_package(bytes) {
@@ -30,8 +28,6 @@ pub(super) fn error(bytes: &[u8]) -> Option<ParseError> {
     })
 }
 
-/// Searches the directory sector by sector, from the header's first directory sector along
-/// the chain the sector table records.
 fn names_encrypted_package(bytes: &[u8]) -> bool {
     let Some(sector_bytes) = u16_at(bytes, SECTOR_SHIFT_AT)
         .filter(|shift| matches!(shift, 9 | 12))
@@ -99,8 +95,6 @@ mod tests {
 
     const END_OF_CHAIN: u32 = 0xffff_fffe;
 
-    /// A compound file with 512-byte sectors: the header, a two-sector directory chained
-    /// through sectors 0 and 2, and the sector table in sector 1. `names` fill the directory.
     fn compound(names: &[&str]) -> Vec<u8> {
         let mut file = vec![0; 4 * 512];
         file[..8].copy_from_slice(SIGNATURE);

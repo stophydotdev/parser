@@ -8,18 +8,14 @@ use super::{html, text};
 use crate::model::Block;
 use crate::{Document, Metadata, Page, ParseError, ParseOptions, Stop, render};
 
-/// Bytes at the start of a document that may hold the root element.
 const SNIFF_BYTES: usize = 16 << 10;
 
-/// Whether the bytes open with an RSS, Atom or sitemap root element.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     let head = text::without_bom(&bytes[..bytes.len().min(SNIFF_BYTES)]);
     let head = text::decode(&head);
     parse::open(&mut Reader::from_str(&head)).is_some()
 }
 
-/// Converts an RSS, Atom or sitemap document to one page of Markdown, and lists its items or
-/// addresses as [`crate::Entry`] values.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
     super::wanted(pages, 1)?;

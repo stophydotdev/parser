@@ -14,36 +14,24 @@ use crate::{ParseError, Stop};
 
 /// Rows and columns a single table cell may repeat into.
 const MAX_REPEAT: u32 = 1024;
-/// Headings longer than this are numbered body paragraphs set in a heading style.
 const MAX_HEADING_CHARS: usize = 200;
 
-/// Converts the text content of a document body or a shape into blocks: paragraphs and
-/// headings with inline formatting, numbered and bulleted lists, tables, notes, and the
-/// images and text boxes anchored in the text.
 pub(super) struct Flow {
     stack: Vec<Frame>,
     root: Sink,
-    /// Completed pages, when the flow splits at page breaks.
     pages: Option<Vec<Vec<Block>>>,
     break_pending: bool,
-    /// Whether text is written without emphasis, as in slide titles.
     pub plain: bool,
     lists: Lists,
     footnotes: Vec<Block>,
     endnotes: Vec<Block>,
     note_labels: HashSet<String>,
-    /// Embedded charts, by object name, to place where the document shows them.
     pub charts: HashMap<String, Vec<Block>>,
-    /// Characters of page-level body text per font size, to find the body text size.
     sizes: HashMap<Size, usize>,
-    /// The font size of the first styled heading at each level.
     heading_sizes: BTreeMap<u8, Size>,
     candidates: Vec<Candidate>,
-    /// The font size and plain text of the first page-level paragraph since the last take.
     first: Option<(Size, String)>,
-    /// The largest font size of any text since the last take.
     top: Size,
-    /// Whether a paragraph has been written since the last take.
     led: bool,
     budget: Budget,
 }
@@ -61,11 +49,7 @@ enum Frame {
     Row(Row),
     Cell(Cell),
     Shape(Shape),
-    Alt {
-        description: bool,
-        text: String,
-    },
-    /// The generated entries of a table of contents or another index.
+    Alt { description: bool, text: String },
     Index,
 }
 
@@ -73,8 +57,6 @@ struct Paragraph {
     inline: Inline,
     role: Role,
     emphasis: Emphasis,
-    /// The emphasis of the last text with letters or digits, which punctuation keeps so that
-    /// a bold colon adds no delimiters of its own.
     shown: Emphasis,
     size: Size,
     largest: Size,
@@ -82,21 +64,15 @@ struct Paragraph {
     break_after: bool,
 }
 
-/// What a paragraph becomes.
 enum Role {
-    /// Body text, with its text without formatting when it is page-level and may be a heading.
     Body(Option<Inline>),
     Heading(u8, Option<Label>),
-    /// The paragraph that starts a list item at a depth, with the marker it shows, if any.
     Item(u8, Option<Label>),
-    /// A later paragraph of the list item at a depth.
     More(u8),
 }
 
-/// A font size in hundredths of a millimeter; zero when unknown.
 pub(super) type Size = u32;
 
-/// A short page-level paragraph that becomes a heading if its font is larger than body text.
 struct Candidate {
     page: usize,
     index: usize,
@@ -111,7 +87,6 @@ struct Note {
 }
 
 struct List {
-    /// Lists enclosing this one within the same list.
     depth: u8,
     style: Option<String>,
     id: Option<String>,
@@ -155,7 +130,6 @@ struct Shape {
     description: String,
 }
 
-/// The last number used at each list level, or `None` before the level starts.
 type Counters = [Option<u32>; LIST_LEVELS];
 
 #[derive(Default)]
@@ -170,7 +144,6 @@ enum Label {
     Number(String),
 }
 
-/// Blocks in order, with list items held back until a block of another kind ends the list.
 #[derive(Default)]
 struct Sink {
     blocks: Vec<Block>,
@@ -183,9 +156,6 @@ impl Sink {
         self.blocks.push(block);
     }
 
-    /// Text inside a list that starts no item: a later paragraph of the last item, or an
-    /// unmarked item that reads as the next line of a shallower item. Anything else is a
-    /// paragraph.
     fn continuation(&mut self, depth: u8, text: String, same_item: bool) {
         match self.items.last_mut() {
             Some(item) if item.depth < depth || (same_item && item.depth == depth) => {
@@ -200,7 +170,6 @@ impl Sink {
         self.blocks.is_empty() && self.items.is_empty()
     }
 
-    /// Ends the list being gathered, with depths measured from its shallowest item.
     fn flush(&mut self) {
         let shallowest = self.items.iter().map(|item| item.depth).min().unwrap_or(0);
         for item in &mut self.items {
@@ -219,7 +188,6 @@ impl Sink {
 }
 
 impl Flow {
-    /// A flow that splits into pages at explicit page breaks when `paged`.
     pub(super) fn new(paged: bool) -> Self {
         Self {
             stack: Vec::new(),
@@ -242,9 +210,6 @@ impl Flow {
         }
     }
 
-    /// The blocks written so far, leaving the flow empty, with the font size and plain text of
-    /// their first paragraph when it stands alone at the top level, and the largest font size
-    /// of any text. List numbering restarts, as each shape on a slide holds its own text.
     pub(super) fn take(&mut self) -> (Vec<Block>, Option<(Size, String)>, Size) {
         self.lists = Lists::default();
         self.led = false;
@@ -252,7 +217,6 @@ impl Flow {
         (blocks, self.first.take(), std::mem::take(&mut self.top))
     }
 
-    /// The pages of a paged flow, with endnotes on the last page.
     pub(super) fn finish(mut self) -> Vec<Vec<Block>> {
         self.split();
         let mut pages = self.pages.take().unwrap_or_default();
@@ -282,7 +246,6 @@ impl Flow {
         }
     }
 
-    /// Whether blocks written now land on the page rather than in a cell, note or shape.
     fn at_root(&self) -> bool {
         !self.stack.iter().any(|frame| {
             matches!(
@@ -308,7 +271,6 @@ impl Flow {
         sink.unwrap_or(&mut self.root)
     }
 
-    /// Writes a block after the paragraph it is anchored in, or else into the current sink.
     fn place(&mut self, block: Block) {
         match paragraph(&mut self.stack) {
             Some(paragraph) => paragraph.floating.push(block),
@@ -482,7 +444,6 @@ impl Flow {
         })))
     }
 
-    /// Spans, links and spacing inside a paragraph.
     fn open_inline(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Option<Frame> {
         let name = element.name();
         let text = (name.as_ref() == "text:span")
@@ -587,8 +548,6 @@ impl Flow {
         })
     }
 
-    /// The role of a paragraph directly inside a list item, numbering the item when the
-    /// paragraph starts it.
     fn item_paragraph(&mut self, styles: &Styles, paragraph_style: Option<&str>) -> Option<Role> {
         let Self { stack, lists, .. } = self;
         let item_index = stack
@@ -837,7 +796,6 @@ impl Body for Flow {
     }
 }
 
-/// The paragraph that text written now belongs to, through any spans and links.
 fn paragraph(stack: &mut [Frame]) -> Option<&mut Paragraph> {
     let mut frames = stack.iter_mut().rev();
     match frames.find(|frame| !matches!(frame, Frame::Span(..) | Frame::Link | Frame::Transparent))
@@ -847,16 +805,12 @@ fn paragraph(stack: &mut [Frame]) -> Option<&mut Paragraph> {
     }
 }
 
-/// A font size in millimeters as a [`Size`].
 fn size(millimeters: f64) -> Size {
     (millimeters * 100.0)
         .round()
         .clamp(0.0, f64::from(u32::MAX)) as Size
 }
 
-/// Turns candidates set in a font at least 15% larger than body text into headings. Their
-/// level is the shallowest styled heading level whose font is no larger, or else their size
-/// rank among the candidates.
 fn promote(
     pages: &mut [Vec<Block>],
     candidates: Vec<Candidate>,
@@ -907,7 +861,6 @@ fn promote(
     }
 }
 
-/// The drawing elements that hold text, an image or an embedded object.
 pub(super) fn is_shape(name: &str) -> bool {
     matches!(
         name,
@@ -927,9 +880,6 @@ pub(super) fn is_shape(name: &str) -> bool {
     )
 }
 
-/// Elements whose content the Markdown leaves out: comments, change tracking, declarations,
-/// generated numbers, page number fields, index templates, the style sections of an embedded
-/// object, and chart drawing parts.
 fn ignored(name: &str) -> bool {
     matches!(
         name,
@@ -969,7 +919,6 @@ fn ignored(name: &str) -> bool {
     ) || (name.starts_with("text:") && name.ends_with("-source"))
 }
 
-/// The charts embedded in a document, each as its title and data table, by object name.
 pub(super) fn charts(
     document: &mut OdfFile<'_>,
     stop: Option<&Stop>,
@@ -991,7 +940,6 @@ pub(super) fn charts(
     Ok(charts)
 }
 
-/// An embedded object read only when it is a chart.
 struct Chart(Flow);
 
 impl Body for Chart {
@@ -1013,8 +961,6 @@ impl Body for Chart {
     }
 }
 
-/// Advances list counters for an item at `depth` and returns its label. Items at a level
-/// restart the numbering of deeper levels.
 fn number(
     levels: Option<&ListStyle>,
     counters: &mut Counters,
@@ -1054,9 +1000,6 @@ fn number(
     )))
 }
 
-/// A table as Markdown, without its empty rows and columns. A table that uses one column gives
-/// its cells' blocks instead, as for a box around a note, unless it is a form: short labels in
-/// several rows beside empty fields, which keeps its columns.
 fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
     let grid: Vec<Vec<String>> = rows
         .iter()
@@ -1096,7 +1039,6 @@ fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
     )]
 }
 
-/// Blocks on one line, for a table cell or a note.
 fn flatten(blocks: &[Block]) -> String {
     let mut parts: Vec<String> = Vec::new();
     for block in blocks {

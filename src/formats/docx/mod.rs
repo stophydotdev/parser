@@ -21,7 +21,6 @@ use super::ooxml::{self, Kind, Package, Relationships, attr};
 use crate::model::Block;
 use crate::{Document, Page, ParseError, ParseOptions, Stop, render};
 
-/// Whether `bytes` is a ZIP package with a WordprocessingML main document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Docx)
 }
@@ -123,7 +122,6 @@ fn read(
     }
 }
 
-/// The first available header or footer in a section, emitted where its part first appears.
 fn running<'a>(
     package: &mut Package<'_>,
     relationships: &'a Relationships,

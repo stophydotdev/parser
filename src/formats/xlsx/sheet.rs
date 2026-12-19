@@ -13,7 +13,6 @@ use crate::formats::ooxml::{Xml, attr, push_reference};
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1_048_576;
 
-/// A visible, non-empty cell.
 pub(super) struct Cell {
     pub row: u32,
     pub column: u32,
@@ -21,7 +20,7 @@ pub(super) struct Cell {
     pub look: Look,
 }
 
-/// Cell text; shared strings stay indexes so repeated long strings cost nothing until rendered.
+/// Shared strings stay indexes so repeated long strings cost nothing until rendered.
 pub(super) enum Text {
     Shared(usize),
     Owned(String),
@@ -39,11 +38,8 @@ pub(super) struct Range {
 pub(super) struct Sheet {
     pub cells: Vec<Cell>,
     pub merges: Vec<Range>,
-    /// The top-left row and column of each hyperlinked range, with its relationship id.
     pub links: Vec<(u32, u32, String)>,
-    /// Relationship ids of the sheet's tables.
     pub tables: Vec<String>,
-    /// Whether the sheet has drawings, such as shapes, pictures or charts.
     pub drawn: bool,
 }
 
@@ -86,7 +82,6 @@ struct State {
     raw: String,
 }
 
-/// Streams a worksheet's cells, skipping hidden rows and columns.
 pub(super) fn read(
     xml: &mut Xml<'_, '_>,
     context: &Context<'_>,
@@ -230,7 +225,6 @@ impl State {
     }
 }
 
-/// The text Excel shows for a cell, or `None` when it shows nothing.
 fn value(cell: &Pending, raw: &str, context: &Context<'_>) -> Option<Text> {
     let trimmed = raw.trim();
     let format = context.styles.format(cell.style);
@@ -268,7 +262,6 @@ fn clean(raw: &str) -> String {
     text
 }
 
-/// Parses an `A1`-style reference into a zero-based row and column.
 fn reference(text: &str) -> Option<(u32, u32)> {
     let split = text.find(|char: char| char.is_ascii_digit())?;
     let (letters, digits) = text.split_at(split);

@@ -11,7 +11,6 @@ struct Point {
     text: String,
 }
 
-/// A SmartArt diagram's text as a nested list that follows its hierarchy.
 pub(super) fn blocks(text: &str) -> Result<Vec<Block>> {
     let mut xml = Xml::new(text);
     let mut points = Vec::new();

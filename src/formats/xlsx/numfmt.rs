@@ -2,7 +2,6 @@ use std::fmt::Write;
 use std::iter::Peekable;
 use std::str::Chars;
 
-/// A parsed Excel number format code, such as `#,##0.00` or `m/d/yyyy`.
 #[derive(Debug)]
 pub(super) struct NumberFormat {
     sections: Vec<Section>,
@@ -61,7 +60,6 @@ enum Part {
     Meridiem { short: bool, lower: bool },
 }
 
-/// Where the digit placeholders of a number section go.
 #[derive(Debug, Default)]
 struct Layout {
     integer: Vec<u8>,
@@ -102,7 +100,7 @@ impl NumberFormat {
         sections: Vec::new(),
     };
 
-    /// Parses a format code; codes Excel would reject for length fall back to General.
+    /// Codes Excel would reject for length fall back to General.
     pub(super) fn parse(code: &str) -> Self {
         if code.len() > 255 || code.eq_ignore_ascii_case("general") {
             return Self::GENERAL;
@@ -177,14 +175,12 @@ impl NumberFormat {
         Self { sections }
     }
 
-    /// Whether this format shows dates or times.
     pub(super) fn is_date(&self) -> bool {
         self.sections
             .first()
             .is_some_and(|section| matches!(section.kind, Kind::Date))
     }
 
-    /// Renders a number as Excel displays it with this format.
     pub(super) fn format(&self, value: f64, date1904: bool) -> String {
         let Some((section, shown)) = self.section(value).filter(|_| value.is_finite()) else {
             return general(value);
@@ -203,8 +199,7 @@ impl NumberFormat {
         }
     }
 
-    /// Picks the section for a value and the value it shows: negative and zero sections show
-    /// the magnitude, since their sign is part of the format.
+    /// Negative and zero sections show the magnitude, since their sign is part of the format.
     fn section(&self, value: f64) -> Option<(&Section, f64)> {
         let mut numeric = self
             .sections
@@ -432,9 +427,7 @@ pub(super) fn general(value: f64) -> String {
     format!("{sign}{integer}{zeros}{point}{fraction}")
 }
 
-/// A positive value's 15 significant digits without trailing zeros, and the power of ten of
-/// the first digit. Excel stores and shows 15 digits, so this drops binary noise like
-/// 0.30000000000000004.
+/// Excel stores and shows 15 significant digits.
 fn significant(value: f64) -> (String, i32) {
     let text = format!("{value:.14e}");
     let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
@@ -443,9 +436,7 @@ fn significant(value: f64) -> (String, i32) {
     (digits, exponent.parse().unwrap_or(0))
 }
 
-/// Rounds a non-negative value half away from zero to `decimals` places. Returns the integer
-/// digits without leading zeros and exactly `decimals` fraction digits. Integer arithmetic
-/// suffices unless the value sits near a rounding tie, where Excel's 15-digit precision decides.
+/// Excel's 15-digit precision decides values near a rounding tie.
 fn fixed(value: f64, decimals: usize) -> (String, String) {
     let scaled = value * 10f64.powi(decimals as i32);
     let fraction = scaled - scaled.floor();
@@ -581,7 +572,6 @@ fn signed(value: f64, mut output: String) -> String {
     output
 }
 
-/// Mantissa digits and the exponent (negative flag and zero-padded digits) for `0.00E+00`.
 fn scientific(
     layout: &Layout,
     magnitude: f64,
@@ -604,8 +594,8 @@ fn scientific(
     (integer, decimals, Some((power < 0, digits)))
 }
 
-/// Pushes one integer placeholder: digits fill placeholders from the right and the leftmost
-/// placeholder also takes any extra digits.
+/// Digits fill placeholders from the right and the leftmost placeholder also takes any extra
+/// digits.
 fn push_integer_slot(output: &mut String, placeholders: &[u8], digits: &str, slot: usize) {
     let count = placeholders.len();
     if slot == 0 && digits.len() > count {
@@ -633,7 +623,7 @@ fn push_grouped(output: &mut String, text: &str) {
     }
 }
 
-/// How many decimals show: trailing zeros vanish under `#` and become spaces under `?`.
+/// Trailing zeros vanish under `#` and become spaces under `?`.
 fn shown_decimals(placeholders: &[u8], digits: &str) -> usize {
     let mut shown = placeholders.len();
     while shown > 0 && placeholders[shown - 1] != b'0' && digits.as_bytes()[shown - 1] == b'0' {
@@ -642,7 +632,6 @@ fn shown_decimals(placeholders: &[u8], digits: &str) -> usize {
     shown
 }
 
-/// Renders `# ?/?`-style fractions, with a fixed denominator for codes like `# ?/8`.
 fn fraction(tokens: &[Token], magnitude: f64) -> String {
     let slash = tokens
         .iter()
@@ -691,8 +680,6 @@ fn fraction(tokens: &[Token], magnitude: f64) -> String {
     output
 }
 
-/// The closest fraction with a bounded denominator, from continued-fraction convergents and
-/// the last semiconvergent.
 fn approximate(value: f64, fixed: Option<u64>, max_denominator: u64) -> (u64, u64) {
     if let Some(denominator) = fixed {
         return ((value * denominator as f64).round() as u64, denominator);
@@ -847,8 +834,7 @@ impl Time {
     }
 }
 
-/// Converts whole days since the workbook epoch to a calendar date, keeping Excel's
-/// fictitious 1900-01-00 and 1900-02-29.
+/// Keeps Excel's fictitious 1900-01-00 and 1900-02-29.
 fn civil(days: i64, date1904: bool) -> (i64, usize, i64) {
     if date1904 {
         return from_days(days - 24_107);
@@ -861,7 +847,6 @@ fn civil(days: i64, date1904: bool) -> (i64, usize, i64) {
     }
 }
 
-/// Days since 1970-01-01 to a proleptic Gregorian date.
 fn from_days(days: i64) -> (i64, usize, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -880,8 +865,6 @@ fn from_days(days: i64) -> (i64, usize, i64) {
     (year, month as usize, day)
 }
 
-/// The workbook serial number of an ISO 8601 date such as `2024-03-01` or
-/// `2024-03-01T12:30:00`.
 pub(super) fn serial(iso: &str, date1904: bool) -> Option<f64> {
     let (date, time) = iso.split_once('T').unwrap_or((iso, ""));
     let mut fields = date.splitn(3, '-').map(str::parse::<i64>);
@@ -908,7 +891,6 @@ pub(super) fn serial(iso: &str, date1904: bool) -> Option<f64> {
     Some((days - epoch) as f64 + seconds / 86_400.0)
 }
 
-/// The format code Excel uses for a built-in number format id.
 pub(super) fn builtin(id: u32) -> Option<&'static str> {
     Some(match id {
         0 => "General",

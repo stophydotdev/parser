@@ -3,13 +3,11 @@ use crate::ParseError;
 
 /// Word tables have at most 63 cells in a row, so longer row definitions are corrupt.
 const MAX_CELLS: usize = 63;
-/// Cell edges closer than this, in twips, are one column boundary.
 const TOLERANCE: i32 = 30;
 
 /// The most table cells, after laying rows out on their column grid, across one document.
 const MAX_TABLE_CELLS: usize = 1 << 22;
 
-/// Adds `cells` to the document's count of table cells, failing past the limit.
 pub(super) fn count_cells(used: &mut usize, cells: usize) -> Result<(), ParseError> {
     *used = used.saturating_add(cells);
     if *used > MAX_TABLE_CELLS {
@@ -25,11 +23,9 @@ pub(super) enum Merge {
     Continue,
 }
 
-/// A row's cell layout, from `\trowd` and the `\cellx` words that follow it.
 #[derive(Clone, Debug, Default)]
 pub(super) struct RowDefinition {
     pub(super) left: i32,
-    /// Each cell's right edge in twips and whether it continues a merged cell.
     cells: Vec<(i32, Merge)>,
     pub(super) next: Merge,
 }
@@ -47,7 +43,6 @@ impl RowDefinition {
     }
 }
 
-/// A table being read: finished rows, the current row's cells, and the current cell.
 #[derive(Debug, Default)]
 pub(super) struct Table {
     rows: Vec<(RowDefinition, Vec<Vec<Mark>>)>,
@@ -71,10 +66,6 @@ impl Table {
             .push((definition, std::mem::take(&mut self.cells)));
     }
 
-    /// Lays the rows out on the column grid that all cell edges form, so that a cell spanning
-    /// several columns keeps the cells below it aligned. Empty columns and rows are dropped,
-    /// and a table with one filled cell, such as a box around text, becomes that cell's
-    /// content. `used` counts the grid cells laid out in the document so far.
     pub(super) fn finish(mut self, used: &mut usize) -> Result<Vec<Mark>, ParseError> {
         if !self.cells.is_empty() || !self.cell.is_empty() {
             self.end_row(RowDefinition::default());

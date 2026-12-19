@@ -6,7 +6,6 @@ const CHECKBOX: i32 = 1;
 /// The `\ffres` value that means a form field shows its default.
 const DEFAULT_RESULT: i32 = 25;
 
-/// A field's instruction and form data, such as `HYPERLINK "https://…"` or a checkbox.
 #[derive(Debug, Default)]
 pub(super) struct Instruction {
     pub(super) text: String,
@@ -22,7 +21,6 @@ impl Instruction {
         }
     }
 
-    /// Records `\fftype`, `\ffres` or `\ffdefres` from the field's form data.
     pub(super) fn form(&mut self, name: &[u8], value: i32) {
         match name {
             b"fftype" => self.kind = value,
@@ -31,7 +29,6 @@ impl Instruction {
         }
     }
 
-    /// Whether a checkbox form field is checked, or `None` for other fields.
     pub(super) fn checkbox(&self) -> Option<bool> {
         let named = arguments(&self.text)
             .next()
@@ -42,7 +39,6 @@ impl Instruction {
         })
     }
 
-    /// Reads the target of a `HYPERLINK` field; links to bookmarks have none.
     pub(super) fn hyperlink(&self) -> Option<String> {
         let mut arguments = arguments(&self.text);
         if !arguments.next()?.eq_ignore_ascii_case("HYPERLINK") {
@@ -61,7 +57,6 @@ impl Instruction {
         None
     }
 
-    /// Reads the character a `SYMBOL` field shows, such as `SYMBOL 183 \f "Symbol"`.
     pub(super) fn symbol(&self) -> Option<char> {
         let mut arguments = arguments(&self.text);
         if !arguments.next()?.eq_ignore_ascii_case("SYMBOL") {
@@ -94,7 +89,6 @@ impl Instruction {
     }
 }
 
-/// Splits a field instruction into arguments, keeping quoted text together.
 fn arguments(instruction: &str) -> impl Iterator<Item = &str> {
     let mut rest = instruction;
     std::iter::from_fn(move || {

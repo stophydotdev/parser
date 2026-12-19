@@ -8,8 +8,6 @@ const SNIFF_BYTES: usize = 8 << 10;
 /// Multiparts opened inside one another before the search for the page gives up.
 const MAX_DEPTH: usize = 8;
 
-/// Recognizes a saved web page by the MIME header block that opens it: a `MIME-Version` and
-/// a `Content-Type` of `multipart/related` or `text/html`.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     if !bytes.first().is_some_and(u8::is_ascii_alphabetic) {
         return false;
@@ -24,8 +22,6 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
         })
 }
 
-/// Converts the page of an MHTML file as a web page, resolving its links against the address
-/// it was saved from. Frames and other parts are left out.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let (fields, body) = Fields::split(bytes).ok_or(ParseError::InvalidMhtml)?;
     let saved_from = fields
@@ -62,8 +58,6 @@ struct Part<'a> {
     body: &'a [u8],
 }
 
-/// The page of a MIME entity: the entity itself when it is HTML, or in a multipart the part
-/// its `start` parameter names, or else the first HTML part, looking inside nested multiparts.
 fn page(fields: Fields, body: &[u8], depth: usize) -> Option<Part<'_>> {
     let content_type = fields.get("content-type")?;
     let media = mime::media_type(content_type);
@@ -92,10 +86,7 @@ fn is_html(media: &str) -> bool {
     media.eq_ignore_ascii_case("text/html") || media.eq_ignore_ascii_case("application/xhtml+xml")
 }
 
-/// The parts of a multipart body, each running from the line after a `--boundary` delimiter
-/// to the line break before the next. Delimiters count anywhere in a line, because WebKit wrote
-/// them straight after binary parts. A missing closing delimiter ends the last part at the end
-/// of the body.
+/// Delimiters count anywhere in a line, because WebKit wrote them straight after binary parts.
 fn parts<'a>(body: &'a [u8], boundary: &str) -> Vec<Part<'a>> {
     let delimiter = format!("--{boundary}");
     let starts: Vec<usize> = memchr::memmem::find_iter(body, delimiter.as_bytes()).collect();
