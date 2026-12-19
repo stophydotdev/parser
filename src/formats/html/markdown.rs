@@ -1,3 +1,4 @@
+use super::line_start;
 use super::parse::{DROPPED, Document, HIDDEN, SPACE};
 use super::references::{is_addressable, is_followable};
 use super::table::is_data_table;
@@ -554,46 +555,7 @@ impl Inline {
         }
         self.space = Gap::None;
         let mut text = std::mem::take(&mut self.out);
-        escape_line_starts(&mut text);
+        line_start::escape(&mut text);
         text
     }
-}
-
-fn escape_line_starts(text: &mut String) {
-    if !text.contains(['#', '>', '-', '+', '=', '.', ')']) {
-        return;
-    }
-    let mut escaped = String::with_capacity(text.len() + 8);
-    for (index, line) in text.split('\n').enumerate() {
-        if index > 0 {
-            escaped.push('\n');
-        }
-        let bytes = line.as_bytes();
-        let digits = bytes
-            .iter()
-            .take_while(|byte| byte.is_ascii_digit())
-            .count();
-        let ordered = digits > 0
-            && digits <= 9
-            && matches!(bytes.get(digits), Some(b'.' | b')'))
-            && bytes.get(digits + 1).is_none_or(|&byte| byte == b' ');
-        if ordered {
-            escaped.push_str(&line[..digits]);
-            escaped.push('\\');
-            escaped.push_str(&line[digits..]);
-            continue;
-        }
-        let marker = match bytes.first() {
-            Some(b'#' | b'>') => true,
-            Some(b'-' | b'+' | b'=') => bytes
-                .get(1)
-                .is_none_or(|&byte| byte == b' ' || byte == bytes[0]),
-            _ => false,
-        };
-        if marker {
-            escaped.push('\\');
-        }
-        escaped.push_str(line);
-    }
-    *text = escaped;
 }
