@@ -252,7 +252,7 @@ mod tests {
     }
 
     fn metadata_at(html: &str, base: Option<&str>) -> Metadata {
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         metadata(&document, base, &linked_items(&document))
     }
 

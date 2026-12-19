@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn finds_controls_only_beside_a_heading_in_its_own_wrapper() {
         let controls = |html: &str| {
-            let document = parse(html, false);
+            let document = parse(html, false).unwrap();
             let stats = stats(&document);
             heading_controls(&document, &stats, find(&document, Tag::Div)).len()
         };
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn finds_symbol_permalinks_inside_a_heading() {
         let permalinks = |html: &str| {
-            let document = parse(html, false);
+            let document = parse(html, false).unwrap();
             permalinks(&document, find(&document, Tag::H2)).len()
         };
         assert_eq!(permalinks(r##"<h2>Tasks<a href="#tasks">¶</a></h2>"##), 1);
@@ -127,7 +127,7 @@ mod tests {
     #[test]
     fn a_section_is_titled_by_a_leading_section_heading() {
         let titled = |html: &str| {
-            let document = parse(html, false);
+            let document = parse(html, false).unwrap();
             title(&document, find(&document, Tag::Section)).is_some()
         };
         assert!(titled(

@@ -4,6 +4,7 @@ use super::classify;
 use super::forum::{POST_CHROME, THREAD};
 use super::srcset;
 use super::tag::Tag;
+use crate::ParseError;
 
 /// A byte range of [`Document::text`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -126,15 +127,21 @@ impl Document {
 const MAX_DEPTH: usize = 400;
 /// `<meta>` and `<link>` tags kept per page, so a page of tags cannot grow the metadata.
 const MAX_HEAD_TAGS: usize = 512;
+/// Elements and text nodes per page, far above the largest real pages, so a page of tiny tags
+/// cannot take memory many times its size.
+const MAX_NODES: usize = 1 << 22;
+/// Attributes recorded per page for selectors, counting each element's as they are read.
+const MAX_ATTRIBUTES: usize = 1 << 22;
 
 /// Parses a page. With `record_attributes`, keeps every element's attributes in
-/// [`Document::attributes`] for selector matching.
-pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
+/// [`Document::attributes`] for selector matching. A page past [`MAX_NODES`] or
+/// [`MAX_ATTRIBUTES`] is [`ParseError::TooLarge`].
+pub(super) fn parse(html: &str, record_attributes: bool) -> Result<Document, ParseError> {
     let mut parser = Parser {
         html,
         src: html.as_bytes(),
         document: Document {
-            nodes: Vec::with_capacity(html.len() / 40),
+            nodes: Vec::with_capacity((html.len() / 40).min(MAX_NODES)),
             text: String::with_capacity(html.len() / 4),
             title: Span::default(),
             base: Span::default(),
@@ -154,6 +161,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
         preformatted: 0,
         paragraphs: 0,
         anchors: 0,
+        too_large: false,
     };
     parser.document.nodes.push(Node {
         tag: Tag::Root,
@@ -169,12 +177,15 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
         parser.document.attribute_ranges.push((0, 0));
     }
     parser.run();
+    if parser.too_large {
+        return Err(ParseError::TooLarge);
+    }
     while parser.stack.len() > 1 {
         parser.pop();
     }
     let end = parser.document.nodes.len() as u32;
     parser.document.nodes[0].end = end;
-    parser.document
+    Ok(parser.document)
 }
 
 struct Parser<'a> {
@@ -188,6 +199,7 @@ struct Parser<'a> {
     /// Open `<p>` and `<a>` elements, so most start tags skip the search for one to close.
     paragraphs: usize,
     anchors: usize,
+    too_large: bool,
 }
 
 #[derive(Default)]
@@ -229,6 +241,10 @@ impl Parser<'_> {
         let mut text_start = 0;
         let mut scan = 0;
         while scan < len {
+            if self.document.nodes.len() > MAX_NODES {
+                self.too_large = true;
+                return;
+            }
             let Some(offset) = memchr(b'<', &self.src[scan..]) else {
                 break;
             };
@@ -337,6 +353,10 @@ impl Parser<'_> {
                 }
             }
             if self.record_attributes {
+                if self.document.attributes.len() + attributes.all.len() >= MAX_ATTRIBUTES {
+                    self.too_large = true;
+                    return len;
+                }
                 attributes
                     .all
                     .push(((name_start, name_start + attribute.len()), value));
@@ -1206,7 +1226,7 @@ mod tests {
     }
 
     fn outline(html: &str) -> String {
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         let mut out = String::new();
         let mut open: Vec<u32> = Vec::new();
         for (index, node) in document.nodes.iter().enumerate().skip(1) {
@@ -1269,7 +1289,8 @@ mod tests {
             "<title>A &amp; B</title><base href='/x/'><img src='data:,' data-src='a.png' alt='A'>\
              <img srcset=' b.png 1x, c.png 2x'>",
             false,
-        );
+        )
+        .unwrap();
         assert_eq!(document.str(document.title), "A & B");
         assert_eq!(document.str(document.base), "/x/");
         let sources: Vec<&str> = document

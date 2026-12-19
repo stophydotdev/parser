@@ -47,18 +47,21 @@ mod tests {
             "<style>p{}</style><p> </p>",
             "<div hidden>Placeholder</div><script src=app.js></script>",
         ] {
-            assert!(!readable(&parse(html, false)), "{html}");
+            assert!(!readable(&parse(html, false).unwrap()), "{html}");
         }
-        assert!(readable(&parse("<p>Loading the news</p>", false)));
-        assert!(readable(&parse(
-            "<div>Hi</div><script>app()</script>",
-            false
-        )));
+        assert!(readable(&parse("<p>Loading the news</p>", false).unwrap()));
+        assert!(readable(
+            &parse("<div>Hi</div><script>app()</script>", false).unwrap()
+        ));
     }
 
     #[test]
     fn data_scripts_do_not_run() {
-        let page = |kind: &str| parse(&format!("<script{kind}>x</script>"), false).scripts;
+        let page = |kind: &str| {
+            parse(&format!("<script{kind}>x</script>"), false)
+                .unwrap()
+                .scripts
+        };
         assert!(page(""));
         assert!(page(" type=module"));
         assert!(page(" type='text/javascript'"));

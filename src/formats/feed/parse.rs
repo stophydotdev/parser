@@ -199,7 +199,7 @@ fn feed(
                             || attribute(&start, "type")
                                 .is_some_and(|kind| kind.contains("html") || kind.contains("xml"));
                         let markup = inner(reader);
-                        assign(&mut feed, &mut draft, role, markup, html);
+                        assign(&mut feed, &mut draft, role, markup, html)?;
                         continue;
                     }
                 }
@@ -277,31 +277,38 @@ fn author_text(stack: &[String], draft: &mut Option<Draft>, text: &str) {
     }
 }
 
-fn assign(feed: &mut Feed, draft: &mut Option<Draft>, role: Role, markup: String, html: bool) {
+fn assign(
+    feed: &mut Feed,
+    draft: &mut Option<Draft>,
+    role: Role,
+    markup: String,
+    html: bool,
+) -> Result<(), ParseError> {
     let text = |markup: &str| {
         if html {
             html::plain(markup)
         } else {
-            collapse(markup)
+            Ok(collapse(markup))
         }
     };
     match (draft.as_mut(), role) {
-        (Some(draft), Role::Title) => first(&mut draft.item.title, text(&markup)),
+        (Some(draft), Role::Title) => first(&mut draft.item.title, text(&markup)?),
         (Some(draft), Role::Link) => first(&mut draft.item.link, collapse(&markup)),
         (Some(draft), Role::Date) => first(&mut draft.item.date, collapse(&markup)),
         (Some(draft), Role::Updated) => first(&mut draft.updated, collapse(&markup)),
-        (Some(draft), Role::Author) => first(&mut draft.item.author, text(&markup)),
+        (Some(draft), Role::Author) => first(&mut draft.item.author, text(&markup)?),
         (Some(draft), Role::Summary) if draft.summary.markup.is_empty() => {
             draft.summary = Body { markup, html };
         }
         (Some(draft), Role::Content) if draft.content.markup.is_empty() => {
             draft.content = Body { markup, html };
         }
-        (None, Role::Title) => first(&mut feed.title, text(&markup)),
+        (None, Role::Title) => first(&mut feed.title, text(&markup)?),
         (None, Role::Link) => first(&mut feed.link, collapse(&markup)),
-        (None, Role::Summary) => first(&mut feed.description, text(&markup)),
+        (None, Role::Summary) => first(&mut feed.description, text(&markup)?),
         _ => {}
     }
+    Ok(())
 }
 
 fn sitemap(

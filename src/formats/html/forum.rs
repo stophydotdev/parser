@@ -114,7 +114,7 @@ mod tests {
     }
 
     fn thread_text(html: &str) -> Option<String> {
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         let thread = thread(&document, &stats(&document))? as usize;
         let end = document.nodes[thread].end as usize;
         let words: Vec<&str> = document.nodes[thread..end]

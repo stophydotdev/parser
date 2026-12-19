@@ -86,7 +86,7 @@ mod tests {
     use super::*;
 
     fn kind(html: &str, address: Option<&str>, canonical: Option<&str>) -> Kind {
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         Kind::of(&document, &linked_items(&document), &[address, canonical])
     }
 
