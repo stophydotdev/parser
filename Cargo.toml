@@ -15,7 +15,7 @@ homepage = "https://github.com/stophydotdev/parser"
 readme = "docs/crate.md"
 keywords = ["pdf", "markdown", "docx", "pptx", "epub"]
 categories = ["parser-implementations", "text-processing", "encoding"]
-include = ["/src", "/benches", "/docs/crate.md", "/LICENSE"]
+include = ["/src", "/bench/extraction.rs", "/docs/crate.md", "/LICENSE"]
 
 [features]
 serialization = ["dep:serde"]
@@ -41,6 +41,7 @@ precomputed-hash = "0.1"
 
 [[bench]]
 name = "extraction"
+path = "bench/extraction.rs"
 harness = false
 
 [lints]
