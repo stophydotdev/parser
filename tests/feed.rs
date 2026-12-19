@@ -1,16 +1,17 @@
 use stophy_parser::{Entry, Format, ParseError, ParseOptions, parse};
 
-fn markdown(xml: &str) -> String {
-    let document = parse(xml.as_bytes(), ParseOptions::default()).unwrap();
+fn markdown(bytes: &[u8]) -> String {
+    let document = parse(bytes, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 1);
     assert_eq!(document.pages.len(), 1);
     assert_eq!(document.pages[0].number, 1);
     document.pages[0].markdown.clone()
 }
 
-#[test]
-fn converts_rss_2() {
-    let rss = r#"<?xml version="1.0" encoding="UTF-8"?>
+const CONVERSIONS: [(&str, &str, &str); 8] = [
+    (
+        "rss 2",
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:media="http://search.yahoo.com/mrss/">
   <channel>
     <title>Agency News</title>
@@ -33,9 +34,7 @@ fn converts_rss_2() {
       <content:encoded><![CDATA[<h2>Details</h2><p>Full <em>text</em><br>on two lines</p><script>alert(1)</script>]]></content:encoded>
     </item>
   </channel>
-</rss>"#;
-    assert_eq!(
-        markdown(rss),
+</rss>"#,
         "\
 # [Agency News](https://example.gov/news)
 
@@ -57,13 +56,11 @@ press@example.gov (Press Office)
 #### Details
 
 Full *text*
-on two lines"
-    );
-}
-
-#[test]
-fn converts_rss_1_rdf() {
-    let rdf = r#"<?xml version="1.0"?>
+on two lines",
+    ),
+    (
+        "rss 1 rdf",
+        r#"<?xml version="1.0"?>
 <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
   <channel rdf:about="https://example.org/">
     <title>Old Feed</title>
@@ -77,9 +74,7 @@ fn converts_rss_1_rdf() {
     <description>Plain body</description>
     <dc:date>2023-05-06</dc:date>
   </item>
-</rdf:RDF>"#;
-    assert_eq!(
-        markdown(rdf),
+</rdf:RDF>"#,
         "\
 # [Old Feed](https://example.org/)
 
@@ -89,13 +84,11 @@ RSS one
 
 2023-05-06
 
-Plain body"
-    );
-}
-
-#[test]
-fn converts_atom() {
-    let atom = r#"<?xml version="1.0" encoding="utf-8"?>
+Plain body",
+    ),
+    (
+        "atom",
+        r#"<?xml version="1.0" encoding="utf-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Atom Feed</title>
   <subtitle>Things</subtitle>
@@ -120,9 +113,7 @@ fn converts_atom() {
     <content type="text">Plain text
 with a break</content>
   </entry>
-</feed>"#;
-    assert_eq!(
-        markdown(atom),
+</feed>"#,
         "\
 # [Atom Feed](https://example.com/)
 
@@ -142,63 +133,63 @@ Rich **content** & more
 2024-02-01T00:00:00Z
 
 Plain text
-with a break"
-    );
-}
-
-#[test]
-fn drops_links_that_run_code() {
-    let rss = r#"<rss version="2.0"><channel><title>T</title><item>
+with a break",
+    ),
+    (
+        "links that run code",
+        r#"<rss version="2.0"><channel><title>T</title><item>
 <title>x</title><link>javascript:alert(1)</link>
 <description>&lt;a href="JaVa&amp;#x09;Script:alert(1)"&gt;bad&lt;/a&gt; &lt;a href="/relative path"&gt;rel&lt;/a&gt; &lt;img src="t.gif"&gt;&lt;img src="p.png" alt="A chart"&gt;&lt;style&gt;p{}&lt;/style&gt;</description>
-</item></channel></rss>"#;
-    assert_eq!(
-        markdown(rss),
-        "# T\n\n## x\n\nbad [rel](/relative%20path) ![](t.gif)![A chart](p.png)"
-    );
-}
-
-#[test]
-fn converts_sitemaps() {
-    let urlset = r#"<?xml version="1.0" encoding="UTF-8"?>
+</item></channel></rss>"#,
+        "# T\n\n## x\n\nbad [rel](/relative%20path) ![](t.gif)![A chart](p.png)",
+    ),
+    (
+        "sitemap",
+        r#"<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url><loc>https://example.com/</loc><lastmod>2024-01-01</lastmod><changefreq>daily</changefreq><priority>1.0</priority>
     <image:image><image:loc>https://example.com/a.png</image:loc></image:image></url>
   <url><loc>https://example.com/a|b</loc><priority>0.5</priority></url>
-</urlset>"#;
-    assert_eq!(
-        markdown(urlset),
+</urlset>"#,
         "\
 # Sitemap
 
 | URL | Last modified | Change frequency | Priority |
 | --- | --- | --- | --- |
 | https://example.com/ | 2024-01-01 | daily | 1.0 |
-| https://example.com/a\\|b |  |  | 0.5 |"
-    );
-    let plain = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/x</loc></url></urlset>"#;
-    assert_eq!(
-        markdown(plain),
-        "# Sitemap\n\n| URL |\n| --- |\n| https://example.com/x |"
-    );
-}
-
-#[test]
-fn converts_sitemap_indexes() {
-    let index = r#"<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+| https://example.com/a\\|b |  |  | 0.5 |",
+    ),
+    (
+        "sitemap without optional columns",
+        r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://example.com/x</loc></url></urlset>"#,
+        "# Sitemap\n\n| URL |\n| --- |\n| https://example.com/x |",
+    ),
+    (
+        "sitemap index",
+        r#"<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <sitemap><loc>https://example.com/s1.xml</loc><lastmod>2024-01-01</lastmod></sitemap>
   <sitemap><loc>https://example.com/s2.xml</loc></sitemap>
-</sitemapindex>"#;
-    assert_eq!(
-        markdown(index),
+</sitemapindex>"#,
         "\
 # Sitemap index
 
 | URL | Last modified |
 | --- | --- |
 | https://example.com/s1.xml | 2024-01-01 |
-| https://example.com/s2.xml |  |"
-    );
+| https://example.com/s2.xml |  |",
+    ),
+    (
+        "items finished before the document broke",
+        "<rss><channel><title>T</title><item><title>One</title></item><item><title>Two</title></ite></channel></rss>",
+        "# T\n\n## One",
+    ),
+];
+
+#[test]
+fn converts_feeds_and_sitemaps() {
+    for (name, xml, expected) in CONVERSIONS {
+        assert_eq!(markdown(xml.as_bytes()), expected, "{name}");
+    }
 }
 
 #[test]
@@ -226,7 +217,7 @@ fn detects_feeds_from_the_root_element() {
 #[test]
 fn reads_latin_1_and_utf_16_feeds() {
     let latin = b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><rss><channel><title>Caf\xe9</title></channel></rss>";
-    assert_eq!(markdown_bytes(latin), "# Café");
+    assert_eq!(markdown(latin), "# Café");
     let utf16: Vec<u8> = [0xff, 0xfe]
         .into_iter()
         .chain(
@@ -240,18 +231,6 @@ fn reads_latin_1_and_utf_16_feeds() {
         ..ParseOptions::default()
     };
     assert_eq!(parse(&utf16, hinted).unwrap().pages[0].markdown, "# Café");
-}
-
-fn markdown_bytes(bytes: &[u8]) -> String {
-    parse(bytes, ParseOptions::default()).unwrap().pages[0]
-        .markdown
-        .clone()
-}
-
-#[test]
-fn keeps_the_items_finished_before_the_document_broke() {
-    let broken = "<rss><channel><title>T</title><item><title>One</title></item><item><title>Two</title></ite></channel></rss>";
-    assert_eq!(markdown(broken), "# T\n\n## One");
 }
 
 #[test]
@@ -287,77 +266,80 @@ fn validates_page_ranges() {
 
 #[test]
 fn lists_entries_with_their_addresses_titles_and_dates() {
-    let entries = |xml: &str| {
-        parse(xml.as_bytes(), ParseOptions::default())
-            .unwrap()
-            .entries
-    };
     let entry = |url: &str, title: Option<&str>, updated: Option<&str>, is_sitemap| Entry {
         url: url.to_owned(),
         title: title.map(str::to_owned),
         updated: updated.map(str::to_owned),
         is_sitemap,
     };
-    let rss = r#"<rss version="2.0"><channel><title>News</title><link>https://example.gov/</link>
+    let cases = [
+        (
+            "rss",
+            r#"<rss version="2.0"><channel><title>News</title><link>https://example.gov/</link>
 <item><title>Rule &amp; order</title><link> https://example.gov/1 </link><pubDate>Tue, 02 Jan 2024 10:00:00 GMT</pubDate></item>
 <item><title>No link</title></item>
 <item><link>https://example.gov/2</link></item>
-</channel></rss>"#;
-    assert_eq!(
-        entries(rss),
-        [
-            entry(
-                "https://example.gov/1",
-                Some("Rule & order"),
-                Some("Tue, 02 Jan 2024 10:00:00 GMT"),
-                false
-            ),
-            entry("https://example.gov/2", None, None, false),
-        ]
-    );
-    let atom = r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
+</channel></rss>"#,
+            vec![
+                entry(
+                    "https://example.gov/1",
+                    Some("Rule & order"),
+                    Some("Tue, 02 Jan 2024 10:00:00 GMT"),
+                    false,
+                ),
+                entry("https://example.gov/2", None, None, false),
+            ],
+        ),
+        (
+            "atom",
+            r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>A</title>
 <entry><title>One</title><link href="https://example.com/1"/><published>2024-03-01</published><updated>2024-03-02</updated></entry>
 <entry><title>Two</title><link href="https://example.com/2"/><published>2024-02-01</published></entry>
-</feed>"#;
-    assert_eq!(
-        entries(atom),
-        [
-            entry(
-                "https://example.com/1",
-                Some("One"),
-                Some("2024-03-02"),
-                false
-            ),
-            entry(
-                "https://example.com/2",
-                Some("Two"),
-                Some("2024-02-01"),
-                false
-            ),
-        ]
-    );
-    let urlset = r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+</feed>"#,
+            vec![
+                entry(
+                    "https://example.com/1",
+                    Some("One"),
+                    Some("2024-03-02"),
+                    false,
+                ),
+                entry(
+                    "https://example.com/2",
+                    Some("Two"),
+                    Some("2024-02-01"),
+                    false,
+                ),
+            ],
+        ),
+        (
+            "sitemap",
+            r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
 <url><loc>https://example.com/</loc><lastmod>2024-01-01</lastmod></url><url><loc>https://example.com/a</loc></url>
-</urlset>"#;
-    assert_eq!(
-        entries(urlset),
-        [
-            entry("https://example.com/", None, Some("2024-01-01"), false),
-            entry("https://example.com/a", None, None, false),
-        ]
-    );
-    let index = r#"<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<sitemap><loc>https://example.com/s1.xml</loc><lastmod>2024-01-01</lastmod></sitemap></sitemapindex>"#;
-    assert_eq!(
-        entries(index),
-        [entry(
-            "https://example.com/s1.xml",
-            None,
-            Some("2024-01-01"),
-            true
-        )]
-    );
-    assert!(entries("<p>Not a feed, a web page.</p>").is_empty());
+</urlset>"#,
+            vec![
+                entry("https://example.com/", None, Some("2024-01-01"), false),
+                entry("https://example.com/a", None, None, false),
+            ],
+        ),
+        (
+            "sitemap index",
+            r#"<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<sitemap><loc>https://example.com/s1.xml</loc><lastmod>2024-01-01</lastmod></sitemap></sitemapindex>"#,
+            vec![entry(
+                "https://example.com/s1.xml",
+                None,
+                Some("2024-01-01"),
+                true,
+            )],
+        ),
+        ("web page", "<p>Not a feed, a web page.</p>", vec![]),
+    ];
+    for (name, xml, expected) in cases {
+        let got = parse(xml.as_bytes(), ParseOptions::default())
+            .unwrap()
+            .entries;
+        assert_eq!(got, expected, "{name}");
+    }
 }
 
 #[test]
