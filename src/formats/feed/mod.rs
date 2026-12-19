@@ -88,7 +88,7 @@ fn feed_blocks(feed: &Feed, stop: Option<&Stop>) -> Result<Vec<Block>, ParseErro
         }
         let body = item.body.markup.trim();
         if item.body.html {
-            blocks.extend(html::fragment(body).into_iter().map(|block| match block {
+            blocks.extend(html::fragment(body)?.into_iter().map(|block| match block {
                 Block::Heading { level, text } => Block::Heading {
                     level: (level + 2).min(6),
                     text,

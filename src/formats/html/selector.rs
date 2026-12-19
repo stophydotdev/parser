@@ -112,7 +112,7 @@ mod tests {
     use super::*;
 
     fn matched(html: &str, selector: &str) -> Vec<String> {
-        let document = parse(html, true);
+        let document = parse(html, true).unwrap();
         let selectors = Selectors::parse(&[selector.to_owned()]).expect("selector should parse");
         let matches = selectors
             .matches(&document, &Family::of(&document), None)
@@ -165,7 +165,7 @@ mod tests {
     #[test]
     fn a_stopped_parse_ends_a_long_match() {
         let html = format!("<ul>{}</ul>", "<li>x</li>".repeat(2_000));
-        let document = parse(&html, true);
+        let document = parse(&html, true).unwrap();
         let selectors =
             Selectors::parse(&[".start ~ li".to_owned()]).expect("selector should parse");
         let stop = Stop::new();

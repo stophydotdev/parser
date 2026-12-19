@@ -30,7 +30,7 @@ fn addresses(
 ) -> Result<Vec<String>, ParseError> {
     let body = crate::decode::body(bytes)?;
     let html = crate::decode::html_text(&body.bytes, body.content_type);
-    let document = parse(&html, false);
+    let document = parse(&html, false)?;
     let base = base(&document, base_url);
     let mut seen = HashSet::new();
     let mut addresses = Vec::new();
@@ -53,15 +53,30 @@ fn addresses(
     Ok(addresses)
 }
 
+/// The bytes a base address may add across a page's links, images and head tags. Each
+/// resolved reference repeats the base, so a long base on a page of many links would otherwise
+/// grow the output by their product.
+const MAX_RESOLVED_BYTES: usize = 32 << 20;
+
 /// The address relative references resolve against: `<base href>`, itself resolved against
-/// `base_url`, or `base_url`.
+/// `base_url`, or `base_url`. None when repeating it for every reference on the page would add
+/// more than [`MAX_RESOLVED_BYTES`], so references stay as the page writes them.
 pub(super) fn base(document: &Document, base_url: Option<&str>) -> Option<String> {
     let declared = document.str(document.base).trim();
-    if declared.is_empty() {
+    let base = if declared.is_empty() {
         base_url.map(str::to_owned)
     } else {
         Some(url::resolve(base_url, declared))
-    }
+    }?;
+    let references = document
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.tag, Tag::A | Tag::Area | Tag::Img))
+        .count()
+        + document.meta.len()
+        + document.head_links.len()
+        + document.alternates.len();
+    (base.len().saturating_mul(references) <= MAX_RESOLVED_BYTES).then_some(base)
 }
 
 #[cfg(test)]
