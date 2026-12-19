@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
@@ -73,6 +73,27 @@ fn archives_convert_each_document_in_order() {
             "# data.csv\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |",
         ]
     );
+}
+
+#[test]
+fn archives_refuse_a_file_past_a_safety_limit_instead_of_leaving_it_out() {
+    let deep = format!("{{\\rtf1 {}", "{".repeat(5000));
+    let files: [(&str, &[u8]); 2] = [
+        ("notes/readme.md", b"# Read me\n\nHello."),
+        ("deep.rtf", deep.as_bytes()),
+    ];
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    let zipped = zip.finish().unwrap().into_inner();
+    for bytes in [zipped, tar(&files)] {
+        assert_eq!(
+            parse(&bytes, ParseOptions::default()),
+            Err(ParseError::TooLarge)
+        );
+    }
 }
 
 fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {

@@ -74,8 +74,9 @@ impl Default for Gathered {
 }
 
 impl Gathered {
-    /// Converts one file, already decoded, and adds its pages under `name`. Fails only when
-    /// the archive's budget runs out, a selector in `options` is invalid, or `options` stops.
+    /// Converts one file, already decoded, and adds its pages under `name`. Fails when the
+    /// archive's budget or a limit of the file's reader runs out, a selector in `options` is
+    /// invalid, or `options` stops. A file its reader finds unreadable adds nothing.
     pub(super) fn add(
         &mut self,
         name: &str,
@@ -98,9 +99,12 @@ impl Gathered {
         };
         let document = match super::read(&body.bytes, body.content_type, options) {
             Ok(document) => document,
-            Err(error @ (ParseError::InvalidSelector { .. } | ParseError::Stopped)) => {
-                return Err(error);
-            }
+            Err(
+                error @ (ParseError::InvalidSelector { .. }
+                | ParseError::Stopped
+                | ParseError::TooLarge
+                | ParseError::OutputTooLarge { .. }),
+            ) => return Err(error),
             Err(_) => return Ok(()),
         };
         self.truncated |= document.truncated;
