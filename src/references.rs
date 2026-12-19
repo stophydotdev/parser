@@ -12,6 +12,7 @@ const MAX_NESTING: usize = 16;
 /// Markdown parser. Code spans and fenced code are skipped.
 pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
     let mut found = Found::default();
+    let mut brackets = Brackets::default();
     for page in pages {
         let mut fence: Option<&str> = None;
         for line in page.markdown.lines() {
@@ -19,9 +20,12 @@ pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
             let ticks = &trimmed[..trimmed.len() - trimmed.trim_start_matches('`').len()];
             match fence {
                 Some(open) if ticks.len() >= open.len() => fence = None,
-                Some(_) => {}
                 None if ticks.len() >= 3 => fence = Some(ticks),
-                None => found.scan(line, &Brackets::new(line)),
+                None if line.contains('[') => {
+                    brackets.index(line);
+                    found.scan(line, &brackets);
+                }
+                _ => {}
             }
         }
     }
@@ -29,43 +33,41 @@ pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
 }
 
 /// Where each `[` of one line closes and where its `)`s sit, found in a single pass. Text given
-/// to [`Brackets::split`] must be a slice of that line.
-struct Brackets<'a> {
-    line: &'a str,
+/// to [`Brackets::split`] must be a slice of the line last given to [`Brackets::index`].
+#[derive(Default)]
+struct Brackets {
+    line: usize,
+    open: Vec<usize>,
     closes: Vec<(usize, usize)>,
     parens: Vec<usize>,
 }
 
-impl<'a> Brackets<'a> {
-    fn new(line: &'a str) -> Self {
-        let mut open = Vec::new();
-        let mut closes = Vec::new();
+impl Brackets {
+    fn index(&mut self, line: &str) {
+        self.line = line.as_ptr().addr();
+        self.open.clear();
+        self.closes.clear();
+        self.parens.clear();
         let mut chars = line.char_indices();
         while let Some((at, ch)) = chars.next() {
             match ch {
                 '\\' => {
-                    chars.next();
+                    if let Some((escaped, ')')) = chars.next() {
+                        self.parens.push(escaped);
+                    }
                 }
-                '[' => open.push(at),
-                ']' => closes.extend(open.pop().map(|from| (from, at))),
+                '[' => self.open.push(at),
+                ']' => self.closes.extend(self.open.pop().map(|from| (from, at))),
+                ')' => self.parens.push(at),
                 _ => {}
             }
         }
-        closes.sort_unstable();
-        let parens = line.match_indices(')').map(|(at, _)| at).collect();
-        Self {
-            line,
-            closes,
-            parens,
-        }
+        self.closes.sort_unstable();
     }
 
     /// Splits `[inner](url)rest` at the bracket that closes the opening one.
     fn split<'t>(&self, from: &'t str) -> Option<(&'t str, &'t str, &'t str)> {
-        let open = from
-            .as_ptr()
-            .addr()
-            .checked_sub(self.line.as_ptr().addr())?;
+        let open = from.as_ptr().addr().checked_sub(self.line)?;
         let found = self
             .closes
             .binary_search_by_key(&open, |&(at, _)| at)
