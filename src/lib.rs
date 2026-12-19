@@ -14,7 +14,9 @@ mod stop;
 pub use decode::{DecodeError, Decoded, decode};
 pub use formats::{Format, page_count, page_images, page_links, parse};
 pub use options::{AttributeQuery, Images, OutputFormat, ParseOptions};
-pub use output::{Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render};
+pub use output::{
+    Alternate, Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render,
+};
 pub use stop::Stop;
 
 #[derive(Debug, Eq, PartialEq)]

@@ -79,6 +79,9 @@ pub(super) struct Document {
     pub meta: Vec<(Span, Span)>,
     /// `<link>` tags as `rel` and `href`, in document order.
     pub head_links: Vec<(Span, Span)>,
+    /// `<link rel="alternate">` tags with an `hreflang`, as `hreflang` and `href`, in document
+    /// order.
+    pub alternates: Vec<(Span, Span)>,
     /// Contents of `<script type="application/ld+json">` elements, in document order.
     pub json_ld: Vec<Span>,
     /// Whether the page has a `<script>` that runs, rather than one that holds data.
@@ -138,6 +141,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Document {
             language: Span::default(),
             meta: Vec::new(),
             head_links: Vec::new(),
+            alternates: Vec::new(),
             json_ld: Vec::new(),
             scripts: false,
             item_types: Vec::new(),
@@ -207,6 +211,7 @@ struct Attributes {
     http_equiv: Option<(usize, usize)>,
     content: Option<(usize, usize)>,
     rel: Option<(usize, usize)>,
+    hreflang: Option<(usize, usize)>,
     lang: Option<(usize, usize)>,
     kind: Option<(usize, usize)>,
     hidden: bool,
@@ -430,6 +435,19 @@ impl Parser<'_> {
                     let rel = self.decoded(rel.0, rel.1, true);
                     let href = self.decoded(href.0, href.1, true);
                     self.document.head_links.push((rel, href));
+                    if let Some(hreflang) = attributes.hreflang
+                        && self.document.alternates.len() < MAX_HEAD_TAGS
+                    {
+                        let alternate = self
+                            .document
+                            .str(rel)
+                            .split_ascii_whitespace()
+                            .any(|token| token.eq_ignore_ascii_case("alternate"));
+                        if alternate {
+                            let hreflang = self.decoded(hreflang.0, hreflang.1, true);
+                            self.document.alternates.push((hreflang, href));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -850,6 +868,7 @@ impl Attributes {
             b"http-equiv" => &mut self.http_equiv,
             b"content" => &mut self.content,
             b"rel" => &mut self.rel,
+            b"hreflang" => &mut self.hreflang,
             b"lang" => &mut self.lang,
             b"type" => &mut self.kind,
             _ => return,

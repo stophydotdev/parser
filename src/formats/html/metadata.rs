@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::parse::Document;
 use super::url;
-use crate::{MetaTag, Metadata};
+use crate::{Alternate, MetaTag, Metadata};
 
 /// Reads the page's own description of itself from its tags and its JSON-LD `items`. Each
 /// field takes the first tag the page gives from its list, in list order, so a plain
@@ -91,6 +91,18 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
             })
             .unwrap_or_default(),
         tags,
+        alternates: document
+            .alternates
+            .iter()
+            .filter_map(|&(hreflang, href)| {
+                let hreflang = document.str(hreflang).trim();
+                let href = document.str(href).trim();
+                (!hreflang.is_empty() && !href.is_empty()).then(|| Alternate {
+                    href: url::resolve(base, href),
+                    hreflang: hreflang.to_owned(),
+                })
+            })
+            .collect(),
     }
 }
 
@@ -171,6 +183,9 @@ mod tests {
             <meta charset="utf-8">
             <link rel="canonical" href="/2024/03/rain">
             <link rel="shortcut icon" href="/favicon.ico">
+            <link rel="alternate" hreflang="fr" href="/fr/2024/03/rain">
+            <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+            <link rel="alternate" hreflang="x-default" href="https://news.example/2024/03/rain">
             </head><body><meta itemprop="dateModified" content="2024-03-04"></body></html>"#;
         let metadata = metadata_at(html, Some("https://news.example/x"));
         assert_eq!(metadata.title.as_deref(), Some("Rain returns"));
@@ -193,6 +208,18 @@ mod tests {
             Some("https://news.example/favicon.ico")
         );
         assert_eq!(metadata.keywords, ["rain", "valley", "weather"]);
+        let alternates: Vec<(&str, &str)> = metadata
+            .alternates
+            .iter()
+            .map(|alternate| (alternate.hreflang.as_str(), alternate.href.as_str()))
+            .collect();
+        assert_eq!(
+            alternates,
+            [
+                ("fr", "https://news.example/fr/2024/03/rain"),
+                ("x-default", "https://news.example/2024/03/rain")
+            ]
+        );
         assert_eq!(metadata.tags.len(), 8);
         assert_eq!(metadata.tags[0].name, "og:description");
     }
