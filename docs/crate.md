@@ -56,7 +56,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Bounded
 
-Every document is untrusted. Memory, nesting depth and decompressed size are limited, and a document that breaks a limit returns a `ParseError`. It does not panic or hang.
+Every document is untrusted. Memory, nesting depth and decompressed size are limited, and a document that breaks a limit returns a `ParseError` instead of growing without bound. The readers return errors rather than panicking, but a dependency such as the PDF reader can still panic on a malformed file, so a service should catch panics at its boundary.
+
+Limits bound memory, not time. A `Stop` ends a parse at its next check, not at once, so a hard deadline needs a separate process the caller can kill. Pages and sheets are converted on the current Rayon thread pool; run `parse` inside `rayon::ThreadPool::install` to choose how many threads it uses.
 
 ## Quality
 
