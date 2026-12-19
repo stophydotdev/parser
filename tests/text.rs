@@ -53,6 +53,24 @@ fn text_formats_convert() {
 }
 
 #[test]
+fn bracket_heavy_lines_list_links_in_linear_time_and_stack() {
+    let escaped_images = (0..40).fold("x".to_owned(), |inner, _| format!("\\![{inner}](b)"));
+    let cases = [
+        (format!("# T\n\n{}", "[".repeat(200_000)), 0),
+        (format!("# T\n\n{}", "[a](".repeat(50_000)), 0),
+        (
+            format!("# T\n\n{}x{}", "[".repeat(100_000), "](u)".repeat(100_000)),
+            1,
+        ),
+        (format!("# T\n\n[{escaped_images}](u)"), 1),
+    ];
+    for (input, links) in cases {
+        let document = parse(input.as_bytes(), ParseOptions::default()).expect("converts");
+        assert_eq!(document.links.len(), links);
+    }
+}
+
+#[test]
 fn archives_convert_each_document_in_order() {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in [

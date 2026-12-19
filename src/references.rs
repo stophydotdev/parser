@@ -2,6 +2,10 @@ use std::collections::HashSet;
 
 use crate::{Image, Link, Page};
 
+/// Link labels nested deeper than this read as plain text, so a line of thousands of nested
+/// brackets costs time in proportion to its length and never exhausts the stack.
+const MAX_NESTING: usize = 16;
+
 /// Lists the links and images the pages' Markdown writes, each address once, in order. Every
 /// reader writes them as `[text](address)` and `![alt](address)`, with brackets in the text
 /// escaped and parentheses in the address percent-encoded, so they read back without a full
@@ -17,11 +21,66 @@ pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
                 Some(open) if ticks.len() >= open.len() => fence = None,
                 Some(_) => {}
                 None if ticks.len() >= 3 => fence = Some(ticks),
-                None => found.scan(line),
+                None => found.scan(line, &Brackets::new(line)),
             }
         }
     }
     (found.links, found.images)
+}
+
+/// Where each `[` of one line closes and where its `)`s sit, found in a single pass. Text given
+/// to [`Brackets::split`] must be a slice of that line.
+struct Brackets<'a> {
+    line: &'a str,
+    closes: Vec<(usize, usize)>,
+    parens: Vec<usize>,
+}
+
+impl<'a> Brackets<'a> {
+    fn new(line: &'a str) -> Self {
+        let mut open = Vec::new();
+        let mut closes = Vec::new();
+        let mut chars = line.char_indices();
+        while let Some((at, ch)) = chars.next() {
+            match ch {
+                '\\' => {
+                    chars.next();
+                }
+                '[' => open.push(at),
+                ']' => closes.extend(open.pop().map(|from| (from, at))),
+                _ => {}
+            }
+        }
+        closes.sort_unstable();
+        let parens = line.match_indices(')').map(|(at, _)| at).collect();
+        Self {
+            line,
+            closes,
+            parens,
+        }
+    }
+
+    /// Splits `[inner](url)rest` at the bracket that closes the opening one.
+    fn split<'t>(&self, from: &'t str) -> Option<(&'t str, &'t str, &'t str)> {
+        let open = from
+            .as_ptr()
+            .addr()
+            .checked_sub(self.line.as_ptr().addr())?;
+        let found = self
+            .closes
+            .binary_search_by_key(&open, |&(at, _)| at)
+            .ok()?;
+        let close = self.closes[found].1 - open;
+        let destination = from.get(close + 1..)?.strip_prefix('(')?;
+        let start = open + close + 2;
+        let paren = self.parens[self.parens.partition_point(|&at| at < start)..].first()?;
+        let end = paren - start;
+        Some((
+            &from[1..close],
+            destination.get(..end)?,
+            destination.get(end + 1..)?,
+        ))
+    }
 }
 
 #[derive(Default)]
@@ -30,10 +89,11 @@ struct Found {
     images: Vec<Image>,
     seen_links: HashSet<String>,
     seen_images: HashSet<String>,
+    depth: usize,
 }
 
 impl Found {
-    fn scan(&mut self, text: &str) {
+    fn scan(&mut self, text: &str, brackets: &Brackets) {
         let mut rest = text;
         while let Some(at) = rest.find(['\\', '`', '[']) {
             let (before, from) = rest.split_at(at);
@@ -42,9 +102,9 @@ impl Found {
                 Some(b'`') => skip_code(from),
                 _ => {
                     let image = before.ends_with('!') && !before.ends_with("\\!");
-                    match bracketed(from) {
+                    match brackets.split(from) {
                         Some((inner, url, after)) => {
-                            self.add(image, inner, url);
+                            self.add(image, inner, url, brackets);
                             after
                         }
                         None => &from[1..],
@@ -54,7 +114,7 @@ impl Found {
         }
     }
 
-    fn add(&mut self, image: bool, inner: &str, url: &str) {
+    fn add(&mut self, image: bool, inner: &str, url: &str, brackets: &Brackets) {
         if image {
             if !url.is_empty() && self.seen_images.insert(url.to_owned()) {
                 self.images.push(Image {
@@ -64,46 +124,36 @@ impl Found {
             }
             return;
         }
-        let mut nested = Found::default();
-        nested.scan(inner);
+        let mut nested = Found {
+            depth: self.depth + 1,
+            ..Found::default()
+        };
+        if nested.depth <= MAX_NESTING {
+            nested.scan(inner, brackets);
+        }
+        let link = (!url.is_empty() && self.seen_links.insert(url.to_owned())).then(|| {
+            let text = plain(&without_images(inner, brackets));
+            if text.is_empty() {
+                let alts: Vec<&str> = nested
+                    .images
+                    .iter()
+                    .map(|image| image.alt.as_str())
+                    .collect();
+                alts.join(" ").trim().to_owned()
+            } else {
+                text
+            }
+        });
         for image in nested.images {
             if self.seen_images.insert(image.url.clone()) {
                 self.images.push(image);
             }
         }
-        if !url.is_empty() && self.seen_links.insert(url.to_owned()) {
-            let text = plain(&without_images(inner));
-            let text = if text.is_empty() { alts(inner) } else { text };
-            self.links.push(Link {
-                url: url.to_owned(),
-                text,
-            });
-        }
+        self.links.extend(link.map(|text| Link {
+            url: url.to_owned(),
+            text,
+        }));
     }
-}
-
-/// Splits `[inner](url)rest` at the bracket that closes the opening one.
-fn bracketed(from: &str) -> Option<(&str, &str, &str)> {
-    let mut depth = 0usize;
-    let mut chars = from.char_indices();
-    let close = loop {
-        match chars.next()?.1 {
-            '\\' => {
-                chars.next();
-            }
-            '[' => depth += 1,
-            ']' if depth == 1 => break chars.offset() - 1,
-            ']' => depth -= 1,
-            _ => {}
-        }
-    };
-    let destination = from.get(close + 1..)?.strip_prefix('(')?;
-    let end = destination.find(')')?;
-    Some((
-        &from[1..close],
-        &destination[..end],
-        &destination[end + 1..],
-    ))
 }
 
 fn skip_code(from: &str) -> &str {
@@ -114,12 +164,12 @@ fn skip_code(from: &str) -> &str {
         .map_or(&from[run..], |end| &from[run + end + run..])
 }
 
-fn without_images(text: &str) -> String {
+fn without_images(text: &str, brackets: &Brackets) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("![") {
         out.push_str(&rest[..at]);
-        rest = if let Some((_, _, after)) = bracketed(&rest[at + 1..]) {
+        rest = if let Some((_, _, after)) = brackets.split(&rest[at + 1..]) {
             after
         } else {
             out.push_str("![");
@@ -128,13 +178,6 @@ fn without_images(text: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn alts(text: &str) -> String {
-    let mut nested = Found::default();
-    nested.scan(text);
-    let alts: Vec<String> = nested.images.into_iter().map(|image| image.alt).collect();
-    alts.join(" ").trim().to_owned()
 }
 
 /// The text a reader sees: escapes resolved and `*`, `~~` and backtick markers dropped. Writers
