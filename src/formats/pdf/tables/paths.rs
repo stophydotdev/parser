@@ -3,7 +3,6 @@ use pdf_oxide::elements::PathOperation;
 
 use super::{Item, SNAP, boxes::BoxedTable};
 
-/// Strokes and shaded boxes drawn on a page, in PDF user space.
 #[derive(Debug, Default)]
 pub(in crate::formats::pdf) struct Drawing {
     pub(super) horizontal: Vec<Rule>,
@@ -12,18 +11,14 @@ pub(in crate::formats::pdf) struct Drawing {
     pub(super) boxed_table: Option<BoxedTable>,
 }
 
-/// A horizontal or vertical line.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Rule {
-    /// The y of a horizontal rule or the x of a vertical one.
     pub at: f32,
     pub start: f32,
     pub end: f32,
-    /// The edge of a shaded box rather than a stroke.
     pub soft: bool,
 }
 
-/// A filled rectangle that is not white.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shade {
     pub left: f32,
@@ -33,7 +28,6 @@ pub(super) struct Shade {
     color: [f32; 3],
 }
 
-/// The page's strokes and shaded boxes.
 pub(in crate::formats::pdf) fn drawing(
     document: &PdfDocument,
     index: usize,
@@ -108,9 +102,6 @@ impl Drawing {
         }
     }
 
-    /// The merged horizontal and vertical strokes plus the edges of shaded boxes that
-    /// hold some but not most of the page's text: chart bars hold none and page
-    /// backgrounds hold everything.
     pub(super) fn ruling(&self, items: &[Item]) -> (Vec<Rule>, Vec<Rule>) {
         let (mut horizontal, mut vertical) = (self.horizontal.clone(), self.vertical.clone());
         for shade in &self.shades {
@@ -136,7 +127,6 @@ impl Drawing {
 }
 
 impl Rule {
-    /// A stroke between two ends, given as their coordinates across and along the rule.
     fn stroke(across: (f32, f32), along: (f32, f32)) -> Self {
         Self {
             at: f32::midpoint(across.0, across.1),
@@ -157,7 +147,6 @@ impl Shade {
     }
 }
 
-/// Each subpath as a polyline; curves end a polyline.
 fn subpaths(operations: &[PathOperation]) -> Vec<Vec<(f32, f32)>> {
     let mut subpaths: Vec<Vec<(f32, f32)>> = Vec::new();
     let mut current: Vec<(f32, f32)> = Vec::new();
@@ -190,7 +179,6 @@ fn subpaths(operations: &[PathOperation]) -> Vec<Vec<(f32, f32)>> {
     subpaths
 }
 
-/// The box a closed axis-aligned four-sided polyline encloses.
 fn rectangle(points: &[(f32, f32)], color: [f32; 3]) -> Option<Shade> {
     let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() < 0.5;
     let corners = match points {
@@ -222,7 +210,6 @@ fn rectangle(points: &[(f32, f32)], color: [f32; 3]) -> Option<Shade> {
     })
 }
 
-/// Joins collinear rules that touch or overlap.
 pub(super) fn merge(mut rules: Vec<Rule>) -> Vec<Rule> {
     rules.sort_by(|a, b| a.at.total_cmp(&b.at));
     let mut merged = Vec::new();

@@ -3,8 +3,6 @@ use super::lines::Line;
 use super::tables::Table;
 use crate::model::Block;
 
-/// Assembles a page's lines into headings, paragraphs, and tables. `tables` are in
-/// the order of the lines they go before.
 pub(super) fn blocks(lines: &[Line], tables: &[Table], headings: &[Heading]) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();

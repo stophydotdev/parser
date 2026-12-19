@@ -1,7 +1,6 @@
 use super::text;
 use crate::model::Block;
 
-/// Whether the text is WebVTT, or SubRip: a cue number, then a `-->` timing line.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     let text = text::lines(bytes.get(..4096).unwrap_or(bytes));
     let mut lines = text
@@ -17,7 +16,6 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
     }
 }
 
-/// One paragraph per cue: its start time in bold, then its text without markup tags.
 pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     text::lines(bytes)
         .split("\n\n")

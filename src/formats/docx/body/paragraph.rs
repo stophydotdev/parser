@@ -128,7 +128,6 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// Emits the paragraph text read so far; a page break can split one paragraph into parts.
     fn emit_part(&mut self, out: &mut Stream, paragraph: &mut Paragraph) {
         let text = std::mem::take(&mut paragraph.text).finish();
         let plain = std::mem::take(&mut paragraph.plain);

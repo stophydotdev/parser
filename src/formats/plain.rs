@@ -3,8 +3,6 @@ use crate::model::Block;
 
 const SAMPLE_BYTES: usize = 64 << 10;
 
-/// Whether the bytes read as text: no NUL bytes, and control characters other than tabs, line
-/// breaks and form feeds in under one byte in a hundred.
 pub(super) fn is_text(bytes: &[u8]) -> bool {
     let bytes = text::without_bom(bytes);
     let sample = bytes.get(..SAMPLE_BYTES).unwrap_or(&bytes);
@@ -15,7 +13,6 @@ pub(super) fn is_text(bytes: &[u8]) -> bool {
     !sample.trim_ascii().is_empty() && !sample.contains(&0) && controls * 100 < sample.len()
 }
 
-/// Whether text is written in Markdown: it has an ATX heading, a code fence or a link.
 pub(super) fn is_markdown(bytes: &[u8]) -> bool {
     let text = text::lines(bytes);
     text.contains("](")
@@ -27,12 +24,10 @@ pub(super) fn is_markdown(bytes: &[u8]) -> bool {
         })
 }
 
-/// Markdown as the document wrote it.
 pub(super) fn markdown(bytes: &[u8]) -> String {
     text::lines(bytes).trim().to_owned()
 }
 
-/// Plain text as paragraphs split at blank lines, keeping each line.
 pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     text::lines(bytes)
         .split("\n\n")

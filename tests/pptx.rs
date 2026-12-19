@@ -215,6 +215,43 @@ fn level(level: u8, properties: &str, text: &str) -> String {
     format!(r#"<a:p><a:pPr lvl="{level}">{properties}</a:pPr><a:r><a:t>{text}</a:t></a:r></a:p>"#)
 }
 
+fn title(text: &str) -> String {
+    shape(r#"<p:ph type="title"/>"#, "", &para(text))
+}
+
+fn body(paragraphs: &str) -> String {
+    shape(r#"<p:ph idx="2"/>"#, "", paragraphs)
+}
+
+fn hidden(shape: &str) -> String {
+    shape.replace(r#"name="Shape""#, r#"name="Shape" hidden="1""#)
+}
+
+fn picture(description: &str, y: i64) -> String {
+    format!(
+        r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="Picture 4" descr="{description}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill><p:spPr>{}</p:spPr></p:pic>"#,
+        at(0, y, 1_000_000, 1_000_000)
+    )
+}
+
+fn cell(paragraphs: &str, attributes: &str) -> String {
+    format!(r#"<a:tc{attributes}><a:txBody><a:bodyPr/>{paragraphs}</a:txBody><a:tcPr/></a:tc>"#)
+}
+
+fn table(y: i64, rows: &[&[String]]) -> String {
+    let rows: String = rows
+        .iter()
+        .map(|cells| format!(r#"<a:tr h="1">{}</a:tr>"#, cells.concat()))
+        .collect();
+    format!(
+        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="{y}"/><a:ext cx="4000000" cy="1000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#
+    )
+}
+
+fn one_slide(shapes: impl Into<String>) -> String {
+    markdown(&deck(&[slide(shapes)])).remove(0).1
+}
+
 fn markdown(deck: &[u8]) -> Vec<(usize, String)> {
     parse(deck, ParseOptions::default())
         .unwrap()
@@ -239,12 +276,12 @@ fn detects_presentations_from_content_types() {
 #[test]
 fn numbers_visible_slides_in_presentation_order() {
     let presentation = deck(&[
-        slide(shape(r#"<p:ph type="title"/>"#, "", &para("First"))),
+        slide(title("First")),
         Slide {
             hidden: true,
-            ..slide(shape(r#"<p:ph type="title"/>"#, "", &para("Hidden")))
+            ..slide(title("Hidden"))
         },
-        slide(shape(r#"<p:ph type="title"/>"#, "", &para("Third"))),
+        slide(title("Third")),
     ]);
     let document = parse(&presentation, ParseOptions::default()).unwrap();
     assert_eq!(document.total_pages, 3);
@@ -281,7 +318,7 @@ fn numbers_visible_slides_in_presentation_order() {
 
 #[test]
 fn nests_inherited_bullets_and_keeps_unbulleted_paragraphs() {
-    let body = [
+    let paragraphs = [
         level(0, "", "Hazards"),
         level(1, "", "Falls"),
         level(2, "", "Ladders"),
@@ -292,15 +329,8 @@ fn nests_inherited_bullets_and_keeps_unbulleted_paragraphs() {
         "<a:p><a:endParaRPr/></a:p>".to_owned(),
     ]
     .concat();
-    let presentation = deck(&[slide(
-        [
-            shape(r#"<p:ph type="title"/>"#, "", &para("Safety &amp; health")),
-            shape(r#"<p:ph idx="2"/>"#, "", &body),
-        ]
-        .concat(),
-    )]);
     assert_eq!(
-        markdown(&presentation)[0].1,
+        one_slide([title("Safety &amp; health"), body(&paragraphs)].concat()),
         "# Safety & health\n\n- Hazards\n  - Falls\n    - Ladders\n  - Electrical\n\nPlain paragraph\n\n1. Plan\n2. Train"
     );
 }
@@ -312,15 +342,15 @@ fn orders_title_subtitle_placeholders_then_shapes_by_position() {
         text_box(0, 3_050_000, "Left"),
         text_box(0, 2_000_000, "Top"),
         text_box(0, 9_000_000, "Off the slide"),
-        text_box(0, 0, "Hidden shape").replace(r#"name="Shape""#, r#"name="Shape" hidden="1""#),
+        hidden(&text_box(0, 0, "Hidden shape")),
         format!(
             r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="8" name="Hidden group" hidden="1"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{}</p:grpSp>"#,
             text_box(0, 0, "In a hidden group")
         ),
-        shape(r#"<p:ph idx="2"/>"#, "", &para("Body")),
+        body(&para("Body")),
         shape(r#"<p:ph type="subTitle" idx="1"/>"#, "", &para("Subtitle")),
         shape(r#"<p:ph type="sldNum" idx="12"/>"#, "", &para("7")),
-        shape(r#"<p:ph type="title"/>"#, "", &para("Title")),
+        title("Title"),
         format!(
             r#"<p:grpSp><p:nvGrpSpPr><p:cNvPr id="9" name="Group"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="5000000"/><a:ext cx="1000000" cy="1000000"/><a:chOff x="0" y="0"/><a:chExt cx="2000000" cy="2000000"/></a:xfrm></p:grpSpPr>{}{}</p:grpSp>"#,
             text_box(1_000_000, 0, "Group right"),
@@ -329,38 +359,29 @@ fn orders_title_subtitle_placeholders_then_shapes_by_position() {
     ]
     .concat();
     assert_eq!(
-        markdown(&deck(&[slide(shapes)]))[0].1,
+        one_slide(shapes),
         "# Title\n\nSubtitle\n\n- Body\n\nTop\n\nLeft\n\nRight\n\nGroup left\n\nGroup right"
     );
 }
 
 #[test]
 fn converts_tables_images_footers_and_notes() {
-    let cell = |body: &str, attributes: &str| {
-        format!(r#"<a:tc{attributes}><a:txBody><a:bodyPr/>{body}</a:txBody><a:tcPr/></a:tc>"#)
-    };
-    let table = format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="1000000"/><a:ext cx="4000000" cy="1000000"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblGrid><a:gridCol w="1"/><a:gridCol w="1"/></a:tblGrid><a:tr h="1">{}{}</a:tr><a:tr h="1">{}{}</a:tr><a:tr h="1">{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
-        cell(&para("Hazard"), ""),
-        cell(&para("Control | fix"), ""),
-        cell(&para("Noise spans"), r#" gridSpan="2""#),
-        cell(&para(""), r#" hMerge="1""#),
-        cell(&para("Dust"), ""),
-        cell(
+    let bullets = [
+        level(0, r#"<a:buChar char="•"/>"#, "Masks"),
+        level(0, r#"<a:buChar char="•"/>"#, "Water spray"),
+    ]
+    .concat();
+    let table = table(
+        1_000_000,
+        &[
+            &[cell(&para("Hazard"), ""), cell(&para("Control | fix"), "")],
             &[
-                level(0, r#"<a:buChar char="•"/>"#, "Masks"),
-                level(0, r#"<a:buChar char="•"/>"#, "Water spray"),
-            ]
-            .concat(),
-            ""
-        ),
+                cell(&para("Noise spans"), r#" gridSpan="2""#),
+                cell(&para(""), r#" hMerge="1""#),
+            ],
+            &[cell(&para("Dust"), ""), cell(&bullets, "")],
+        ],
     );
-    let picture = |description: &str, y: i64| {
-        format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="Picture 4" descr="{description}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill><p:spPr>{}</p:spPr></p:pic>"#,
-            at(0, y, 1_000_000, 1_000_000)
-        )
-    };
     let presentation = deck(&[Slide {
         notes: Some(format!(
             "{}{}",
@@ -411,7 +432,7 @@ fn promotes_title_text_when_a_slide_has_no_title_placeholder() {
         ),
         slide(
             [
-                shape(r#"<p:ph type="title"/>"#, "", &para("Real title")),
+                title("Real title"),
                 named_box("TextBox 4", 100_000, &sized(4400, "Callout")),
             ]
             .concat(),
@@ -430,42 +451,35 @@ fn promotes_title_text_when_a_slide_has_no_title_placeholder() {
 
 #[test]
 fn cleans_alt_text_merged_table_columns_and_typed_bullets() {
-    let picture = |description: &str, y: i64| {
-        format!(
-            r#"<p:pic><p:nvPicPr><p:cNvPr id="5" name="Picture 4" descr="{description}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId9"/></p:blipFill><p:spPr>{}</p:spPr></p:pic>"#,
-            at(0, y, 1_000_000, 1_000_000)
-        )
-    };
-    let cell = |text: &str, attributes: &str| {
-        format!(
-            r#"<a:tc{attributes}><a:txBody><a:bodyPr/>{}</a:txBody></a:tc>"#,
-            para(text)
-        )
-    };
-    let table = format!(
-        r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="4" name="Table"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x="0" y="3000000"/><a:ext cx="1" cy="1"/></p:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tr h="1">{}{}{}</a:tr><a:tr h="1">{}{}{}</a:tr></a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
-        cell("Survey", r#" gridSpan="3""#),
-        cell("", r#" hMerge="1""#),
-        cell("", r#" hMerge="1""#),
-        cell("Sedan", r#" gridSpan="2""#),
-        cell("", r#" hMerge="1""#),
-        cell("Hatch", ""),
+    let merged = cell(&para(""), r#" hMerge="1""#);
+    let table = table(
+        3_000_000,
+        &[
+            &[
+                cell(&para("Survey"), r#" gridSpan="3""#),
+                merged.clone(),
+                merged.clone(),
+            ],
+            &[
+                cell(&para("Sedan"), r#" gridSpan="2""#),
+                merged,
+                cell(&para("Hatch"), ""),
+            ],
+        ],
     );
-    let presentation = deck(&[slide(
-        [
-            picture("http://example.com/clipart/worker.png", 0),
-            picture(
-                "A worker on a ladder&#10;&#10;Description automatically generated",
-                1_000_000,
-            ),
-            picture("Macintosh HD:Users:me:Desktop:IDC Logo.gif", 1_500_000),
-            text_box(0, 2_000_000, "•  Wear gloves"),
-            table,
-        ]
-        .concat(),
-    )]);
+    let shapes = [
+        picture("http://example.com/clipart/worker.png", 0),
+        picture(
+            "A worker on a ladder&#10;&#10;Description automatically generated",
+            1_000_000,
+        ),
+        picture("Macintosh HD:Users:me:Desktop:IDC Logo.gif", 1_500_000),
+        text_box(0, 2_000_000, "•  Wear gloves"),
+        table,
+    ]
+    .concat();
     assert_eq!(
-        markdown(&presentation)[0].1,
+        one_slide(shapes),
         "- Wear gloves\n\n| Survey |  |\n| --- | --- |\n| Sedan | Hatch |"
     );
 }
@@ -532,7 +546,7 @@ fn writes_run_emphasis_links_and_escapes() {
 #[test]
 fn numbers_items_from_their_scheme_and_start() {
     let numbered = |kind: &str, start: &str| format!(r#"<a:buAutoNum type="{kind}"{start}/>"#);
-    let body = [
+    let paragraphs = [
         level(0, &numbered("arabicPeriod", r#" startAt="4""#), "Fourth"),
         level(1, "", "Detail"),
         level(0, &numbered("arabicPeriod", r#" startAt="4""#), "Fifth"),
@@ -542,9 +556,8 @@ fn numbers_items_from_their_scheme_and_start() {
         level(0, &numbered("romanUcPeriod", ""), "Restart"),
     ]
     .concat();
-    let presentation = deck(&[slide(shape(r#"<p:ph idx="2"/>"#, "", &body))]);
     assert_eq!(
-        markdown(&presentation)[0].1,
+        one_slide(body(&paragraphs)),
         "4. Fourth\n   - Detail\n5. Fifth\n   - a) Option\n   - b) Choice\n\nBreak\n\n- I. Restart"
     );
 }
@@ -563,15 +576,14 @@ fn reads_each_column_heading_with_the_list_below_it() {
         ]
         .concat()
     };
-    let presentation = deck(&[slide(
-        [
-            column(0, "Do", ["Plan", "Test"]),
-            column(5_000_000, "Avoid", ["Guessing", "Rushing"]),
-        ]
-        .concat(),
-    )]);
     assert_eq!(
-        markdown(&presentation)[0].1,
+        one_slide(
+            [
+                column(0, "Do", ["Plan", "Test"]),
+                column(5_000_000, "Avoid", ["Guessing", "Rushing"]),
+            ]
+            .concat()
+        ),
         "Do\n\n- Plan\n- Test\n\nAvoid\n\n- Guessing\n- Rushing"
     );
 }
@@ -585,8 +597,7 @@ fn finds_titles_in_hidden_split_and_body_placeholders() {
     let presentation = deck(&[
         slide(
             [
-                shape(r#"<p:ph type="title"/>"#, "", &para("Accessible title"))
-                    .replace(r#"name="Shape""#, r#"name="Shape" hidden="1""#),
+                hidden(&title("Accessible title")),
                 text_box(0, 1_000_000, "Visible text"),
             ]
             .concat(),
@@ -598,14 +609,10 @@ fn finds_titles_in_hidden_split_and_body_placeholders() {
         )),
         slide(
             [
-                shape(
-                    r#"<p:ph idx="2"/>"#,
-                    "",
-                    &format!(
-                        r#"<a:lstStyle><a:lvl1pPr><a:buNone/><a:defRPr sz="4400"/></a:lvl1pPr></a:lstStyle>{}"#,
-                        para("Air Toxics Strategy")
-                    ),
-                ),
+                body(&format!(
+                    r#"<a:lstStyle><a:lvl1pPr><a:buNone/><a:defRPr sz="4400"/></a:lvl1pPr></a:lstStyle>{}"#,
+                    para("Air Toxics Strategy")
+                )),
                 named_box("TextBox 3", 5_000_000, &sized(2000, "For group leaders")),
             ]
             .concat(),
@@ -665,10 +672,10 @@ fn the_first_broken_slide_names_the_error_every_time() {
 
 #[test]
 fn reads_visible_layout_and_master_text_in_each_slide() {
-    let body = || slide(shape(r#"<p:ph idx="2"/>"#, "", &para("Main text")));
+    let main = || slide(body(&para("Main text")));
     let hidden_master = Slide {
         hide_master_shapes: true,
-        ..body()
+        ..main()
     };
     let number = shape(
         "",
@@ -683,26 +690,15 @@ fn reads_visible_layout_and_master_text_in_each_slide() {
         text_box(0, 9_000_000, "Outside slide"),
     ]
     .concat();
-    let bytes = deck_with_template_text(&[body(), hidden_master], &layout, &master);
+    let bytes = deck_with_template_text(&[main(), hidden_master], &layout, &master);
     assert_eq!(
         markdown(&bytes),
         [
             (
                 1,
-                "Research Division
-
-- Main text
-
-Review copy"
-                    .to_owned()
+                "Research Division\n\n- Main text\n\nReview copy".to_owned()
             ),
-            (
-                2,
-                "- Main text
-
-Review copy"
-                    .to_owned()
-            ),
+            (2, "- Main text\n\nReview copy".to_owned()),
         ]
     );
 }

@@ -13,7 +13,9 @@ pub struct ParseOptions {
     /// for callers that hold a response's headers apart from its body. It marks the bytes as a
     /// web page and names their character set. A raw HTTP response's own `Content-Type` wins.
     pub content_type: Option<String>,
-    /// The web page's address, used to resolve relative links and images.
+    /// The web page's address, used to resolve relative links and images. A page whose base
+    /// address, repeated for each of its links and images, would add more than 32 MiB keeps
+    /// them as the page writes them.
     pub base_url: Option<String>,
     /// What to return. Markdown, links and images always come back, so naming them changes
     /// nothing; [`OutputFormat::Html`] and [`OutputFormat::RawHtml`] add to each web page.

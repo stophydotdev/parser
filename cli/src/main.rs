@@ -1,5 +1,3 @@
-//! `parser <file>` writes the document's Markdown to stdout. Run `parser --help` for options.
-
 use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::{env, fs, io};

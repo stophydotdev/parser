@@ -5,13 +5,11 @@ use crate::ParseError;
 pub(super) const MAX_SHAPES: usize = 10_000;
 const MAX_GROUP_DEPTH: usize = 64;
 
-/// A parsed slide, slide layout, slide master or notes slide.
 #[derive(Debug, Default)]
 pub(super) struct Part {
     pub hidden: bool,
     pub hide_master_shapes: bool,
     pub shapes: Vec<Shape>,
-    /// Master text styles for titles, body placeholders, and other text.
     pub styles: [Levels; 3],
 }
 
@@ -20,7 +18,6 @@ pub(super) struct Shape {
     pub name: String,
     pub placeholder: Option<Placeholder>,
     pub rect: Option<Rect>,
-    /// Bullets set by the shape's own list style, per indent level.
     pub levels: Levels,
     pub content: Content,
 }
@@ -28,12 +25,9 @@ pub(super) struct Shape {
 #[derive(Debug)]
 pub(super) enum Content {
     Text(Vec<Paragraph>),
-    /// Rows of cells. A cell that a merged neighbor covers is empty.
     Table(Vec<Vec<Vec<Paragraph>>>),
     Image(String),
-    /// A chart, by relationship ID.
     Chart(String),
-    /// A SmartArt diagram, by the relationship ID of its data.
     Diagram(String),
     None,
 }
@@ -53,8 +47,7 @@ pub(in crate::formats) struct Rect {
     pub height: f64,
 }
 
-/// Parses a part, which is unreadable when it is malformed and too large when it has
-/// more shapes than the parser follows.
+/// A part with more shapes than the parser follows is too large.
 pub(super) fn parse(text: &str) -> Result<Part> {
     let mut xml = Xml::new(text);
     let mut part = Part::default();
@@ -297,8 +290,6 @@ fn shape(xml: &mut Xml, transform: Transform) -> Result<Option<Shape>> {
     }))
 }
 
-/// Alternative text, or nothing when Office generated it automatically or
-/// the text is only an image's address or file name.
 fn description(text: &str) -> String {
     if text.lines().any(|line| {
         let line = line.trim_start();

@@ -1,18 +1,11 @@
 use super::slide::Rect;
 
-/// The indices of `rects` in reading order. The slide is cut into rows along
-/// horizontal gaps, rows into columns along vertical gaps, and so on; shapes
-/// that cannot be separated read top to bottom, then left to right.
 pub(in crate::formats) fn reading_order(rects: &[Rect]) -> Vec<usize> {
     let mut order = Vec::with_capacity(rects.len());
     cut(rects, (0..rects.len()).collect(), &mut order);
     order
 }
 
-/// Pairs each label with the body it heads, so that a column reads its
-/// heading and then its content: the nearest body that starts below the
-/// label within one label height, lies under most of it, is at most twice
-/// as wide, and sits under no other label.
 pub(super) fn heads(rects: &[Rect], labels: &[bool], bodies: &[bool]) -> Vec<(usize, usize)> {
     let candidates: Vec<(usize, usize)> = rects
         .iter()
@@ -43,7 +36,6 @@ pub(super) fn heads(rects: &[Rect], labels: &[bool], bodies: &[bool]) -> Vec<(us
         .collect()
 }
 
-/// The smallest rectangle that holds both.
 pub(super) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect {
@@ -75,8 +67,6 @@ fn cut(rects: &[Rect], mut group: Vec<usize>, order: &mut Vec<usize>) {
     order.extend(group);
 }
 
-/// Splits a group into bands along one axis. Shapes overlapping by less than
-/// a quarter of the smaller one's extent fall into separate bands.
 fn bands(rects: &[Rect], group: &[usize], rows: bool) -> Vec<Vec<usize>> {
     let span = |index: usize| {
         let rect = rects[index];

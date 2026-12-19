@@ -25,18 +25,15 @@ use crate::model::Block;
 use crate::render;
 use crate::{Document, Page, ParseError, ParseOptions};
 
-/// Whether the bytes are a PowerPoint package (`.pptx`, `.pptm`, `.ppsx`, or a template).
 pub(super) fn is_presentation(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Pptx)
 }
 
-/// The number of slides, read from the presentation part alone.
 pub(super) fn page_count(bytes: &[u8]) -> Result<usize, ParseError> {
     let (_, _, (ids, ..)) = open(bytes)?;
     Ok(ids.len())
 }
 
-/// The package, the name of its presentation part, and what [`presentation`] reads from it.
 fn open(bytes: &[u8]) -> Result<(Package<'_>, String, Presentation), ParseError> {
     let mut package = Package::open(bytes, Kind::Pptx)?;
     let main = package
@@ -116,8 +113,6 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     Ok(Document::new(total_pages, pages))
 }
 
-/// The slide relationship IDs in presentation order, the master relationship IDs, and the
-/// slide size.
 type Presentation = (Vec<String>, Vec<String>, Rect);
 
 fn presentation(text: &str) -> Option<Presentation> {
@@ -145,7 +140,6 @@ fn presentation(text: &str) -> Option<Presentation> {
     }
 }
 
-/// Reads a part, treating one that cannot be read as missing so a damaged part does not fail the deck.
 fn read(package: &mut Package, name: &str) -> Result<Option<String>, ParseError> {
     match package.text(name) {
         Err(ParseError::InvalidPresentation) => Ok(None),
@@ -153,7 +147,6 @@ fn read(package: &mut Package, name: &str) -> Result<Option<String>, ParseError>
     }
 }
 
-/// Parses a slide-like part, treating one that cannot be read or parsed as missing.
 fn parse(package: &mut Package, name: &str) -> Result<Option<Part>, ParseError> {
     match read(package, name)?
         .map(|text| slide::parse(&text))
@@ -164,14 +157,11 @@ fn parse(package: &mut Package, name: &str) -> Result<Option<Part>, ParseError> 
     }
 }
 
-/// A visible slide with everything it references, ready to compose.
 struct Loaded {
     number: usize,
     part: Part,
     layout: Option<String>,
-    /// The slide's relationships, for its hyperlinks.
     links: Relationships,
-    /// Blocks for charts and diagrams, by relationship ID.
     graphics: HashMap<String, Vec<Block>>,
     notes: Vec<Block>,
 }

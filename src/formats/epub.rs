@@ -13,12 +13,11 @@ use crate::{Document, Page, ParseError, ParseOptions, decode, render};
 
 type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 
-/// Recognizes an EPUB by the `mimetype` entry the format requires first in the archive.
+/// The format requires the `mimetype` entry first in the archive.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     odf::package::leading_mimetype(bytes) == Some("application/epub+zip")
 }
 
-/// Converts each document of the reading order (the spine) to one page.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidEpub)?;
     let remaining = AtomicU64::new(MAX_INFLATED);
@@ -36,7 +35,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             crate::stop::check(options.stop.as_ref())?;
             let path = chapters.get(number - 1).ok_or(ParseError::InvalidEpub)?;
             let xhtml = part(&mut archive, path, &remaining)?;
-            let blocks = html::fragment(&decode::html_text(&xhtml, None));
+            let blocks = html::fragment(&decode::html_text(&xhtml, None))?;
             Ok(Page::new(number, render::markdown(&blocks)))
         })
         .collect::<Result<Vec<_>, ParseError>>()?;
@@ -66,7 +65,6 @@ fn part(
     Ok(bytes)
 }
 
-/// The value of `name` on the first `element`, matched by local names.
 fn attribute(xml: &[u8], element: &str, name: &str) -> Option<String> {
     let mut reader = Reader::from_reader(xml);
     loop {
@@ -82,7 +80,6 @@ fn attribute(xml: &[u8], element: &str, name: &str) -> Option<String> {
     }
 }
 
-/// The archive paths of the spine's documents, in reading order.
 fn spine(package: &[u8], directory: &str) -> Vec<String> {
     let mut reader = Reader::from_reader(package);
     let mut manifest = HashMap::new();

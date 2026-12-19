@@ -1,7 +1,6 @@
 use super::paths::Rule;
 use super::{Item, Region, SNAP, segments, visual_rows};
 
-/// Runs of tabular text between stacked rules of the same width.
 pub(super) fn ruled_regions(horizontal: &[Rule], items: &[Item]) -> Vec<Region> {
     let long: Vec<&Rule> = horizontal
         .iter()
@@ -56,7 +55,6 @@ pub(super) fn ruled_regions(horizontal: &[Rule], items: &[Item]) -> Vec<Region> 
     regions
 }
 
-/// The region between the first and last of `ys`, with the rest as splits.
 fn region(ys: &[f32], left: f32, right: f32) -> Option<Region> {
     match ys {
         [top, splits @ .., bottom] => Some(Region {
@@ -70,7 +68,6 @@ fn region(ys: &[f32], left: f32, right: f32) -> Option<Region> {
     }
 }
 
-/// Whether most rows are one run of text across most of `width`, as in a caption.
 fn caption(rows: &[Vec<Item>], width: f32) -> bool {
     let wide = rows
         .iter()

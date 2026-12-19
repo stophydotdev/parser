@@ -1,6 +1,7 @@
 use std::io::{Cursor, Write};
+use std::ops::RangeInclusive;
 
-use stophy_parser::{Format, ParseError, ParseOptions, parse};
+use stophy_parser::{Document, Format, ParseError, ParseOptions, parse};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
@@ -25,7 +26,6 @@ fn zip(files: &[(&str, String)]) -> Vec<u8> {
     writer.finish().unwrap().into_inner()
 }
 
-/// Packages a document body with optional parts such as `("styles", xml)`.
 fn docx(body: &str, parts: &[(&str, &str)]) -> Vec<u8> {
     let mut files = vec![
         (
@@ -95,6 +95,15 @@ fn formatted(properties: &str, text: &str) -> String {
     format!(r#"<w:r><w:rPr>{properties}</w:rPr><w:t xml:space="preserve">{text}</w:t></w:r>"#)
 }
 
+const PAGE_BREAK: &str = r#"<w:r><w:br w:type="page"/></w:r>"#;
+
+fn field(instruction: &str, cached: &str) -> String {
+    format!(
+        r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instruction}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
+        r(cached)
+    )
+}
+
 fn markdown(bytes: &[u8]) -> Vec<String> {
     parse(bytes, ParseOptions::default())
         .unwrap()
@@ -108,6 +117,16 @@ fn single_page(body: &str, parts: &[(&str, &str)]) -> String {
     let pages = markdown(&docx(body, parts));
     assert_eq!(pages.len(), 1, "{pages:#?}");
     pages.into_iter().next().unwrap()
+}
+
+fn parse_pages(document: &[u8], pages: RangeInclusive<usize>) -> Result<Document, ParseError> {
+    parse(
+        document,
+        ParseOptions {
+            pages: Some(pages),
+            ..ParseOptions::default()
+        },
+    )
 }
 
 #[test]
@@ -125,7 +144,11 @@ fn detects_word_packages_from_their_content_types() {
     let broken = zip(&[
         (
             "[Content_Types].xml",
-            String::from_utf8(docx_types()).unwrap(),
+            concat!(
+                r#"<Types><Override PartName="/word/document.xml" "#,
+                r#"ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#
+            )
+            .to_owned(),
         ),
         ("word/document.xml", "<w:document><w:body><w:p>".to_owned()),
     ]);
@@ -133,15 +156,6 @@ fn detects_word_packages_from_their_content_types() {
         parse(&broken, ParseOptions::default()),
         Err(ParseError::InvalidDocx)
     );
-}
-
-fn docx_types() -> Vec<u8> {
-    concat!(
-        r#"<Types><Override PartName="/word/document.xml" "#,
-        r#"ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#
-    )
-    .as_bytes()
-    .to_vec()
 }
 
 const STYLES: &str = r#"<w:root>
@@ -451,37 +465,22 @@ const ENDNOTES: &str = r#"<w:root>
     <w:endnote w:id="1"><w:p><w:r><w:endnoteRef/></w:r><w:r><w:t xml:space="preserve"> End note.</w:t></w:r></w:p></w:endnote>
 </w:root>"#;
 
+fn cited(text: &str, note: &str, id: u32) -> String {
+    format!(r#"{}<w:r><w:{note}Reference w:id="{id}"/></w:r>"#, r(text))
+}
+
 #[test]
 fn notes_close_the_page_that_cites_them() {
     let body = [
-        p(&[
-            r("Alpha"),
-            r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#.to_owned(),
-        ]
-        .concat()),
+        p(&cited("Alpha", "footnote", 2)),
         format!(
             "<w:tbl><w:tr>{}{}</w:tr></w:tbl>",
-            cell(
-                "",
-                &p(&[
-                    r("Beta"),
-                    r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#.to_owned()
-                ]
-                .concat())
-            ),
+            cell("", &p(&cited("Beta", "footnote", 1))),
             cell("", &p(&r("Cell")))
         ),
-        p(r#"<w:r><w:br w:type="page"/></w:r>"#),
-        p(&[
-            r("Gamma"),
-            r#"<w:r><w:endnoteReference w:id="1"/></w:r>"#.to_owned(),
-        ]
-        .concat()),
-        p(&[
-            r("Again"),
-            r#"<w:r><w:footnoteReference w:id="2"/></w:r>"#.to_owned(),
-        ]
-        .concat()),
+        p(PAGE_BREAK),
+        p(&cited("Gamma", "endnote", 1)),
+        p(&cited("Again", "footnote", 2)),
     ]
     .concat();
     let pages = markdown(&docx(
@@ -508,12 +507,7 @@ fn pages_split_at_page_and_section_breaks() {
             &r("Four"),
         ),
         p(&r("Five")),
-        p(&[
-            r("Six"),
-            r#"<w:r><w:br w:type="page"/></w:r>"#.to_owned(),
-            r("Seven"),
-        ]
-        .concat()),
+        p(&[r("Six"), PAGE_BREAK.to_owned(), r("Seven")].concat()),
         r#"<w:sectPr><w:pgSz w:w="12240"/></w:sectPr>"#.to_owned(),
     ]
     .concat();
@@ -523,38 +517,19 @@ fn pages_split_at_page_and_section_breaks() {
         ["One", "Two\n\nThree\n\nFour", "Five\n\nSix", "Seven"]
     );
 
-    let selected = parse(
-        &document,
-        ParseOptions {
-            pages: Some(2..=3),
-            ..ParseOptions::default()
-        },
-    )
-    .unwrap();
+    let selected = parse_pages(&document, 2..=3).unwrap();
     assert_eq!(selected.total_pages, 4);
     let numbers: Vec<usize> = selected.pages.iter().map(|page| page.number).collect();
     assert_eq!(numbers, [2, 3]);
     assert_eq!(
-        parse(
-            &document,
-            ParseOptions {
-                pages: Some(5..=5),
-                ..ParseOptions::default()
-            }
-        ),
+        parse_pages(&document, 5..=5),
         Err(ParseError::PageOutOfRange {
             page: 5,
             total_pages: 4
         })
     );
     assert_eq!(
-        parse(
-            &document,
-            ParseOptions {
-                pages: Some(0..=1),
-                ..ParseOptions::default()
-            }
-        ),
+        parse_pages(&document, 0..=1),
         Err(ParseError::InvalidPageRange)
     );
 
@@ -669,12 +644,6 @@ fn contents_entries_nest_and_link_to_their_headings() {
             ),
         )
     };
-    let field = |instruction: &str, text: &str| {
-        format!(
-            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve">{instruction}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
-            r(text)
-        )
-    };
     let body = [
         entry("TOC1", "_Toc1", "1 Purpose"),
         entry("TOC2", "_Toc2", "1.1 Scope &amp; Use"),
@@ -705,38 +674,32 @@ fn contents_entries_nest_and_link_to_their_headings() {
 
 #[test]
 fn running_headers_and_footers_frame_the_first_page_without_page_numbers() {
-    let page_field = |kind: &str, cached: &str| {
-        format!(
-            r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> {kind} </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>{}<w:r><w:fldChar w:fldCharType="end"/></w:r>"#,
-            r(cached)
-        )
-    };
     let header = format!(
         r#"<w:hdr {NAMESPACES}>{}{}</w:hdr>"#,
-        p(&[r("Form HUD-1 "), page_field("PAGE", "3")].concat()),
+        p(&[r("Form HUD-1 "), field(" PAGE ", "3")].concat()),
         p(r#"<w:fldSimple w:instr=" PAGE "><w:r><w:t>3</w:t></w:r></w:fldSimple>"#),
     );
     let footer = format!(
         r#"<w:ftr {NAMESPACES}>{}{}</w:ftr>"#,
         p(&[
             r("Page "),
-            page_field("PAGE", "3"),
+            field(" PAGE ", "3"),
             r(" of "),
-            page_field("NUMPAGES", "9")
+            field(" NUMPAGES ", "9")
         ]
         .concat()),
         p(&[
             r("Page "),
-            page_field("PAGE", "3"),
+            field(" PAGE ", "3"),
             r(" of "),
-            page_field("NUMPAGES", "9"),
+            field(" NUMPAGES ", "9"),
             r(" Revised 2024")
         ]
         .concat()),
     );
     let body = [
         p(&r("First page")),
-        p(r#"<w:r><w:br w:type="page"/></w:r>"#),
+        p(PAGE_BREAK),
         p(&r("Second page")),
         r#"<w:sectPr><w:headerReference w:type="default" r:id="rIdheader"/><w:footerReference w:type="default" r:id="rIdfooter"/></w:sectPr>"#.to_owned(),
     ]

@@ -1,6 +1,5 @@
 use super::links;
 
-/// Whether a field instruction shows a page number, which the Markdown has no pages for.
 pub(super) fn is_page_number(instruction: &str) -> bool {
     instruction
         .split_whitespace()
@@ -12,8 +11,6 @@ pub(super) fn is_page_number(instruction: &str) -> bool {
         })
 }
 
-/// Whether text is what remains of a page number line, such as `Page of`, once its numbers
-/// are gone.
 pub(super) fn is_page_label(text: &str) -> bool {
     text.split(|ch: char| !ch.is_alphanumeric()).all(|word| {
         word.is_empty() || word.eq_ignore_ascii_case("page") || word.eq_ignore_ascii_case("of")

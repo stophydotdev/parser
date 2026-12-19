@@ -12,7 +12,6 @@ const MAX_PARENTS: usize = 32;
 /// Levels an ODF list style defines.
 pub(super) const LIST_LEVELS: usize = 10;
 
-/// The style definitions of a document that change what its Markdown shows.
 #[derive(Default)]
 pub(super) struct Styles {
     paragraph: HashMap<String, Style>,
@@ -25,10 +24,9 @@ pub(super) struct Styles {
     masters: HashMap<String, String>,
     layouts: HashMap<String, (f64, f64)>,
     reading: Vec<Reading>,
-    /// Whether the section being read holds automatic styles.
     pub automatic: bool,
-    /// Whether the part being read is a package's `styles.xml`, whose automatic styles only
-    /// its master pages, headers and footers use.
+    /// A package's `styles.xml` holds automatic styles that only its master pages, headers and
+    /// footers use.
     pub master_part: bool,
 }
 
@@ -45,18 +43,15 @@ struct Style {
     italic: Option<bool>,
     strike: Option<bool>,
     hidden: Option<bool>,
-    /// Font size in millimeters.
     size: Option<f64>,
 }
 
-/// What a list style shows before items at one level.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Level {
     pub marker: Marker,
     pub prefix: String,
     pub suffix: String,
     pub start: u32,
-    /// How many levels, ending with this one, the number shows, as in `2.1.3`.
     pub display_levels: u8,
 }
 
@@ -82,7 +77,6 @@ pub(super) struct ListStyle {
     pub levels: [Level; LIST_LEVELS],
 }
 
-/// A paragraph style with its parents applied.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Paragraph<'s> {
     pub emphasis: Emphasis,
@@ -91,11 +85,9 @@ pub(super) struct Paragraph<'s> {
     pub break_before: bool,
     pub break_after: bool,
     pub hidden: bool,
-    /// Font size in millimeters, when a style sets an absolute one.
     pub size: Option<f64>,
 }
 
-/// The character formatting a text style sets; unset fields inherit from the enclosing text.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Text {
     bold: Option<bool>,
@@ -115,7 +107,6 @@ impl Text {
     }
 }
 
-/// Where the style reader is inside a style definition.
 enum Reading {
     Style(Family, String, Style),
     List(String, Box<ListStyle>),
@@ -175,7 +166,6 @@ impl Styles {
         }
     }
 
-    /// Whether a table starts or ends a page, and whether it is hidden.
     pub(super) fn table(&self, name: Option<&str>) -> (bool, bool, bool) {
         let mut resolved = Style::default();
         for style in chain(&self.table, name) {
@@ -188,7 +178,6 @@ impl Styles {
         )
     }
 
-    /// Whether a drawing page style hides its slide.
     pub(super) fn hidden_page(&self, name: Option<&str>) -> bool {
         chain(&self.page, name).any(|style| style.hidden == Some(true))
     }
@@ -197,17 +186,14 @@ impl Styles {
         self.lists.get(name)
     }
 
-    /// The outline style that numbers headings, by name.
     pub(super) fn outline(&self) -> Option<&str> {
         self.outline.as_deref()
     }
 
-    /// The page size of a master page, in millimeters.
     pub(super) fn page_size(&self, master: &str) -> Option<(f64, f64)> {
         self.layouts.get(self.masters.get(master)?).copied()
     }
 
-    /// Reads one element of a styles section and returns whether to visit its content.
     pub(super) fn open(&mut self, element: &BytesStart<'_>) -> bool {
         if self.master_part
             && self.automatic
@@ -304,7 +290,6 @@ impl Styles {
     }
 }
 
-/// A style followed by its ancestors, nearest first.
 fn chain<'s>(
     styles: &'s HashMap<String, Style>,
     name: Option<&str>,
@@ -332,7 +317,6 @@ fn inherit(resolved: &mut Style, style: &Style) {
     resolved.size = resolved.size.or(style.size);
 }
 
-/// A style definition's family, name and own settings, for the families the Markdown uses.
 fn style(element: &BytesStart<'_>, default: bool) -> Option<(Family, String, Style)> {
     let mut family = None;
     let mut name = String::new();
@@ -377,7 +361,6 @@ fn style(element: &BytesStart<'_>, default: bool) -> Option<(Family, String, Sty
     Some((family?, name, style))
 }
 
-/// Reads the paragraph, table, text and drawing page properties the Markdown depends on.
 fn properties(element: &BytesStart<'_>, style: &mut Style) {
     for (key, value) in attributes(
         element,
@@ -412,7 +395,6 @@ fn properties(element: &BytesStart<'_>, style: &mut Style) {
     }
 }
 
-/// A list level's index and what it shows before its items.
 fn level(element: &BytesStart<'_>) -> Option<(usize, Level)> {
     let bullet = matches!(
         element.name().as_ref(),

@@ -21,7 +21,6 @@ pub(super) const MAX_PART: u64 = 256 << 20;
 /// The most memory reserved up front for a part, whatever size its header claims.
 pub(super) const MAX_RESERVED: usize = 16 << 20;
 
-/// The Office format a package is read as.
 #[derive(Clone, Copy)]
 pub(super) enum Kind {
     Docx,
@@ -64,29 +63,23 @@ impl Kind {
     }
 }
 
-/// An Open Packaging Conventions ZIP. Parts are read against one decompression budget,
-/// which clones share.
 #[derive(Clone)]
 pub(super) struct Package<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
     kind: Kind,
     remaining: Arc<AtomicU64>,
-    /// The largest size a part opened against `remaining` declared.
     largest: Arc<AtomicU64>,
-    /// Part names are case-insensitive; most packages match exactly, so this builds on demand.
+    /// Part names are case-insensitive.
     folded_names: OnceLock<HashMap<Vec<u8>, usize>>,
 }
 
 type Part<'p, 'a> = Limited<'p, ZipFile<'p, Cursor<&'a [u8]>>>;
 
-/// A part's XML, streamed and counted against the package budget.
 pub(super) type Xml<'p, 'a> = Reader<BufReader<Part<'p, 'a>>>;
 
 pub(super) struct Relationship {
     pub id: String,
-    /// The last segment of the relationship type, such as `styles`.
     pub kind: String,
-    /// The package path of an internal relationship, or the URL of an external one.
     pub target: String,
     pub external: bool,
 }
@@ -95,7 +88,6 @@ pub(super) struct Relationship {
 pub(super) struct Relationships(Vec<Relationship>);
 
 impl Relationships {
-    /// The package path of the first internal relationship of `kind`.
     pub(super) fn part(&self, kind: &str) -> Option<&str> {
         self.0
             .iter()
@@ -103,19 +95,16 @@ impl Relationships {
             .map(|relationship| relationship.target.as_str())
     }
 
-    /// The internal relationships of `kind`, in file order.
     pub(super) fn parts<'r>(&'r self, kind: &'r str) -> impl Iterator<Item = &'r Relationship> {
         self.0
             .iter()
             .filter(move |relationship| !relationship.external && relationship.kind == kind)
     }
 
-    /// The package path of the internal relationship `id`.
     pub(super) fn target(&self, id: &str) -> Option<&str> {
         self.find(id, false)
     }
 
-    /// The URL of the external relationship `id`, such as a hyperlink.
     pub(super) fn external(&self, id: &str) -> Option<&str> {
         self.find(id, true)
     }
@@ -128,7 +117,6 @@ impl Relationships {
     }
 }
 
-/// Whether `bytes` is a package whose content types declare a main part of `kind`.
 pub(super) fn detect(bytes: &[u8], kind: Kind) -> bool {
     Package::open(bytes, kind)
         .and_then(|mut package| package.main_part())
@@ -149,8 +137,6 @@ impl<'a> Package<'a> {
         })
     }
 
-    /// A copy whose reads, and its clones', draw on a budget of their own that starts where this
-    /// one stands, for reads that may be thrown away and done again here.
     pub(super) fn fork(&self) -> Self {
         Self {
             remaining: Arc::new(AtomicU64::new(self.remaining.load(Ordering::Relaxed))),
@@ -159,15 +145,10 @@ impl<'a> Package<'a> {
         }
     }
 
-    /// Whether the reads this package and its clones made, which all fit its budget in the order
-    /// they ran, surely fit in any other. Opening a part checks the size it declares against what
-    /// earlier reads left, so this holds when no part declared more than all the reads left.
     pub(super) fn fits_in_any_order(&self) -> bool {
         self.largest.load(Ordering::Relaxed) <= self.remaining.load(Ordering::Relaxed)
     }
 
-    /// The part `[Content_Types].xml` declares as the package's main document, by name or,
-    /// for the part the package relationships name, by extension.
     pub(super) fn main_part(&mut self) -> Result<Option<String>, ParseError> {
         let Some(types) = self.text("[Content_Types].xml")? else {
             return Ok(None);
@@ -212,7 +193,6 @@ impl<'a> Package<'a> {
             .map(|relationship| relationship.target.clone()))
     }
 
-    /// Reads a part as text, or `None` when the package has no such part.
     pub(super) fn text(&mut self, name: &str) -> Result<Option<String>, ParseError> {
         let kind = self.kind;
         let Some(mut part) = self.part(name)? else {
@@ -231,14 +211,12 @@ impl<'a> Package<'a> {
         decode(bytes).map(Some).ok_or(kind.invalid())
     }
 
-    /// Streams a part's XML, or `None` when the package has no such part.
     pub(super) fn xml(&mut self, name: &str) -> Result<Option<Xml<'_, 'a>>, ParseError> {
         Ok(self
             .part(name)?
             .map(|part| Reader::from_reader(BufReader::with_capacity(1 << 16, part))))
     }
 
-    /// The relationships of `part`, or none when it has no relationships part.
     pub(super) fn relationships(&mut self, part: &str) -> Result<Relationships, ParseError> {
         let (directory, file) = part.rsplit_once('/').unwrap_or(("", part));
         let name = if directory.is_empty() {
@@ -276,7 +254,6 @@ impl<'a> Package<'a> {
         Ok(Relationships(relationships))
     }
 
-    /// The size a part declares it inflates to, or `None` when the package has no such part.
     pub(super) fn declared_size(&self, name: &str) -> Option<u64> {
         let entry = self.archive.by_index_data(self.index(name)?).ok()?;
         Some(entry.size())
@@ -315,7 +292,6 @@ impl<'a> Package<'a> {
     }
 }
 
-/// Visits each element of `xml` until `visit` returns true.
 fn elements(
     xml: &str,
     kind: Kind,
@@ -357,7 +333,7 @@ fn io_error(error: &io::Error, kind: Kind) -> ParseError {
     }
 }
 
-/// An attribute's unescaped value, matched by local name so any namespace prefix works.
+/// Matched by local name, since any namespace prefix is valid.
 pub(super) fn attr<'e>(element: &'e BytesStart<'_>, name: &str) -> Option<Cow<'e, str>> {
     element
         .attributes()
@@ -367,7 +343,6 @@ pub(super) fn attr<'e>(element: &'e BytesStart<'_>, name: &str) -> Option<Cow<'e
         .and_then(|attribute| attribute.normalized_value(XmlVersion::Implicit1_0).ok())
 }
 
-/// Appends the text of a character or predefined entity reference, or nothing for any other.
 pub(super) fn push_reference(output: &mut String, reference: &BytesRef<'_>) {
     if let Ok(Some(char)) = reference.resolve_char_ref() {
         output.push(char);
@@ -376,14 +351,12 @@ pub(super) fn push_reference(output: &mut String, reference: &BytesRef<'_>) {
     }
 }
 
-/// Text as Markdown that shows it literally.
 pub(super) fn escape(text: &str) -> String {
     let mut inline = Inline::default();
     inline.text(text, Emphasis::default());
     inline.finish()
 }
 
-/// A list item, numbered when it has a label.
 pub(super) fn item(depth: u8, label: Option<String>, text: String) -> ListItem {
     ListItem {
         depth,
@@ -393,12 +366,10 @@ pub(super) fn item(depth: u8, label: Option<String>, text: String) -> ListItem {
     }
 }
 
-/// A list item on one line, after its label or a bullet.
 pub(super) fn item_line(item: &ListItem) -> String {
     format!("{} {}", item.label.as_deref().unwrap_or("•"), item.text)
 }
 
-/// Resolves a relationship target against the source part's directory.
 fn resolve(directory: &str, target: &str) -> String {
     let mut segments: Vec<&str> = match target.strip_prefix('/') {
         Some(_) => Vec::new(),
@@ -419,7 +390,6 @@ fn resolve(directory: &str, target: &str) -> String {
     segments.join("/")
 }
 
-/// Decodes a part from UTF-8 or UTF-16, dropping a byte order mark.
 fn decode(mut bytes: Vec<u8>) -> Option<String> {
     let utf16 = |big_endian: bool| {
         let units = bytes[2..].as_chunks::<2>().0.iter().map(|pair| {

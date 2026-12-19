@@ -1,7 +1,3 @@
-//! Converts one document of any format to Markdown on stdout and reports the conversion time on stderr.
-//!
-//! `cargo run --release --example convert -- <file>`
-
 use std::error::Error;
 use std::time::Instant;
 use std::{env, fs};

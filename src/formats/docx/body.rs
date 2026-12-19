@@ -28,7 +28,6 @@ pub(super) struct Part<'a> {
     pub stop: Option<&'a Stop>,
 }
 
-/// Footnotes or endnotes, labelled in the order the document first cites them.
 #[derive(Debug, Default)]
 pub(super) struct NoteSet {
     texts: HashMap<String, String>,
@@ -46,7 +45,6 @@ impl NoteSet {
         }
     }
 
-    /// Returns the note's label, and its definition the first time the note is cited.
     fn cite(&mut self, id: &str) -> Option<(String, Option<Block>)> {
         if let Some(label) = self.labels.get(id) {
             return Some((label.clone(), None));
@@ -74,7 +72,6 @@ pub(super) struct Document {
     pub sections: Vec<Section>,
 }
 
-/// Parses the main document and finds the sections that start a page.
 pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Document, ParseError> {
     let mut parser = Parser::new(xml, part, Some(notes));
     loop {
@@ -96,8 +93,6 @@ pub(super) fn document(xml: &str, part: Part<'_>, notes: Notes) -> Result<Docume
     })
 }
 
-/// Parses a header or footer part into paragraphs, leaving out page numbers. Its headings
-/// and layout tables are page furniture, not document structure.
 pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ParseError> {
     let mut parser = Parser::new(xml, part, None);
     let mut out = Stream::nested();
@@ -114,7 +109,6 @@ pub(super) fn running(xml: &str, part: Part<'_>) -> Result<Vec<Block>, ParseErro
     Ok(running_blocks(out.marks))
 }
 
-/// Parses a footnotes or endnotes part into each note's inline Markdown, by note id.
 pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>, ParseError> {
     let mut parser = Parser::new(xml, part, None);
     let mut notes = HashMap::new();
@@ -136,7 +130,6 @@ pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>
     }
 }
 
-/// Content in reading order. Only the document body's top-level stream breaks pages.
 #[derive(Debug)]
 struct Stream {
     marks: Vec<Mark>,
@@ -172,15 +165,11 @@ enum Kind {
     Body,
 }
 
-/// A field or hyperlink, from its instruction to the end of its result.
 #[derive(Debug)]
 enum Field {
-    /// The instruction of a complex field, read until its result starts.
     Instruction(String),
     Shown,
-    /// The result is a link, which closes with the field.
     Linked,
-    /// The result is a page number, which the Markdown has no pages for.
     Hidden,
 }
 
@@ -229,7 +218,6 @@ struct Paragraph {
 }
 
 impl Paragraph {
-    /// The run's emphasis; headings are bold already, so only their italics and strikes show.
     fn emphasis(&self) -> Emphasis {
         let emphasis = self.run.emphasis();
         match self.kind {
@@ -266,15 +254,12 @@ struct Parser<'x, 'a> {
     depth: usize,
     cells: usize,
     target_bytes: usize,
-    /// Characters of visible text per font size, to find the body text size.
     sizes: HashMap<u16, usize>,
-    /// The font size of the first heading at each level.
     heading_sizes: BTreeMap<u8, u16>,
     deferred: Vec<Block>,
     endnotes: Vec<Block>,
     sections: Vec<Section>,
     title: bool,
-    /// The index in the top stream of the heading each bookmark sits in.
     bookmarks: HashMap<String, usize>,
 }
 
@@ -340,7 +325,6 @@ impl<'x, 'a> Parser<'x, 'a> {
         }
     }
 
-    /// Reads block content until the end tag named `end`, returning any cell properties.
     fn content(&mut self, out: &mut Stream, end: &str) -> Result<CellProperties, ParseError> {
         let mut cell = CellProperties::default();
         let mut alternates = Vec::new();
@@ -382,7 +366,6 @@ impl<'x, 'a> Parser<'x, 'a> {
         }
     }
 
-    /// Reads the first branch of markup-compatibility alternatives and skips the others.
     fn alternate(
         &mut self,
         taken: &mut Vec<bool>,

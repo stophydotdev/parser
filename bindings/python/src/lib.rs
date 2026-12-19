@@ -8,15 +8,12 @@ mod python {
     pyo3::import_exception!(stophy_parser, ParseError);
 }
 
-/// The compiled half of the `stophy_parser` package.
 #[pymodule]
 mod _native {
     #[pymodule_export]
     use super::{page_count, page_images, page_links, parse};
 }
 
-/// Converts a document and returns it as the JSON the library serializes. The
-/// `stophy_parser` package wraps it with typed arguments and results.
 #[pyfunction]
 #[pyo3(signature = (data, *, pages, input_format, content_type, base_url, formats, only_main_content, include_tags, exclude_tags, chunk_chars, images, max_output_bytes, attributes))]
 #[expect(
@@ -73,22 +70,18 @@ fn parse(
     })
 }
 
-/// Every link on a web page, resolved, without fragments, each once, in page order.
 #[pyfunction]
 #[pyo3(signature = (data, *, base_url))]
 fn page_links(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
     py.detach(|| stophy_parser::page_links(data, base_url).map_err(|error| parse_error(&error)))
 }
 
-/// Every image on a web page, resolved, each once, in page order.
 #[pyfunction]
 #[pyo3(signature = (data, *, base_url))]
 fn page_images(py: Python<'_>, data: &[u8], base_url: Option<&str>) -> PyResult<Vec<String>> {
     py.detach(|| stophy_parser::page_images(data, base_url).map_err(|error| parse_error(&error)))
 }
 
-/// Counts a document's pages as `parse` would report them, reading as little as the format
-/// allows.
 #[pyfunction]
 #[pyo3(signature = (data, *, input_format))]
 fn page_count(py: Python<'_>, data: &[u8], input_format: Option<&str>) -> PyResult<usize> {
@@ -96,21 +89,15 @@ fn page_count(py: Python<'_>, data: &[u8], input_format: Option<&str>) -> PyResu
     py.detach(|| stophy_parser::page_count(data, input_format).map_err(|error| parse_error(&error)))
 }
 
-/// The library value with this name, such as the `Format` `"csv"` or the `OutputFormat`
-/// `"rawHtml"`.
 fn named<'de, T: Deserialize<'de>>(name: &'de str) -> PyResult<T> {
     T::deserialize(name.into_deserializer())
         .map_err(|error: serde::de::value::Error| PyValueError::new_err(error.to_string()))
 }
 
-/// A page number as the library reads it. A negative number becomes 0, which the library
-/// rejects as an invalid page range.
 fn page_number(number: i64) -> usize {
     usize::try_from(number).unwrap_or(0)
 }
 
-/// `stophy_parser.ParseError`, whose `kind` sorts the library's errors into the few a caller
-/// acts on. Every unreadable document is `unreadable`, whatever its format.
 fn parse_error(error: &ParseError) -> PyErr {
     let kind = match error {
         ParseError::InvalidPageRange => "invalid_page_range",

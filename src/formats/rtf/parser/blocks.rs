@@ -137,7 +137,6 @@ impl Parser<'_> {
         }
     }
 
-    /// Writes an image as its alternative text; images without any are left out.
     pub(super) fn image(&mut self, alt: &str) {
         let alt = alt.trim();
         if !alt.is_empty() {
@@ -176,7 +175,6 @@ impl Parser<'_> {
         &mut tables[depth - 1]
     }
 
-    /// Finishes tables nested deeper than `depth`, placing each in its parent.
     pub(super) fn close_tables(&mut self, depth: usize) -> Result<(), ParseError> {
         while self.current().tables.len() > depth {
             let Some(table) = self.current().tables.pop() else {
@@ -351,7 +349,6 @@ impl Parser<'_> {
     }
 }
 
-/// The font size that most of a paragraph's text is set in, the smallest on a tie.
 fn dominant_size(sizes: &BTreeMap<u16, usize>) -> u16 {
     let best = sizes.iter().fold(
         (0, 0),
@@ -362,14 +359,11 @@ fn dominant_size(sizes: &BTreeMap<u16, usize>) -> u16 {
     best.0
 }
 
-/// Whether a paragraph in a heading style is short enough to be one. Some documents give
-/// whole clauses a heading style, which reads as body text on the page.
 fn reads_as_heading(text: &str) -> bool {
     let words = text.split_whitespace().count();
     words <= 20 && (words <= 10 || !text.trim_end().ends_with(['.', '!', '?', ';', ':']))
 }
 
-/// The text after a bullet typed at the start of a paragraph, as plain text editors write lists.
 fn typed_bullet(text: &str) -> Option<&str> {
     let rest = text.strip_prefix(['•', '◦', '▪', '●', '○', '■', '□', '➢', '‣', '⁃'])?;
     let text = rest.trim_start();

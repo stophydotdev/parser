@@ -2,10 +2,6 @@ use std::collections::HashSet;
 
 use crate::{Image, Link, Page};
 
-/// Lists the links and images the pages' Markdown writes, each address once, in order. Every
-/// reader writes them as `[text](address)` and `![alt](address)`, with brackets in the text
-/// escaped and parentheses in the address percent-encoded, so they read back without a full
-/// Markdown parser. Code spans and fenced code are skipped.
 pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
     let mut found = Found::default();
     for page in pages {
@@ -82,7 +78,6 @@ impl Found {
     }
 }
 
-/// Splits `[inner](url)rest` at the bracket that closes the opening one.
 fn bracketed(from: &str) -> Option<(&str, &str, &str)> {
     let mut depth = 0usize;
     let mut chars = from.char_indices();
@@ -137,8 +132,6 @@ fn alts(text: &str) -> String {
     alts.join(" ").trim().to_owned()
 }
 
-/// The text a reader sees: escapes resolved and `*`, `~~` and backtick markers dropped. Writers
-/// escape literal `*` and backticks; `_` stays, since it is far more often literal than emphasis.
 fn plain(markdown: &str) -> String {
     let mut text = String::new();
     let mut chars = markdown.chars().peekable();
