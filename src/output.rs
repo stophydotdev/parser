@@ -73,6 +73,22 @@ pub struct Metadata {
         serde(skip_serializing_if = "Vec::is_empty")
     )]
     pub tags: Vec<MetaTag>,
+    /// The page's translations from `<link rel="alternate" hreflang>`, in document order.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Vec::is_empty")
+    )]
+    pub alternates: Vec<Alternate>,
+}
+
+/// A translation of the page, from a `<link rel="alternate" hreflang>` tag.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(feature = "serialization", derive(serde::Serialize))]
+pub struct Alternate {
+    /// The translation's address, resolved against the base URL.
+    pub href: String,
+    /// The language and region it is for, such as `fr` or `x-default`.
+    pub hreflang: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
