@@ -135,3 +135,22 @@ fn a_page_of_quotes_keeps_each_quote_and_author_without_tag_links() {
     );
     assert!(!quotes.contains("/tag/"), "{quotes}");
 }
+
+#[test]
+fn a_landing_page_whose_main_element_scores_highest_keeps_its_hero() {
+    let home = page(
+        include_bytes!("../fixtures/html/golden/deno-home.html.gz"),
+        "https://deno.com/",
+    );
+    in_order(
+        &home,
+        &[
+            "# Better, faster JavaScript",
+            "Deno is a fast, open-source, fully Node-compatible JS runtime",
+            "[Get started](https://docs.deno.com/runtime/)",
+            "## Install Deno 2.9.9",
+        ],
+    );
+    assert!(!home.contains("Skip to main content"), "{home}");
+    assert!(!home.contains("All rights reserved"), "{home}");
+}

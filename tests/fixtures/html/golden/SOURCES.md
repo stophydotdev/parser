@@ -5,6 +5,7 @@ parts a reader needs survive main-content detection: tables, headings, code and 
 
 | Fixture | Source | Licence |
 | --- | --- | --- |
+| deno-home | https://deno.com/ (saved 19 December 2026) | Deno Land Inc. |
 | go-effective-go | https://go.dev/doc/effective_go | CC BY 4.0 |
 | kubernetes-overview | https://kubernetes.io/docs/concepts/overview/ | CC BY 4.0 |
 | mdn-http-overview | https://developer.mozilla.org/en-US/docs/Web/HTTP/Overview | CC BY-SA 2.5 |
