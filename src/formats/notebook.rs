@@ -28,7 +28,7 @@ pub(super) fn markdown(bytes: &[u8]) -> Result<String, ParseError> {
         match cell["cell_type"].as_str() {
             Some("markdown") => parts.push(source.trim().to_owned()),
             Some("code") => {
-                parts.push(code(language.clone(), source));
+                parts.push(code(language.clone(), source)?);
                 for output in cell["outputs"].as_array().into_iter().flatten() {
                     let data = &output["data"];
                     if let Some(markdown) = data.get("text/markdown") {
@@ -36,12 +36,12 @@ pub(super) fn markdown(bytes: &[u8]) -> Result<String, ParseError> {
                     } else {
                         let printed = text(data.get("text/plain").unwrap_or(&output["text"]));
                         if !printed.is_empty() {
-                            parts.push(code(None, printed));
+                            parts.push(code(None, printed)?);
                         }
                     }
                 }
             }
-            _ => parts.push(code(None, source)),
+            _ => parts.push(code(None, source)?),
         }
     }
     parts.retain(|part| !part.is_empty());

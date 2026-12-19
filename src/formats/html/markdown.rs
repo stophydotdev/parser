@@ -1,10 +1,12 @@
+use std::cell::Cell;
+
 use super::parse::{DROPPED, Document, HIDDEN, SPACE};
 use super::references::{is_addressable, is_followable};
 use super::table::is_data_table;
 use super::tag::Tag;
 use super::url;
-use crate::Images;
 use crate::model::{Block, ListItem};
+use crate::{Images, ParseError};
 
 /// Converts the subtrees at `roots` to blocks, skipping nodes marked in `removed`.
 /// What to do with headings that introduce nothing.
@@ -23,12 +25,14 @@ pub(super) fn blocks(
     base: Option<&str>,
     headings: Headings,
     images: Images,
-) -> Vec<Block> {
+) -> Result<Vec<Block>, ParseError> {
+    let too_large = Cell::new(false);
     let mut renderer = Renderer {
         document,
         removed,
         base,
         images,
+        too_large: &too_large,
         blocks: Vec::new(),
         inline: Inline::default(),
     };
@@ -43,7 +47,10 @@ pub(super) fn blocks(
     if headings == Headings::DropEmpty {
         drop_empty_sections(&mut renderer.blocks);
     }
-    renderer.blocks
+    if too_large.get() {
+        return Err(ParseError::TooLarge);
+    }
+    Ok(renderer.blocks)
 }
 
 struct Renderer<'a> {
@@ -51,6 +58,7 @@ struct Renderer<'a> {
     removed: &'a [bool],
     base: Option<&'a str>,
     images: Images,
+    too_large: &'a Cell<bool>,
     blocks: Vec<Block>,
     inline: Inline,
 }
@@ -62,6 +70,7 @@ impl<'a> Renderer<'a> {
             removed: self.removed,
             base: self.base,
             images: self.images,
+            too_large: self.too_large,
             blocks: Vec::new(),
             inline: Inline::default(),
         }
@@ -71,6 +80,13 @@ impl<'a> Renderer<'a> {
         self.flush();
         drop_empty_sections(&mut self.blocks);
         self.blocks
+    }
+
+    fn render(&self, block: &Block) -> String {
+        crate::render::markdown(std::slice::from_ref(block)).unwrap_or_else(|_| {
+            self.too_large.set(true);
+            String::new()
+        })
     }
 
     fn flush(&mut self) {
@@ -291,7 +307,7 @@ impl<'a> Renderer<'a> {
                         if !text.is_empty() {
                             text.push('\n');
                         }
-                        text.push_str(&crate::render::markdown(std::slice::from_ref(&other)));
+                        text.push_str(&self.render(&other));
                     }
                 }
             }
@@ -326,7 +342,7 @@ impl<'a> Renderer<'a> {
                     let cell: Vec<String> = inner
                         .finish()
                         .iter()
-                        .map(|block| crate::render::markdown(std::slice::from_ref(block)))
+                        .map(|block| self.render(block))
                         .collect();
                     if rows.is_empty() {
                         rows.push(Vec::new());

@@ -42,8 +42,8 @@ pub(super) fn extract(
     let pages = pages
         .into_iter()
         .filter(|(number, _)| range.contains(number))
-        .map(|(number, blocks)| Page::new(number, render::markdown(&blocks)))
-        .collect();
+        .map(|(number, blocks)| Ok(Page::new(number, render::markdown(&blocks)?)))
+        .collect::<Result<_, ParseError>>()?;
     Ok(Document::new(total, pages))
 }
 

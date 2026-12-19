@@ -146,7 +146,7 @@ pub(super) fn extract(
         base,
         markdown::Headings::DropEmpty,
         images,
-    ));
+    )?)?;
     budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
     page.render = render;
@@ -191,7 +191,7 @@ fn tree_bytes(document: &parse::Document) -> usize {
 }
 
 /// Converts an HTML fragment, such as a feed item's body, to blocks.
-pub(super) fn fragment(html: &str) -> Vec<Block> {
+pub(super) fn fragment(html: &str) -> Result<Vec<Block>, ParseError> {
     let document = parse::parse(html, false);
     let selection = content::Selection::whole(&document);
     markdown::blocks(

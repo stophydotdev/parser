@@ -4,7 +4,7 @@ use super::fields::is_page_label;
 use super::styles::Section;
 use crate::formats::ooxml::item_line;
 use crate::model::{Block, ListItem};
-use crate::render;
+use crate::{ParseError, render};
 
 /// Content in reading order, before it is grouped into pages.
 #[derive(Debug)]
@@ -200,7 +200,7 @@ fn nest(items: &mut [ListItem]) {
 
 /// Renders a note's content as the body of a Markdown footnote, which indents the blocks
 /// after its first.
-pub(super) fn note(marks: Vec<Mark>) -> String {
+pub(super) fn note(marks: Vec<Mark>) -> Result<String, ParseError> {
     let blocks: Vec<Block> = paginate(marks, &[], Vec::new(), false)
         .pages
         .into_iter()
@@ -211,7 +211,7 @@ pub(super) fn note(marks: Vec<Mark>) -> String {
         })
         .collect();
     let mut markdown = String::new();
-    for (index, line) in render::markdown(&blocks).lines().enumerate() {
+    for (index, line) in render::markdown(&blocks)?.lines().enumerate() {
         if index > 0 {
             markdown.push('\n');
             if !line.is_empty() {
@@ -220,7 +220,7 @@ pub(super) fn note(marks: Vec<Mark>) -> String {
         }
         markdown.push_str(line);
     }
-    markdown
+    Ok(markdown)
 }
 
 /// Flattens the header or footer into paragraphs and removes page number labels.

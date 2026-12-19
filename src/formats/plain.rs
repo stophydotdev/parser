@@ -59,7 +59,8 @@ mod tests {
     fn plain_text_keeps_lines_and_escapes_markdown() {
         let markdown = render::markdown(&blocks(
             b"User-agent: *\r\nDisallow: /a_b\r\n\r\n\r\n# not a heading\n",
-        ));
+        ))
+        .unwrap();
         assert_eq!(
             markdown,
             "User-agent: *\nDisallow: /a_b\n\n\\# not a heading"

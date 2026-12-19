@@ -1,10 +1,17 @@
 use std::fmt::Write;
 
+use crate::ParseError;
 use crate::model::{Block, Cell, ListItem};
 
+/// The most cells one Markdown table may write once every row is padded to the widest.
+/// Padding lets a small ragged table, such as one wide row above many short ones, write
+/// rows times columns cells, so a table past this is refused. Word, RTF and spreadsheet
+/// readers already stop at or below it.
+pub(crate) const MAX_TABLE_CELLS: usize = 1 << 22;
+
 /// Renders blocks as GitHub-flavored Markdown, with grids as HTML tables so merged
-/// cells survive.
-pub(crate) fn markdown(blocks: &[Block]) -> String {
+/// cells survive. Refuses with [`ParseError::TooLarge`] a table past [`MAX_TABLE_CELLS`].
+pub(crate) fn markdown(blocks: &[Block]) -> Result<String, ParseError> {
     let mut output = String::new();
     for block in blocks {
         if !output.is_empty() {
@@ -24,27 +31,37 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
                     &mut output,
                     rows.iter().map(|row| row.iter().map(String::as_str)),
                     columns,
-                );
+                )?;
             }
             Block::Grid(rows) => grid(&mut output, rows),
             Block::Image { alt } => image(&mut output, alt),
             Block::Code { language, text } => code(&mut output, language.as_deref(), text),
-            Block::Quote(blocks) => quote(&mut output, blocks),
+            Block::Quote(blocks) => quote(&mut output, blocks)?,
         }
     }
-    output
+    Ok(output)
 }
 
 /// Writes rows of cells as a Markdown table whose first row is the header. Rows
-/// shorter than `columns` are padded with empty cells.
+/// shorter than `columns` are padded with empty cells. Refuses with
+/// [`ParseError::TooLarge`], before writing, rows times columns past [`MAX_TABLE_CELLS`].
 pub(crate) fn table<'a, Row>(
     output: &mut String,
-    rows: impl IntoIterator<Item = Row>,
+    rows: impl IntoIterator<Item = Row, IntoIter: ExactSizeIterator>,
     columns: usize,
-) where
+) -> Result<(), ParseError>
+where
     Row: IntoIterator<Item = &'a str>,
 {
-    for (index, row) in rows.into_iter().enumerate() {
+    let rows = rows.into_iter();
+    if rows
+        .len()
+        .checked_mul(columns)
+        .is_none_or(|cells| cells > MAX_TABLE_CELLS)
+    {
+        return Err(ParseError::TooLarge);
+    }
+    for (index, row) in rows.enumerate() {
         if index > 0 {
             output.push('\n');
         }
@@ -71,6 +88,7 @@ pub(crate) fn table<'a, Row>(
             output.push_str(&" --- |".repeat(columns));
         }
     }
+    Ok(())
 }
 
 /// Writes an HTML table with one row per line and spaces around each cell's text.
@@ -179,8 +197,8 @@ fn code(output: &mut String, language: Option<&str>, text: &str) {
     output.push_str(&fence);
 }
 
-fn quote(output: &mut String, blocks: &[Block]) {
-    for (index, line) in markdown(blocks).split('\n').enumerate() {
+fn quote(output: &mut String, blocks: &[Block]) -> Result<(), ParseError> {
+    for (index, line) in markdown(blocks)?.split('\n').enumerate() {
         if index > 0 {
             output.push('\n');
         }
@@ -190,6 +208,7 @@ fn quote(output: &mut String, blocks: &[Block]) {
             output.push_str(line);
         }
     }
+    Ok(())
 }
 
 fn is_ordered_marker(label: &str) -> bool {
@@ -417,8 +436,33 @@ impl Inline {
 
 #[cfg(test)]
 mod tests {
-    use super::{Emphasis, Inline, markdown};
+    use super::{Emphasis, Inline, MAX_TABLE_CELLS, markdown};
+    use crate::ParseError;
     use crate::model::{Block, Cell, ListItem};
+
+    fn ragged(columns: usize, short_rows: usize) -> Block {
+        let mut rows = vec![vec!["h".to_owned(); columns]];
+        rows.extend((0..short_rows).map(|_| vec!["x".to_owned()]));
+        Block::Table(rows)
+    }
+
+    #[test]
+    fn pads_short_rows_to_the_widest() {
+        assert_eq!(
+            markdown(&[ragged(3, 2)]).unwrap(),
+            "| h | h | h |\n| --- | --- | --- |\n| x |  |  |\n| x |  |  |"
+        );
+    }
+
+    #[test]
+    fn refuses_a_ragged_table_past_the_cell_cap_before_padding() {
+        let side = MAX_TABLE_CELLS.isqrt() + 1;
+        let started = std::time::Instant::now();
+        assert_eq!(markdown(&[ragged(side, side)]), Err(ParseError::TooLarge));
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+        let at_cap = ragged(MAX_TABLE_CELLS / 1024, 1023);
+        assert!(markdown(&[at_cap]).is_ok());
+    }
 
     #[test]
     fn writes_grids_as_html_with_merged_cells() {
@@ -435,7 +479,7 @@ mod tests {
             ]),
         ];
         assert_eq!(
-            markdown(&blocks),
+            markdown(&blocks).unwrap(),
             "Before\n\n<table>\n\
              <tr> <td rowspan=\"2\"> Year </td> <td colspan=\"2\"> Sales &amp; &lt;costs&gt; </td> </tr>\n\
              <tr> <td> Q1 </td> <td>  </td> </tr>\n\
@@ -458,7 +502,7 @@ mod tests {
             item(1, true, "Numbered child"),
             item(0, false, "Bullet"),
         ]);
-        let rendered = markdown(&[Block::List(items)]);
+        let rendered = markdown(&[Block::List(items)]).unwrap();
         let lines: Vec<&str> = rendered.lines().collect();
         assert_eq!(lines[..3], ["1. Prepare", "   the site", "2. Step"]);
         assert_eq!(
@@ -580,7 +624,7 @@ mod tests {
             item(0, Some("一、"), "Chinese"),
         ])];
         assert_eq!(
-            markdown(&blocks),
+            markdown(&blocks).unwrap(),
             "1. First\n   - (a) Sub\n     line\n     - Deep\n10. Tenth\n    - i. Roman\n- 一、 Chinese"
         );
     }

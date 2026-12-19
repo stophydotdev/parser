@@ -61,13 +61,14 @@ pub(super) fn extract(
         return Ok(Document::new(0, Vec::new()));
     };
     let (mut pages, mut page_rows, mut total) = (Vec::new(), Vec::new(), 1);
+    let mut padding = render::MAX_TABLE_CELLS;
     for (index, row) in rows.enumerate() {
         if index.is_multiple_of(ROWS_PER_PAGE) {
             crate::stop::check(options.stop.as_ref())?;
         }
         let number = index / ROWS_PER_PAGE + 1;
         if number > total && requested(total) {
-            pages.push(page(total, &header, &mut page_rows));
+            pages.push(page(total, &header, &mut page_rows, &mut padding)?);
         }
         total = number;
         if requested(number) {
@@ -75,23 +76,35 @@ pub(super) fn extract(
         }
     }
     if requested(total) {
-        pages.push(page(total, &header, &mut page_rows));
+        pages.push(page(total, &header, &mut page_rows, &mut padding)?);
     }
     super::wanted(options.pages, total)?;
     Ok(Document::new(total, pages))
 }
 
-fn page(number: usize, header: &[Cow<'_, str>], rows: &mut Vec<Row<'_>>) -> Page {
+/// Writes one page's table. Every page repeats the header, so a wide header pads the short
+/// rows of every page; `padding` is the empty cells the rest of the document may still add.
+fn page(
+    number: usize,
+    header: &[Cow<'_, str>],
+    rows: &mut Vec<Row<'_>>,
+    padding: &mut usize,
+) -> Result<Page, ParseError> {
     let columns = rows.iter().map(Vec::len).fold(header.len(), usize::max);
-    let table = std::iter::once(header).chain(rows.iter().map(Vec::as_slice));
+    let table: Vec<&[Cow<'_, str>]> = std::iter::once(header)
+        .chain(rows.iter().map(Vec::as_slice))
+        .collect();
+    let present: usize = table.iter().map(|row| row.len()).sum();
+    let added = table.len().saturating_mul(columns).saturating_sub(present);
+    *padding = padding.checked_sub(added).ok_or(ParseError::TooLarge)?;
     let mut markdown = String::new();
     render::table(
         &mut markdown,
-        table.map(|row| row.iter().map(AsRef::as_ref)),
+        table.iter().map(|row| row.iter().map(AsRef::as_ref)),
         columns,
-    );
+    )?;
     rows.clear();
-    Page::new(number, markdown)
+    Ok(Page::new(number, markdown))
 }
 
 struct Fit {

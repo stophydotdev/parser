@@ -234,11 +234,11 @@ fn read(
         Some(format @ (Format::Odt | Format::Ods | Format::Odp)) => {
             odf::extract(bytes, format, options)
         }
-        Some(Format::Text) => one_page(options, render::markdown(&plain::blocks(bytes))),
+        Some(Format::Text) => one_page(options, render::markdown(&plain::blocks(bytes))?),
         Some(Format::Markdown) => one_page(options, plain::markdown(bytes)),
-        Some(Format::Json) => one_page(options, render::markdown(&json::blocks(bytes))),
-        Some(Format::Xml) => one_page(options, render::markdown(&xml::blocks(bytes))),
-        Some(Format::Subtitles) => one_page(options, render::markdown(&subtitles::blocks(bytes))),
+        Some(Format::Json) => one_page(options, render::markdown(&json::blocks(bytes))?),
+        Some(Format::Xml) => one_page(options, render::markdown(&xml::blocks(bytes))?),
+        Some(Format::Subtitles) => one_page(options, render::markdown(&subtitles::blocks(bytes))?),
         Some(Format::Notebook) => one_page(options, notebook::markdown(bytes)?),
         Some(Format::Zip) => archive::extract(bytes, options),
         Some(Format::Warc) => warc::extract(bytes, options),

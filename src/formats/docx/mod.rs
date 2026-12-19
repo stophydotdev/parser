@@ -107,8 +107,8 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         .into_iter()
         .zip(1..)
         .filter(|(_, number)| range.contains(number))
-        .map(|(blocks, number)| Page::new(number, render::markdown(&blocks)))
-        .collect();
+        .map(|(blocks, number)| Ok(Page::new(number, render::markdown(&blocks)?)))
+        .collect::<Result<_, ParseError>>()?;
     Ok(Document::new(total_pages, pages))
 }
 

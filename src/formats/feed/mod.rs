@@ -41,7 +41,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     };
     extracted
         .pages
-        .push(Page::new(1, render::markdown(&blocks)));
+        .push(Page::new(1, render::markdown(&blocks)?));
     Ok(extracted)
 }
 
@@ -88,7 +88,7 @@ fn feed_blocks(feed: &Feed, stop: Option<&Stop>) -> Result<Vec<Block>, ParseErro
         }
         let body = item.body.markup.trim();
         if item.body.html {
-            blocks.extend(html::fragment(body).into_iter().map(|block| match block {
+            blocks.extend(html::fragment(body)?.into_iter().map(|block| match block {
                 Block::Heading { level, text } => Block::Heading {
                     level: (level + 2).min(6),
                     text,
