@@ -4,7 +4,6 @@ use crate::formats::ooxml::{Relationships, item, item_line};
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
-/// Whether a hyperlink goes to a web page or a mail address.
 fn web(url: &str) -> bool {
     url.split_once(':').is_some_and(|(scheme, _)| {
         ["http", "https", "mailto"]
@@ -13,13 +12,11 @@ fn web(url: &str) -> bool {
     })
 }
 
-/// Bullet characters typed into the text instead of set as bullets. Symbol
-/// and Wingdings bullets fall in the private use range U+F000 to U+F0FF.
+/// Symbol and Wingdings bullets fall in the private use range U+F000 to U+F0FF.
 const GLYPHS: [char; 13] = [
     '•', '◦', '▪', '●', '■', '‣', '⁃', '►', '➢', '➤', '✓', '✔', '❖',
 ];
 
-/// What a paragraph sets for itself, without inheritance.
 pub(super) fn own(paragraph: &Paragraph) -> Level {
     Level {
         bullet: paragraph.bullet,
@@ -27,8 +24,6 @@ pub(super) fn own(paragraph: &Paragraph) -> Level {
     }
 }
 
-/// Paragraphs as Markdown blocks, with `resolve` giving each paragraph's
-/// bullet and emphasis from its list styles.
 pub(super) fn text_blocks(
     paragraphs: &[Paragraph],
     resolve: impl Fn(&Paragraph) -> Level,
@@ -82,10 +77,6 @@ pub(super) fn text_blocks(
     }
 }
 
-/// Runs as inline Markdown, with hyperlinks resolved through `links` and
-/// each run's emphasis from `emphasis`. A run of only punctuation keeps the
-/// emphasis before it, so a lone bold colon adds no markers. `glyph` drops
-/// the first visible character, a bullet typed as text.
 pub(super) fn inline(
     runs: &[Run],
     links: &Relationships,
@@ -137,7 +128,6 @@ pub(super) fn inline(
     inline.finish()
 }
 
-/// Title paragraphs as one heading, without the emphasis that covers all of it.
 pub(super) fn heading(paragraphs: &[Paragraph], links: &Relationships) -> String {
     let visible = || {
         paragraphs
@@ -161,7 +151,6 @@ pub(super) fn heading(paragraphs: &[Paragraph], links: &Relationships) -> String
         .join(" ")
 }
 
-/// A table cell's paragraphs on one line, with list items marked so they stay apart.
 pub(super) fn cell_text(paragraphs: &[Paragraph], links: &Relationships) -> String {
     let mut blocks = Vec::new();
     text_blocks(paragraphs, own, links, &mut blocks);

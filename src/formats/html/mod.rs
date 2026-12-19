@@ -90,7 +90,7 @@ pub(super) fn extract(
     let html = decode::html_text(bytes, content_type);
     budget.check(html.len())?;
     let record = !include.is_empty() || !exclude.is_empty() || !queries.is_empty();
-    let document = parse::parse(&html, record);
+    let document = parse::parse(&html, record)?;
     crate::stop::check(stop)?;
     budget.check(tree_bytes(&document))?;
     let family = record.then(|| css::Family::of(&document));
@@ -134,7 +134,9 @@ pub(super) fn extract(
     } else {
         Render::NotNeeded
     };
-    let recovered = recovered.map(|html| parse::parse(&html, false));
+    let recovered = recovered
+        .map(|html| parse::parse(&html, false))
+        .transpose()?;
     let (source, selection) = match &recovered {
         Some(article) => (article, content::Selection::whole(article)),
         None => (&document, selection),
@@ -191,22 +193,22 @@ fn tree_bytes(document: &parse::Document) -> usize {
 }
 
 /// Converts an HTML fragment, such as a feed item's body, to blocks.
-pub(super) fn fragment(html: &str) -> Vec<Block> {
-    let document = parse::parse(html, false);
+pub(super) fn fragment(html: &str) -> Result<Vec<Block>, ParseError> {
+    let document = parse::parse(html, false)?;
     let selection = content::Selection::whole(&document);
-    markdown::blocks(
+    Ok(markdown::blocks(
         &document,
         &selection.roots,
         &selection.removed,
         None,
         markdown::Headings::Keep,
         Images::Link,
-    )
+    ))
 }
 
 /// The visible text of an HTML fragment on one line.
-pub(super) fn plain(html: &str) -> String {
-    let document = parse::parse(html, false);
+pub(super) fn plain(html: &str) -> Result<String, ParseError> {
+    let document = parse::parse(html, false)?;
     let mut text = String::new();
     let mut index = 1;
     while let Some(node) = document.nodes.get(index) {
@@ -220,5 +222,5 @@ pub(super) fn plain(html: &str) -> String {
         text.push(' ');
         index += 1;
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }

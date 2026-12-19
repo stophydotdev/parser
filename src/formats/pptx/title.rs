@@ -2,14 +2,6 @@ use super::compose::category;
 use super::paragraph::{Bullet, Level, Paragraph, join};
 use super::slide::{Content, Rect, Shape};
 
-/// For a slide without a title placeholder, the text shape that holds its
-/// title and how many of its leading paragraphs the title spans: a shape
-/// named as a title, or else the opening paragraphs, not list items and not
-/// plain after a bold one, of the one text box or body placeholder with text
-/// in the slide's largest font, when that shape starts near the top, is the
-/// slide's only text, or that font is half again as large as any other.
-/// `rects` and `level` give each shape's position and each paragraph's
-/// inherited style.
 pub(super) fn fallback_title(
     shapes: &[Shape],
     rects: &[Option<Rect>],
@@ -90,9 +82,6 @@ pub(super) fn fallback_title(
         .then_some((index, end))
 }
 
-/// How many leading paragraphs of a title placeholder form the heading: all
-/// of them, unless a bold first line is followed by a plain one, such as a
-/// name to fill in under a bold title.
 pub(super) fn title_span(paragraphs: &[Paragraph]) -> usize {
     match paragraphs.iter().find(|paragraph| !blank(paragraph)) {
         Some(first) if bold(first) => paragraphs
@@ -114,7 +103,6 @@ fn blank(paragraph: &Paragraph) -> bool {
     paragraph.chars().all(char::is_whitespace)
 }
 
-/// Whether all of a paragraph's text is set bold on its runs.
 fn bold(paragraph: &Paragraph) -> bool {
     paragraph
         .runs

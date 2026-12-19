@@ -1,17 +1,3 @@
-//! Measures web page conversion throughput, peak memory and allocations.
-//!
-//! `cargo run --release --example throughput -- <html_dir> <urls.tsv> [options]`
-//!
-//! - `--threads N` parses on N threads at once (default: every core).
-//! - `--rounds N` has each thread convert every page N times (default 3); 0 skips timing.
-//! - `--allocations` first converts every page once on one thread and reports allocations
-//!   and bytes allocated per page. A reallocation counts as an allocation of its new size.
-//! - `--budget N` fails when allocations per page exceed N by more than 10%.
-//!
-//! `urls.tsv` maps each file name without its extension to the page's URL, one
-//! `name<TAB>url` per line. Allocation counts do not depend on timing or the machine,
-//! so they can gate CI; pages per second and peak memory do.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::HashMap;
 use std::error::Error;

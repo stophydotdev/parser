@@ -38,12 +38,10 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Vec<Block>>, ParseError> {
     parser.finish()
 }
 
-/// Where a group's text goes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum Destination {
     #[default]
     Text,
-    /// Groups whose own text is not content, such as picture data.
     Ignore,
     FontTable,
     Font,
@@ -55,7 +53,6 @@ enum Destination {
     Overrides,
     Override,
     Instruction,
-    /// The number or bullet that `\listtext` or `\pntext` shows before a list item.
     Label,
     Property,
     PropertyName,
@@ -78,7 +75,6 @@ impl Destination {
     }
 }
 
-/// What closing a group finishes.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum End {
     #[default]
@@ -126,12 +122,10 @@ struct ParagraphFormat {
     outline: Option<u8>,
     list: i32,
     level: u8,
-    /// Table nesting depth, 0 outside tables.
     depth: u8,
     break_before: bool,
     /// Left indent in twips.
     indent: i32,
-    /// A list paragraph in the numbering of Word 6 and WordPad, which `\pn` sets.
     legacy: Option<Legacy>,
 }
 
@@ -141,16 +135,13 @@ struct Legacy {
     level: u8,
 }
 
-/// Formatting and destination, saved when a group opens and restored when it closes.
 #[derive(Clone, Copy, Debug)]
 struct State {
     destination: Destination,
     end: End,
     character: Character,
     paragraph: ParagraphFormat,
-    /// Fallback characters that follow each `\uN`.
     unicode_skip: u8,
-    /// Inside `\nesttableprops`, where row definitions describe nested tables.
     nested_row: bool,
 }
 
@@ -169,13 +160,11 @@ impl Default for State {
 
 #[derive(Debug, Default)]
 struct Style {
-    /// The heading level, 0 for a document title.
     heading: Option<u8>,
     list: i32,
     level: u8,
 }
 
-/// The font, style, list or override that a table group is defining.
 #[derive(Debug, Default)]
 struct Entry {
     name: String,
@@ -196,9 +185,7 @@ struct Paragraph {
     label: Option<String>,
     /// Font sizes in half-points and the bytes of text set in each.
     sizes: BTreeMap<u16, usize>,
-    /// Holds a link, note reference or image, so it is never promoted to a heading.
     raw: bool,
-    /// The rest of a paragraph after a page break, which is body text.
     continued: bool,
 }
 
@@ -211,28 +198,23 @@ enum Kind {
     TextBox,
 }
 
-/// The body, or a footnote or text box read in the middle of a body paragraph.
 #[derive(Debug, Default)]
 struct Context {
     kind: Kind,
     paragraph: Paragraph,
     tables: Vec<Table>,
     marks: Vec<Mark>,
-    /// Text box content, placed after the paragraph that anchors it.
     floating: Vec<Mark>,
 }
 
 #[derive(Debug)]
 struct Field {
     instruction: Instruction,
-    /// Where the field's result goes.
     parent: Destination,
-    /// The length of the paragraph's text when the field began.
     start: usize,
     link: bool,
 }
 
-/// A picture or shape, whose alternative text may come from its properties.
 #[derive(Debug)]
 struct Media {
     alt: String,
@@ -248,9 +230,7 @@ struct Parser<'a> {
     stack: Vec<State>,
     groups: usize,
     starred: bool,
-    /// Bytes waiting to be decoded in the current font.
     pending: Vec<u8>,
-    /// Fallback characters left to skip after `\uN`.
     fallback: u8,
     surrogate: Option<u32>,
     /// The `\ansicpg` code page, which decodes text in fonts without their own.
@@ -263,7 +243,6 @@ struct Parser<'a> {
     entry: Entry,
     fields: Vec<Field>,
     media: Vec<Media>,
-    /// The list kind of the `\pn` group being read.
     legacy: Option<Legacy>,
     /// Where the Unicode text of an `\upr` group goes; its ANSI text is ignored.
     unicode_destination: Option<Destination>,
@@ -273,18 +252,14 @@ struct Parser<'a> {
     body: Context,
     nested: Vec<Context>,
     footnotes: u32,
-    /// Footnotes cited in content not yet placed, which belong to the page it lands on.
     footnotes_waiting: Vec<String>,
     endnotes: Vec<String>,
-    /// A section break waits for the next content, and breaks the page unless the
-    /// next section's properties say otherwise.
     section: Option<bool>,
     sizes: HashMap<u16, usize>,
     heading_sizes: BTreeMap<u8, u16>,
     title: bool,
     text_bytes: usize,
     skipped: HashSet<&'static [u8]>,
-    /// Table cells laid out so far, across the document.
     cells: usize,
 }
 
@@ -413,7 +388,6 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Skips the group just opened.
     fn skip(&mut self) -> Result<(), ParseError> {
         self.lexer.skip_group();
         self.close()
@@ -439,7 +413,6 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Decodes the pending bytes in the current font.
     fn flush(&mut self) -> Result<(), ParseError> {
         if self.pending.is_empty() {
             return Ok(());
@@ -489,7 +462,6 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// Sends decoded text to the current destination.
     fn put(&mut self, text: &str) -> Result<(), ParseError> {
         let hidden = self.state.character.hidden;
         match self.state.destination {
@@ -612,7 +584,6 @@ impl<'a> Parser<'a> {
         self.special(name, parameter)
     }
 
-    /// Handles a word that starts a destination, returning whether it was one.
     fn destination(&mut self, name: &[u8]) -> Result<bool, ParseError> {
         let current = self.state.destination;
         let root = self.stack.len() <= 1;
@@ -746,7 +717,6 @@ impl<'a> Parser<'a> {
         });
     }
 
-    /// Applies character and paragraph formatting, returning whether `name` was formatting.
     fn format(&mut self, name: &[u8], parameter: Option<i32>) -> bool {
         let on = parameter != Some(0);
         let number = parameter.unwrap_or(0);
@@ -795,7 +765,6 @@ impl<'a> Parser<'a> {
         &mut self.rows[self.defining]
     }
 
-    /// Handles text, structure and table words.
     fn special(&mut self, name: &[u8], parameter: Option<i32>) -> Result<(), ParseError> {
         let number = parameter.unwrap_or(0);
         let destination = self.state.destination;
@@ -904,7 +873,6 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Destinations whose content is never document text.
 const SKIPPED: &str = "colortbl info header headerl headerr headerf footer footerl footerr footerf xe tc tcn \
     rxe txe pntxta pntxtb nonesttables nonshppict shprslt leveltext levelnumbers listname \
     objdata objclass annotation atnid atnauthor bkmkstart bkmkend ftnsep ftnsepc ftncn \

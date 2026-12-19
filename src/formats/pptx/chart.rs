@@ -15,7 +15,6 @@ struct Points {
     format: Option<String>,
 }
 
-/// A chart's title and its cached data as a table of categories by series.
 pub(super) fn blocks(text: &str) -> Result<Vec<Block>> {
     let mut xml = Xml::new(text);
     let mut parents: Vec<String> = Vec::new();
@@ -127,9 +126,6 @@ fn formatted(points: Vec<(i64, String)>, code: Option<&str>) -> Vec<(i64, String
         .collect()
 }
 
-/// A cached number as its Excel format code shows it. Covers fixed and
-/// optional decimals, percentages, thousands separators, and dollar signs;
-/// other codes, such as dates, keep the cached value.
 fn format(value: &str, code: Option<&str>) -> String {
     let (Ok(number), Some(code)) = (value.trim().parse::<f64>(), code) else {
         return tidy(value);
@@ -229,7 +225,6 @@ fn table(series: &[Series]) -> Option<Vec<Vec<String>>> {
     Some(rows)
 }
 
-/// Rounds away binary floating-point noise such as `0.30000000000000004`.
 fn tidy(value: &str) -> String {
     match value.parse::<f64>() {
         Ok(number) if number.is_finite() && number.abs() < 1e12 && value.len() > 12 => {

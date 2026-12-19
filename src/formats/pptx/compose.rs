@@ -9,7 +9,6 @@ use crate::formats::ooxml::escape;
 use crate::formats::xlsx::table::without_empty_columns;
 use crate::model::Block;
 
-/// What a slide placeholder inherits from its layout and master; other shapes inherit nothing.
 #[derive(Default)]
 struct Inherited<'p> {
     layout: Option<&'p Shape>,
@@ -150,7 +149,6 @@ fn order_blocks<'a>(
     blocks.extend(template_text.flat_map(|(_, text)| text.iter().cloned()));
 }
 
-/// Shapes with each short label joined to the list or longer text it heads.
 fn headed(group: Vec<(Rect, Vec<Block>)>) -> Vec<(Rect, Vec<Block>)> {
     let rects: Vec<Rect> = group.iter().map(|(rect, _)| *rect).collect();
     let labels: Vec<bool> = group
@@ -218,8 +216,6 @@ fn content_blocks(
     }
 }
 
-/// What a paragraph sets or inherits from its shape's list style and, for a
-/// placeholder, its layout, master, and master text style.
 fn resolve(shape: &Shape, inherited: &Inherited, paragraph: &Paragraph) -> Level {
     let index = usize::from(paragraph.level);
     let layout = inherited.layout.map(|shape| &shape.levels);
@@ -232,8 +228,6 @@ fn resolve(shape: &Shape, inherited: &Inherited, paragraph: &Paragraph) -> Level
         })
 }
 
-/// The layout or master placeholder a placeholder inherits from: by index
-/// when asked and available, otherwise by type.
 fn matching<'p>(part: &'p Part, placeholder: &Placeholder, by_index: bool) -> Option<&'p Shape> {
     let placeholders = || {
         part.shapes
@@ -260,7 +254,6 @@ pub(super) fn category(kind: &str) -> &str {
     }
 }
 
-/// The master text style a placeholder type draws from: title, body, or other.
 fn style(kind: &str) -> usize {
     match category(kind) {
         "title" => 0,

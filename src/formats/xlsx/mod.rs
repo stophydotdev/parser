@@ -30,12 +30,10 @@ pub(super) const MAX_TEXT_BYTES: usize = 256 << 20;
 const MAX_URL: usize = 2048;
 const PARALLEL_BYTES: u64 = 128 << 10;
 
-/// Whether the bytes are a ZIP package whose content types declare a SpreadsheetML workbook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     ooxml::detect(bytes, Kind::Xlsx)
 }
 
-/// Converts each visible worksheet, in workbook order, to one page.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
     let mut package = Package::open(bytes, Kind::Xlsx)?;
@@ -115,7 +113,6 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     Ok(Document::new(total_pages, pages))
 }
 
-/// The number of visible sheets, read from the workbook part alone.
 pub(super) fn page_count(bytes: &[u8]) -> Result<usize, ParseError> {
     let mut package = Package::open(bytes, Kind::Xlsx)?;
     let part = package.main_part()?.ok_or(ParseError::InvalidWorkbook)?;
@@ -124,7 +121,6 @@ pub(super) fn page_count(bytes: &[u8]) -> Result<usize, ParseError> {
     Ok(visible_sheets(&workbook, &relationships).len())
 }
 
-/// The name and part of each visible sheet, in workbook order.
 fn visible_sheets<'w>(
     workbook: &'w workbook::Workbook,
     relationships: &'w Relationships,
@@ -145,8 +141,6 @@ fn visible_sheets<'w>(
         .collect()
 }
 
-/// Whether the wanted sheets other than the largest declare enough XML that converting them on
-/// other threads, beside the largest, saves more time than waking the threads costs.
 fn worth_threads<'p>(package: &Package<'_>, paths: impl Iterator<Item = &'p str>) -> bool {
     let (total, largest) = paths.fold((0_u64, 0_u64), |(total, largest), path| {
         let size = package.declared_size(path).unwrap_or(0);
@@ -155,10 +149,6 @@ fn worth_threads<'p>(package: &Package<'_>, paths: impl Iterator<Item = &'p str>
     total - largest >= PARALLEL_BYTES
 }
 
-/// Converts the wanted sheets on several threads, or returns `None` when converting them in
-/// order might end differently: a sheet failed, or the package's reads fit its budget in the order
-/// they ran but might not in sheet order. The caller then converts them in order, so pages and
-/// errors never depend on how threads ran.
 fn in_parallel<'a>(
     package: &Package<'a>,
     budget: &Budget,
@@ -178,7 +168,6 @@ fn in_parallel<'a>(
     package.fits_in_any_order().then_some(pages)
 }
 
-/// Resolves a sheet's hyperlinks to the URLs of their external relationships.
 fn links(
     relationships: &Relationships,
     links: &[(u32, u32, String)],
@@ -194,7 +183,6 @@ fn links(
     Ok(resolved)
 }
 
-/// The header rows of a sheet's tables.
 fn headers(
     package: &mut Package<'_>,
     relationships: &Relationships,

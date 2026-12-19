@@ -8,8 +8,6 @@ use crate::Metadata;
 /// Bytes of property XML read at most, so a padded part cannot cost more.
 const MAX_BYTES: usize = 1 << 20;
 
-/// Reads the properties of an Office or OpenDocument package, or of a flat OpenDocument file.
-/// A package without readable properties has none.
 pub(super) fn package(bytes: &[u8]) -> Metadata {
     let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
         return read(bytes);
@@ -25,9 +23,6 @@ pub(super) fn package(bytes: &[u8]) -> Metadata {
     Metadata::default()
 }
 
-/// Reads document properties in Dublin Core terms, which Office (`docProps/core.xml`) and
-/// OpenDocument (`meta.xml`, or the `office:meta` of a flat file) share. Reading stops at the
-/// document body, so a flat OpenDocument file can be passed whole.
 pub(super) fn read(xml: &[u8]) -> Metadata {
     let mut reader = Reader::from_reader(xml.get(..MAX_BYTES).unwrap_or(xml));
     let mut metadata = Metadata::default();

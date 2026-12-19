@@ -96,7 +96,6 @@ pub fn decode(
     })
 }
 
-/// Decodes to UTF-8 a step at a time, refusing once the text passes `max_bytes`.
 fn transcode(
     encoding: &'static Encoding,
     bytes: &[u8],

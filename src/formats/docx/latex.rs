@@ -1,5 +1,3 @@
-//! LaTeX spellings of the symbols, functions and delimiters Office Math writes as text.
-
 pub(super) const FUNCTIONS: [&str; 20] = [
     "sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
     "log", "ln", "exp", "lim", "max", "min", "det", "gcd",

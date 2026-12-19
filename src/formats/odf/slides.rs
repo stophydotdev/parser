@@ -10,11 +10,8 @@ use crate::formats::pptx::slide::Rect;
 use crate::model::Block;
 use crate::{ParseError, Stop};
 
-/// Shapes a slide may hold.
 const MAX_SHAPES: usize = 10_000;
 
-/// Converts each visible slide, in presentation order, to one page: the title as a heading,
-/// then subtitles, other placeholders and free shapes each in reading order, then the notes.
 pub(super) fn read(
     document: &mut OdfFile<'_>,
     styles: &mut Styles,
@@ -61,21 +58,17 @@ enum Node {
 struct Slide {
     size: Option<(f64, f64)>,
     titles: Vec<Block>,
-    /// Subtitles, other placeholders, and shapes that are not placeholders.
     groups: [Vec<Placed>; 3],
     notes: Vec<Block>,
     shapes: usize,
     shape: Option<(Role, Rect, bool)>,
 }
 
-/// A shape's blocks and what decides whether it holds the slide's title.
 struct Placed {
     rect: Rect,
     blocks: Vec<Block>,
     named: bool,
-    /// The font size and plain text of its first paragraph.
     first: Option<(Size, String)>,
-    /// The largest font size of its text.
     top: Size,
 }
 
@@ -210,7 +203,6 @@ impl Body for Slides {
     }
 }
 
-/// A shape's bounds in millimeters, from its position and size or its transform.
 fn rect(element: &BytesStart<'_>) -> Option<Rect> {
     let get = |name| attribute(element, name).and_then(|value| length(&value));
     let (x, y) = match (get("svg:x"), get("svg:y")) {
@@ -225,7 +217,6 @@ fn rect(element: &BytesStart<'_>) -> Option<Rect> {
     })
 }
 
-/// The offset of a `draw:transform` such as `rotate (1.57) translate (2cm 3cm)`.
 fn translation(transform: &str) -> Option<(f64, f64)> {
     let (_, rest) = transform.split_once("translate")?;
     let inner = rest.trim_start().strip_prefix('(')?.split(')').next()?;
@@ -233,7 +224,6 @@ fn translation(transform: &str) -> Option<(f64, f64)> {
     Some((length(values.next()?)?, length(values.next()?)?))
 }
 
-/// A title's text on one line.
 fn title(blocks: &[Block]) -> String {
     let mut parts = Vec::new();
     for block in blocks {
@@ -254,13 +244,8 @@ fn title(blocks: &[Block]) -> String {
         .join(" ")
 }
 
-/// Font sizes from 24 points up, in hundredths of a millimeter, can set a slide's title.
 const TITLE_SIZE: Size = 847;
 
-/// The slide's blocks. A slide without a title placeholder takes its title from a shape named
-/// as a title that holds only a short text, or else from the opening paragraph of the one
-/// shape whose text is the largest on the slide, when that shape starts near the top or is the
-/// slide's only text.
 fn compose(mut slide: Slide) -> Vec<Block> {
     let short = |text: &str| text.chars().count() <= 150 && text.chars().any(char::is_alphabetic);
     let free = &mut slide.groups[2];

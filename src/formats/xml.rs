@@ -7,11 +7,8 @@ use crate::model::Block;
 /// Elements open at once before deeper ones are read as part of their parent.
 const MAX_DEPTH: usize = 256;
 
-/// Bytes parsed to tell XML from HTML or Markdown that opens with a tag.
 const SAMPLE_BYTES: usize = 64 << 10;
 
-/// Whether the text is well-formed XML: a root element, and the first 64 KiB parse with every
-/// end tag matching its start tag.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     let sample = bytes.get(..SAMPLE_BYTES).unwrap_or(bytes);
     let sample = &sample[..sample
@@ -34,8 +31,6 @@ pub(super) fn detect(bytes: &[u8]) -> bool {
     }
 }
 
-/// The document's text in order, each piece labelled with its element's name. Pieces of the
-/// same parent form one paragraph, one per line.
 pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     let text = text::lines(bytes);
     let mut reader = Reader::from_str(&text);

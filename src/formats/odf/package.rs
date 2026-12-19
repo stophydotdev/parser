@@ -15,7 +15,6 @@ use crate::{ParseError, Stop};
 const MAX_XML_BYTES: u64 = 512 << 20;
 const MAX_MANIFEST_BYTES: u64 = 1 << 20;
 
-/// An OpenDocument file: a ZIP package, or a single flat XML document.
 pub(super) enum OdfFile<'a> {
     Package {
         archive: ZipArchive<Cursor<&'a [u8]>>,
@@ -24,8 +23,6 @@ pub(super) enum OdfFile<'a> {
     Flat(&'a [u8]),
 }
 
-/// The format named by an OpenDocument media type, for text, spreadsheet and presentation
-/// documents and their templates.
 fn format(media_type: &str) -> Option<Format> {
     let kind = media_type
         .trim()
@@ -38,9 +35,8 @@ fn format(media_type: &str) -> Option<Format> {
     }
 }
 
-/// Identifies an OpenDocument file from its bytes: the `mimetype` entry that the format puts
-/// first and uncompressed in the ZIP, falling back to the named entry and then the manifest
-/// for packages written out of order, or the root element of a flat XML document.
+/// The format puts the `mimetype` entry first and uncompressed in the ZIP, but some
+/// packages are written out of order.
 pub(in crate::formats) fn detect(bytes: &[u8]) -> Option<Format> {
     if !bytes.starts_with(b"PK\x03\x04") {
         return flat_format(bytes);
@@ -72,7 +68,6 @@ pub(in crate::formats) fn detect(bytes: &[u8]) -> Option<Format> {
     }
 }
 
-/// The content of a stored, nonempty `mimetype` entry at the start of the ZIP.
 pub(in crate::formats) fn leading_mimetype(bytes: &[u8]) -> Option<&str> {
     let header = bytes.get(..30)?;
     let u16_at =
@@ -96,7 +91,6 @@ fn small_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Ve
     Some(content)
 }
 
-/// The format a flat XML document declares on its `office:document` root.
 fn flat_format(bytes: &[u8]) -> Option<Format> {
     let text = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
     if !text.trim_ascii_start().starts_with(b"<") {
@@ -132,7 +126,6 @@ impl<'a> OdfFile<'a> {
         Some(Self::Flat(bytes))
     }
 
-    /// Reads the document's styles and then its content through `styles` and `body`.
     pub(super) fn read(
         &mut self,
         styles: &mut Styles,
@@ -157,10 +150,8 @@ impl<'a> OdfFile<'a> {
         }
     }
 
-    /// Reads one part of a package into memory and parses it through `styles` and `body`,
-    /// returning whether the package has it. A part whose declared size exceeds what is left of
-    /// the package's decompression budget is refused before it is read, and what it inflates to
-    /// counts against that budget.
+    /// A part whose declared size exceeds what is left of the package's decompression budget is
+    /// refused before it is read, and what it inflates to counts against that budget.
     pub(super) fn part(
         &mut self,
         name: &str,
@@ -198,7 +189,6 @@ impl<'a> OdfFile<'a> {
         Ok(true)
     }
 
-    /// The embedded objects of a package, by directory, such as `Object 1`.
     pub(super) fn objects(&self) -> Vec<String> {
         let Self::Package { archive, .. } = self else {
             return Vec::new();

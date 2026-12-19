@@ -1,16 +1,11 @@
 use super::text;
 use crate::model::Block;
 
-/// Whether the text is one or more JSON values: it opens with `{` or `[`, and its brackets and
-/// strings close in order.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     let text = text::lines(bytes);
     text.trim_start().starts_with(['{', '[']) && layout(&text, false).is_some()
 }
 
-/// The JSON in a code block. Text already on several lines stays as written; a value on one
-/// line is laid out with one member per line, changing only whitespace, unless the layout
-/// would outgrow [`LAYOUT_GROWTH`] times the text, as deep nesting does, when it stays as written.
 pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
     let text = text::lines(bytes);
     let text = text.trim();
@@ -29,9 +24,6 @@ pub(super) fn blocks(bytes: &[u8]) -> Vec<Block> {
 /// nesting depth, so a small, deeply nested document would otherwise exhaust memory.
 const LAYOUT_GROWTH: usize = 16;
 
-/// Checks the bracket and string structure, and with `indent` lays the value out. Returns
-/// `None` when a bracket or string does not close in order, or when the layout would outgrow
-/// [`LAYOUT_GROWTH`] times the text.
 fn layout(text: &str, indent: bool) -> Option<String> {
     let budget = text.len().saturating_mul(LAYOUT_GROWTH);
     let mut out = String::with_capacity(if indent { text.len() * 2 } else { 0 });

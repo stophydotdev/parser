@@ -1,7 +1,6 @@
 use super::parse::{Feed, Sitemap};
 use crate::Entry;
 
-/// Each feed item with a link, in feed order.
 pub(super) fn feed(feed: &Feed) -> Vec<Entry> {
     feed.items
         .iter()
@@ -15,7 +14,6 @@ pub(super) fn feed(feed: &Feed) -> Vec<Entry> {
         .collect()
 }
 
-/// Each address of a sitemap, or each sitemap of a sitemap index, in document order.
 pub(super) fn sitemap(sitemap: &Sitemap) -> Vec<Entry> {
     sitemap
         .locations

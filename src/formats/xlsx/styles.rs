@@ -8,7 +8,6 @@ use crate::render::Emphasis;
 
 static GENERAL: NumberFormat = NumberFormat::GENERAL;
 
-/// The number format, font emphasis, and visibility of each cell style.
 #[derive(Default)]
 pub(super) struct Styles {
     formats: Vec<NumberFormat>,
@@ -19,7 +18,6 @@ pub(super) struct Styles {
 pub(super) struct Look {
     pub emphasis: Emphasis,
     pub indented: bool,
-    /// Text in its fill color, or white on no fill, such as a placeholder for screen readers.
     pub invisible: bool,
 }
 
@@ -38,7 +36,6 @@ impl Styles {
     }
 }
 
-/// Applies a run or font property element such as `<b/>` to `emphasis`.
 pub(super) fn set_emphasis(emphasis: &mut Emphasis, name: &str, value: Option<&str>) {
     let on = value.is_none_or(|value| !matches!(value, "0" | "false"));
     match name {
@@ -153,17 +150,12 @@ pub(super) fn read(xml: &mut Xml<'_, '_>) -> Result<Styles, ParseError> {
     Ok(styles)
 }
 
-/// A cell's background, as far as telling text from it needs.
 enum Fill {
-    /// No fill, so the sheet's white shows.
     None,
-    /// A gradient or pattern of mixed colors.
     Pattern,
-    /// One color, when it is known.
     Solid(Option<Color>),
 }
 
-/// A font or fill color, as far as telling text from its background needs.
 #[derive(Clone, Debug, PartialEq)]
 enum Color {
     Rgb(String),
@@ -184,7 +176,6 @@ impl Color {
         attr(element, "indexed").map(|index| Self::Indexed(index.into_owned()))
     }
 
-    /// White: RGB white, the light theme color without a darkening tint, or the palette's white.
     fn is_white(&self) -> bool {
         match self {
             Self::Rgb(rgb) => rgb == "FFFFFF",

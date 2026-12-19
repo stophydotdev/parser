@@ -1,12 +1,9 @@
 /// The longest header block read, so bytes without one are not scanned line by line.
 const MAX_HEAD: usize = 64 << 10;
 
-/// The header fields of a MIME entity or WARC record, in order, with folded lines joined.
 pub(super) struct Fields(Vec<(String, String)>);
 
 impl Fields {
-    /// Splits bytes at the first blank line into header fields and the body after it, or
-    /// returns `None` when no blank line ends a header block.
     pub(super) fn split(bytes: &[u8]) -> Option<(Self, &[u8])> {
         let mut at = 0;
         while let Some(end) = memchr::memchr(b'\n', &bytes[at..bytes.len().min(MAX_HEAD)]) {
@@ -35,7 +32,6 @@ impl Fields {
         Self(fields)
     }
 
-    /// The first value of the field `name`, matched without regard to case.
     pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.0
             .iter()
@@ -44,12 +40,10 @@ impl Fields {
     }
 }
 
-/// The media type of a `Content-Type` value, such as `text/html`, without its parameters.
 pub(super) fn media_type(content_type: &str) -> &str {
     content_type.split(';').next().unwrap_or_default().trim()
 }
 
-/// The value of the parameter `name` in a header value such as `text/html; charset="utf-8"`.
 pub(super) fn parameter<'a>(value: &'a str, name: &str) -> Option<&'a str> {
     value.split(';').skip(1).find_map(|parameter| {
         let (key, value) = parameter.split_once('=')?;
@@ -59,8 +53,6 @@ pub(super) fn parameter<'a>(value: &'a str, name: &str) -> Option<&'a str> {
     })
 }
 
-/// Decodes quoted-printable bytes: `=XX` escapes become the bytes they name and soft line
-/// breaks are removed. A malformed escape is kept as written.
 pub(super) fn quoted_printable(bytes: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(bytes.len());
     let mut rest = bytes;
@@ -97,8 +89,6 @@ fn hex(digit: u8) -> Option<u8> {
         .and_then(|value| u8::try_from(value).ok())
 }
 
-/// Decodes base64, skipping line breaks and any other byte outside the alphabet, up to the
-/// first `=`.
 pub(super) fn base64(bytes: &[u8]) -> Vec<u8> {
     let mut output = Vec::with_capacity(bytes.len() / 4 * 3);
     let (mut bits, mut count) = (0u32, 0u32);

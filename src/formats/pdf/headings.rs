@@ -6,12 +6,10 @@ const LARGER: f32 = 1.15;
 const MAX_LINES: usize = 3;
 const MAX_CHARS: usize = 150;
 
-/// Font statistics for the whole document.
 #[derive(Debug)]
 pub(super) struct Fonts {
     body: f32,
     body_bold: bool,
-    /// Font sizes larger than the body, largest first.
     tiers: Vec<f32>,
 }
 
@@ -47,7 +45,6 @@ impl Fonts {
     }
 }
 
-/// A heading that replaces `lines[first..=last]` on its page.
 #[derive(Debug)]
 pub(super) struct Heading {
     pub first: usize,
@@ -55,8 +52,6 @@ pub(super) struct Heading {
     pub level: u8,
 }
 
-/// Finds headings among a page's lines. `page` is the page's bottom and top
-/// in PDF user space, when known.
 pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) -> Vec<Heading> {
     if fonts.body <= 0.0 {
         return Vec::new();
@@ -131,14 +126,12 @@ fn candidate(line: &Line, fonts: &Fonts, page: Option<(f32, f32)>) -> bool {
         || size >= fonts.body * 0.95 && !fonts.body_bold && line.is_bold()
 }
 
-/// Running headers and footers sit in the top 8.5% and bottom 12% of a page.
 fn in_margin(line: &Line, (bottom, top): (f32, f32)) -> bool {
     let height = top - bottom;
     let from_top = (top - line.spans[0].y) / height;
     height > 0.0 && !(0.085..=0.88).contains(&from_top)
 }
 
-/// Table rows and split headers leave gaps wider than three ems.
 fn spread(line: &Line) -> bool {
     let size = line.font_size().max(1.0);
     line.spans
@@ -173,7 +166,6 @@ fn contents(text: &str) -> bool {
     text.eq_ignore_ascii_case("contents") || text.eq_ignore_ascii_case("table of contents")
 }
 
-/// Lines such as "Contents" or "Chapter 3" are headings in any font.
 fn label(text: &str) -> bool {
     let mut words = text.split_whitespace();
     match (words.next(), words.next(), words.next()) {

@@ -3,18 +3,10 @@ use pdf_oxide::PdfDocument;
 use super::page::Span;
 use crate::Ocr;
 
-/// The share of the page height at the top and at the bottom where a scan's running header,
-/// footer or page number sits.
 const MARGIN: f32 = 0.12;
-/// Characters of margin text a scanned page may carry, enough for a header and a page number.
 const MAX_MARGIN_CHARS: usize = 64;
-/// The share of the page one image covers on a scanned page that has margin text.
 const SCAN_COVER: f32 = 0.65;
 
-/// Whether a page needs OCR to be read. A page without text does when its images cover a tenth
-/// of the page or more; smaller images, such as a logo or a rule, are not text to read. A page
-/// whose only text is a short header, footer or page number in its top or bottom margin does
-/// when one image covers most of the page, as a scan with a stamped page number does.
 pub(super) fn ocr(document: &PdfDocument, index: usize, spans: &[Span]) -> Ocr {
     let media = document.get_page_media_box(index).ok();
     let needed = if spans.is_empty() {

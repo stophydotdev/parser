@@ -10,10 +10,8 @@ use super::ooxml::{Limited, MAX_INFLATED, MAX_PART};
 use crate::decode::{self, Body};
 use crate::{Document, Page, ParseError, ParseOptions};
 
-/// Files read from one archive, so a listing of millions of entries stays cheap.
 pub(super) const MAX_FILES: usize = 10_000;
 
-/// Converts each document in a ZIP archive, in archive order, as [`Gathered`] describes.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut archive =
         ZipArchive::new(Cursor::new(bytes)).map_err(|_| ParseError::InvalidArchive)?;
@@ -51,15 +49,9 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     gathered.finish(options.pages)
 }
 
-/// The pages of the files in an archive. Every page of a file keeps its order, numbered on
-/// from the previous file's, and the file's first page opens with its name as a heading.
-/// Archives inside the archive, and files no reader recognizes, add nothing.
 pub(super) struct Gathered {
     pages: Vec<Page>,
-    /// Whether a limit left out files of the archive or part of a file.
     pub(super) truncated: bool,
-    /// What is left of the archive's budget for decompressed bytes, which compressed files
-    /// inside it also draw on.
     pub(super) remaining: AtomicU64,
 }
 
@@ -74,8 +66,6 @@ impl Default for Gathered {
 }
 
 impl Gathered {
-    /// Converts one file, already decoded, and adds its pages under `name`. Fails only when
-    /// the archive's budget runs out, a selector in `options` is invalid, or `options` stops.
     pub(super) fn add(
         &mut self,
         name: &str,
@@ -115,7 +105,6 @@ impl Gathered {
         Ok(())
     }
 
-    /// The pages gathered, keeping those in the requested range.
     pub(super) fn finish(
         mut self,
         pages: Option<RangeInclusive<usize>>,

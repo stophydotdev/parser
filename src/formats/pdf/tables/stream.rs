@@ -1,7 +1,6 @@
 use super::{Item, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
-/// Columns `first..=last` of a row and the items in them.
 pub(super) struct Placed<'a> {
     pub first: usize,
     pub last: usize,
@@ -18,9 +17,6 @@ impl Placed<'_> {
     }
 }
 
-/// A table laid out from text alignment, with `splits` as rules between rows. A line
-/// whose first column is empty continues the row above it, and a line that only fills
-/// the columns the row above leaves empty joins it.
 pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
     let rows = visual_rows(items);
     let slab = |row: &[Item]| splits.iter().filter(|&&y| y > row[0].center_y()).count();
@@ -91,8 +87,6 @@ pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
     )
 }
 
-/// Folds a column with text only in the first row into a neighbor with none there,
-/// as when a centered header sits beside left-aligned values.
 fn fold_headers(mut columns: Vec<(f32, f32)>, rows: &[Vec<Item>]) -> Vec<(f32, f32)> {
     let Some((first, rest)) = rows.split_first() else {
         return columns;
@@ -130,7 +124,6 @@ fn fold_headers(mut columns: Vec<(f32, f32)>, rows: &[Vec<Item>]) -> Vec<(f32, f
     columns
 }
 
-/// A row's items grouped into cells; an item that overlaps several columns spans them.
 pub(super) fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Placed<'a>> {
     let mut cells: Vec<Placed> = Vec::new();
     for item in row {
@@ -167,14 +160,11 @@ pub(super) fn place<'a>(columns: &[(f32, f32)], row: &[Item<'a>]) -> Vec<Placed<
     cells
 }
 
-/// Whether `next` only fills columns that `previous` leaves empty, as a label centered
-/// beside a wrapped header does.
 fn disjoint(previous: &[Placed], next: &[Placed]) -> bool {
     next.iter()
         .all(|cell| previous.iter().all(|other| cell.apart(other)))
 }
 
-/// Whether every cell of `next` fits inside a cell of `previous` or an empty stretch of it.
 fn continues(previous: &[Placed], next: &[Placed]) -> bool {
     next.iter().all(|cell| {
         previous
@@ -183,7 +173,6 @@ fn continues(previous: &[Placed], next: &[Placed]) -> bool {
     })
 }
 
-/// Column extents from left to right, split at gaps that almost no row crosses.
 pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     let mut edges: Vec<f32> = rows
         .iter()
@@ -214,7 +203,6 @@ pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     columns
 }
 
-/// Whether the text marks a list item, like `•`, `3.` or `b)`.
 fn marker(text: &str) -> bool {
     match text.strip_suffix(['.', ')']) {
         Some(label) => {
@@ -224,10 +212,6 @@ fn marker(text: &str) -> bool {
     }
 }
 
-/// Whether rows found by alignment alone read as running text, a list, or an equation
-/// rather than a table: sparse cells, mostly lowercase starts, no column of short
-/// entries, a wordy first column, only wordy columns beside markers, list markers in
-/// the first column, or a lone `=`.
 pub(super) fn running_text(rows: &[Vec<Cell>]) -> bool {
     let mut columns: Vec<Vec<&str>> = Vec::new();
     let (mut cells, mut filled) = (0, 0);

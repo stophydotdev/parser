@@ -274,7 +274,6 @@ impl<'a> Counters<'a> {
         }
     }
 
-    /// Advances list `id` at `level` and returns the marker its paragraph shows.
     pub(super) fn next(&mut self, id: u32, level: u8) -> Option<Marker> {
         let instance = self.numbering.instances.get(&id)?;
         let definition = self.numbering.abstracts.get(&instance.abstract_id)?;
