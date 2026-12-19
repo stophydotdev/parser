@@ -3,18 +3,13 @@ use std::collections::HashMap;
 use super::pages::Mark;
 use crate::model::Block;
 
-/// Starts the destination of a link to a bookmark until the bookmark's heading is known. Word
-/// documents are XML 1.0 text, which never holds this private-use character.
+/// Word documents are XML 1.0 text, which never holds this private-use character.
 const ANCHOR: char = '\u{E000}';
 
-/// The link destination standing for the bookmark `name`.
 pub(super) fn internal(name: &str) -> String {
     format!("{ANCHOR}{name}")
 }
 
-/// Points links at the headings their bookmarks sit in, by the heading's GitHub anchor, and
-/// turns links to any other bookmark back into plain text. `bookmarks` maps a bookmark name
-/// to the index of its heading in `marks`.
 pub(super) fn resolve_all(
     marks: &mut [Mark],
     endnotes: &mut [Block],
@@ -104,9 +99,6 @@ fn resolve(text: &mut String, targets: &HashMap<&str, &str>) {
     }
 }
 
-/// Removing a link leaves emphasis that the link closed and reopened around itself, such as
-/// `*see* *Table 1*`; this drops the delimiter runs that close at the end of `left` and reopen
-/// at the start of `right`.
 fn rejoin(left: &str, right: &str) -> Option<(String, String)> {
     const RUNS: [char; 3] = ['*', '_', '~'];
     let (left, left_space) = left
@@ -127,8 +119,6 @@ fn rejoin(left: &str, right: &str) -> Option<(String, String)> {
     ))
 }
 
-/// The `[` that opens the link text ending at the end of `text`. Link text escapes its own
-/// brackets, so this is the last unescaped `[` that does not start a footnote reference.
 fn opener(text: &str) -> Option<usize> {
     text.match_indices('[')
         .rev()

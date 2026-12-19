@@ -5,7 +5,6 @@ use memchr::{memchr, memchr3};
 use super::{Format, text};
 use crate::{Document, Page, ParseError, ParseOptions, render};
 
-/// Data rows on each page. Every page repeats the header row.
 const ROWS_PER_PAGE: usize = 1_000;
 const DELIMITERS: [u8; 4] = *b",;\t|";
 const SAMPLE_BYTES: usize = 64 << 10;
@@ -14,7 +13,6 @@ const SNIFF_RECORDS: usize = 3;
 
 type Row<'a> = Vec<Cow<'a, str>>;
 
-/// Identifies plain text whose rows agree on a field count of two or more.
 pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
     let sample = bytes.get(..SAMPLE_BYTES).unwrap_or(bytes);
     let body = sample.strip_prefix(b"\xef\xbb\xbf").unwrap_or(sample);
@@ -35,8 +33,6 @@ pub(super) fn sniff(bytes: &[u8]) -> Option<Format> {
     table.then_some(format)
 }
 
-/// Converts delimited text to Markdown tables of up to [`ROWS_PER_PAGE`] data rows per page.
-/// The first nonblank row is the header.
 pub(super) fn extract(
     bytes: &[u8],
     options: ParseOptions,
@@ -101,8 +97,6 @@ struct Fit {
     width: usize,
 }
 
-/// The delimiter that splits the start of the text into the most uniform rows of two or more
-/// fields, preferring the earlier delimiter in [`DELIMITERS`] on a tie.
 fn best_fit(text: &str) -> Option<Fit> {
     let end = text.floor_char_boundary(SAMPLE_BYTES);
     let sample = text.get(..end).unwrap_or(text);
@@ -146,9 +140,6 @@ enum End {
     Record,
 }
 
-/// Splits text into rows of trimmed fields, copying only fields that need unescaping. A quote
-/// opens a quoted field only at the start of a field, a quote that never closes is text, and
-/// line breaks and tabs inside quotes fold to single spaces so each field fits in one cell.
 fn records(text: &str, delimiter: u8) -> impl Iterator<Item = Row<'_>> {
     let mut rest = text;
     std::iter::from_fn(move || {
@@ -200,8 +191,6 @@ fn field<'a>(rest: &mut &'a str, delimiter: u8) -> (Cow<'a, str>, End) {
     (field, end)
 }
 
-/// The unescaped content of a field that opens with a quote, and the offset after its closing
-/// quote, or `None` when the quote never closes.
 fn quoted(text: &str) -> Option<(Cow<'_, str>, usize)> {
     let body = text.strip_prefix('"')?;
     let mut close = 0;

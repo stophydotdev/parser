@@ -8,7 +8,7 @@ const WINDOWS_1252_C1: [char; 32] = [
     '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
 ];
 
-/// Decodes Windows-1252, which agrees with Latin-1 except for the C1 range.
+/// Windows-1252 agrees with Latin-1 except for the C1 range.
 pub(super) fn windows_1252(bytes: &[u8]) -> String {
     bytes
         .iter()
@@ -19,7 +19,6 @@ pub(super) fn windows_1252(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// Reads text as UTF-8, or as Windows-1252 when the bytes are not valid UTF-8.
 pub(super) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     match str::from_utf8(bytes) {
         Ok(text) => Cow::Borrowed(text),
@@ -27,8 +26,6 @@ pub(super) fn decode(bytes: &[u8]) -> Cow<'_, str> {
     }
 }
 
-/// Removes a byte order mark. UTF-16 text becomes UTF-8, because every reader here
-/// scans for ASCII delimiters.
 pub(super) fn without_bom(bytes: &[u8]) -> Cow<'_, [u8]> {
     if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
         return Cow::Owned(utf16(rest, u16::from_le_bytes).into_bytes());
@@ -46,8 +43,6 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
         .collect()
 }
 
-/// One paragraph of escaped plain text that keeps the given line breaks, or `None` when the
-/// lines hold no text.
 pub(super) fn paragraph<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<Block> {
     let mut inline = Inline::default();
     for line in lines
@@ -62,7 +57,6 @@ pub(super) fn paragraph<'a>(lines: impl IntoIterator<Item = &'a str>) -> Option<
     (!markdown.is_empty()).then_some(Block::Paragraph(markdown))
 }
 
-/// Decoded text with Windows and old Mac line endings made `\n`.
 pub(super) fn lines(bytes: &[u8]) -> String {
     decode(&without_bom(bytes))
         .replace("\r\n", "\n")

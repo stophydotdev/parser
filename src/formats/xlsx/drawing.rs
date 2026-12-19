@@ -8,11 +8,8 @@ use crate::formats::ooxml::{Package, Relationships, Xml, attr, escape, item, pus
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
-/// What an anchored drawing object shows as text.
 enum Item {
-    /// A shape's paragraphs or a picture's description.
     Text(Vec<String>),
-    /// A chart, by its relationship id.
     Chart(String),
 }
 
@@ -22,9 +19,6 @@ struct Anchor {
     items: Vec<Item>,
 }
 
-/// The text of the drawings on a sheet, in the order they sit on it: shape text, picture
-/// descriptions, and each chart's title, axes and series. Text repeated across objects, such as
-/// a watermark, appears once.
 pub(super) fn blocks(
     package: &mut Package<'_>,
     relationships: &Relationships,
@@ -164,7 +158,6 @@ fn anchors(xml: &mut Xml<'_, '_>) -> Result<Vec<Anchor>, ParseError> {
     }
 }
 
-/// The elements of a chart part that decide where its text belongs.
 #[derive(Clone, Copy, PartialEq)]
 enum Tag {
     Chart,
@@ -175,8 +168,6 @@ enum Tag {
     Other,
 }
 
-/// A chart's title in bold, then its axis titles and distinct series names. Series values and
-/// formatting are skipped unread, since they are most of the part.
 fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, ParseError> {
     let mut path: Vec<Tag> = Vec::new();
     let mut title = String::new();
@@ -271,7 +262,6 @@ fn chart(xml: &mut Xml<'_, '_>, budget: &mut Budget) -> Result<Vec<Block>, Parse
     summary(&title, axes, series, budget)
 }
 
-/// A chart axis: the direction it runs, its title, and whether the chart hides it.
 struct Axis {
     direction: &'static str,
     title: String,

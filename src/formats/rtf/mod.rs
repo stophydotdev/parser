@@ -7,7 +7,6 @@ mod text;
 
 use crate::{Document, Page, ParseError, ParseOptions, render};
 
-/// The document from its `{\rtf` header on, after an optional byte order mark and whitespace.
 fn header(bytes: &[u8]) -> Option<&[u8]> {
     let body = bytes
         .strip_prefix(b"\xEF\xBB\xBF")
@@ -16,7 +15,6 @@ fn header(bytes: &[u8]) -> Option<&[u8]> {
     body.starts_with(b"{\\rtf").then_some(body)
 }
 
-/// Whether `bytes` are a Rich Text Format document.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     header(bytes).is_some()
 }

@@ -208,7 +208,6 @@ pub fn parse(bytes: &[u8], mut options: ParseOptions) -> Result<Document, ParseE
     Ok(document)
 }
 
-/// Converts decoded bytes to pages and metadata.
 fn read(
     bytes: &[u8],
     content_type: Option<&str>,
@@ -255,14 +254,11 @@ fn read(
     Ok(document)
 }
 
-/// A document that is one page of Markdown.
 fn one_page(options: ParseOptions, markdown: String) -> Result<Document, ParseError> {
     wanted(options.pages, 1)?;
     Ok(Document::new(1, vec![Page::new(1, markdown)]))
 }
 
-/// The pages to convert out of `total`: the requested range up to the last page, or every
-/// page. Only a range that starts past the last page is out of range.
 fn wanted(
     pages: Option<RangeInclusive<usize>>,
     total: usize,

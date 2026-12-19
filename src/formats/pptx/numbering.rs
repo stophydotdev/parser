@@ -1,6 +1,5 @@
 use crate::formats::rtf::parser::blocks::roman;
 
-/// An automatic numbering scheme such as `arabicPeriod` or `alphaLcParenR`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct Scheme {
     digits: Digits,
@@ -42,7 +41,6 @@ impl Scheme {
         Self { digits, wrap }
     }
 
-    /// The marker of the `number`th item, such as `3.`, `c)` or `(iv)`.
     pub(super) fn label(self, number: u32) -> String {
         let number = number.max(1);
         let digits = match self.digits {

@@ -13,10 +13,7 @@ const MAX_DEPTH: usize = 256;
 
 pub(super) type Xml<'p> = Reader<&'p [u8]>;
 
-/// Receives the elements and text inside `office:body`.
 pub(super) trait Body {
-    /// Opens an element and returns whether to visit its content. Every element that returns
-    /// `true` is later closed with [`Body::close`]; the others are skipped whole.
     fn open(&mut self, element: &BytesStart<'_>, styles: &Styles) -> Result<bool, ParseError>;
     fn close(&mut self, styles: &Styles) -> Result<(), ParseError>;
     fn text(&mut self, text: &str);
@@ -29,7 +26,6 @@ enum Zone {
     Body,
 }
 
-/// Streams one XML part: style definitions to `styles` and the document body to `body`.
 pub(super) fn read(
     xml: &mut Xml<'_>,
     styles: &mut Styles,
@@ -100,7 +96,6 @@ pub(super) fn read(
     }
 }
 
-/// Closes an element at `depth` and returns the zone its parent is in.
 fn close(
     zone: Zone,
     depth: usize,
@@ -130,7 +125,6 @@ pub(super) fn io_invalid(error: &io::Error) -> ParseError {
     }
 }
 
-/// An attribute's unescaped value, by qualified name such as `text:style-name`.
 pub(super) fn attribute<'e>(element: &'e BytesStart<'_>, name: &str) -> Option<Cow<'e, str>> {
     element
         .attributes()
@@ -140,8 +134,6 @@ pub(super) fn attribute<'e>(element: &'e BytesStart<'_>, name: &str) -> Option<C
         .and_then(|attribute| attribute.normalized_value(XmlVersion::Implicit1_0).ok())
 }
 
-/// The attributes of an element that have one of the `wanted` qualified names, with their
-/// unescaped values, read in one pass. Other values are never unescaped.
 pub(super) fn attributes<'e>(
     element: &'e BytesStart<'_>,
     wanted: &'static [&'static str],
@@ -157,7 +149,6 @@ pub(super) fn attributes<'e>(
         })
 }
 
-/// A positive count attribute such as `table:number-columns-repeated`, defaulting to one.
 pub(super) fn count(element: &BytesStart<'_>, name: &str) -> u32 {
     attribute(element, name)
         .and_then(|value| value.trim().parse::<u32>().ok())
@@ -165,7 +156,6 @@ pub(super) fn count(element: &BytesStart<'_>, name: &str) -> u32 {
         .unwrap_or(1)
 }
 
-/// A length such as `2.5cm` or `1in`, in millimeters.
 pub(super) fn length(value: &str) -> Option<f64> {
     let value = value.trim();
     let split = value

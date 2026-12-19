@@ -1,9 +1,5 @@
 use crate::{Chunk, Heading, Page, split};
 
-/// Reads the headings of the pages' Markdown, and with `chunk_chars` splits it into chunks
-/// that start at headings and stay under that many characters. Chunks cut between blocks; a
-/// block longer than the limit is cut by [`split::pieces`], which repeats a table's header and
-/// keeps code fenced in every piece.
 pub(crate) fn sections(pages: &[Page], chunk_chars: Option<usize>) -> (Vec<Heading>, Vec<Chunk>) {
     let mut outline = Vec::new();
     let mut chunks = Vec::new();
@@ -49,7 +45,6 @@ pub(crate) fn sections(pages: &[Page], chunk_chars: Option<usize>) -> (Vec<Headi
     (outline, chunks)
 }
 
-/// Splits Markdown at blank lines that are not inside fenced code.
 fn blocks(markdown: &str) -> Vec<&str> {
     let mut blocks = Vec::new();
     let mut start = 0;
@@ -74,7 +69,6 @@ fn blocks(markdown: &str) -> Vec<&str> {
     blocks
 }
 
-/// The level and text of an ATX heading block, with link syntax and escapes removed.
 fn heading(block: &str) -> Option<(u8, String)> {
     let hashes = block.len() - block.trim_start_matches('#').len();
     let rest = block.get(hashes..)?.strip_prefix(' ')?;

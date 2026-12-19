@@ -3,13 +3,11 @@ use serde_json::Value;
 use crate::model::Block;
 use crate::{ParseError, render};
 
-/// Whether JSON text is a Jupyter notebook.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     memchr::memmem::find(bytes, b"\"nbformat\"").is_some()
         && memchr::memmem::find(bytes, b"\"cells\"").is_some()
 }
 
-/// Markdown cells as written; code and raw cells, and the text their runs printed, as code.
 pub(super) fn markdown(bytes: &[u8]) -> Result<String, ParseError> {
     let notebook: Value = serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidNotebook)?;
     let cells = notebook["cells"]

@@ -1,8 +1,3 @@
-/// Splits a Markdown block longer than `limit` characters into pieces of at most `limit`
-/// characters, between lines where it can. Each piece of a table repeats its header row and
-/// separator, and each piece of fenced code keeps its fences, so every piece still renders as
-/// what it was. A line longer than a piece's room splits at whitespace, or between characters
-/// when a word alone is too long.
 pub(crate) fn pieces(block: &str, limit: usize) -> Vec<String> {
     let limit = limit.max(1);
     if chars(block) <= limit {
@@ -51,8 +46,6 @@ pub(crate) fn pieces(block: &str, limit: usize) -> Vec<String> {
         .collect()
 }
 
-/// The lines every piece repeats around its share of the body: a table's header row and
-/// separator, or the fences of fenced code.
 fn frame<'a, 'b>(lines: &'b [&'a str]) -> (&'b [&'a str], &'b [&'a str], &'b [&'a str]) {
     let separator = |line: &str| {
         line.starts_with('|') && line.chars().all(|ch| matches!(ch, '|' | '-' | ':' | ' '))
@@ -71,8 +64,6 @@ fn frame<'a, 'b>(lines: &'b [&'a str]) -> (&'b [&'a str], &'b [&'a str], &'b [&'
     }
 }
 
-/// A line in parts of at most `room` characters, split at spaces, and between characters
-/// where a word alone is longer than `room`.
 fn fit(line: &str, room: usize) -> Vec<String> {
     let mut parts = Vec::new();
     let mut current = String::new();

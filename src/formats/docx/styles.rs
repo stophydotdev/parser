@@ -12,7 +12,6 @@ use crate::render::Emphasis;
 /// The longest `basedOn` chain followed, which also stops style cycles.
 const MAX_INHERITANCE: usize = 16;
 
-/// Run formatting where `None` defers to the style underneath.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct RunProperties {
     bold: Option<bool>,
@@ -24,7 +23,6 @@ pub(super) struct RunProperties {
 }
 
 impl RunProperties {
-    /// Fills properties this one leaves unset from `base`.
     pub(super) fn or(self, base: Self) -> Self {
         Self {
             bold: self.bold.or(base.bold),
@@ -58,7 +56,6 @@ impl RunProperties {
     }
 }
 
-/// Paragraph formatting that decides structure, where `None` defers to the style.
 #[derive(Clone, Debug, Default)]
 pub(super) struct ParagraphProperties {
     pub style: Option<String>,
@@ -67,17 +64,13 @@ pub(super) struct ParagraphProperties {
     pub numbering: Option<u32>,
     pub level: Option<u8>,
     pub page_break_before: Option<bool>,
-    /// Present when the paragraph ends a section.
     pub section: Option<Section>,
 }
 
-/// The parts of a section's layout that carry text or break pages.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Section {
     pub new_page: bool,
-    /// Relationship ids of the header on the section's first page, then on its other pages.
     pub headers: [Option<String>; 2],
-    /// Relationship ids of the footer on the section's first page, then on its other pages.
     pub footers: [Option<String>; 2],
 }
 
@@ -96,11 +89,9 @@ pub(super) struct Style {
     pub paragraph: ParagraphProperties,
     pub run: RunProperties,
     pub title: bool,
-    /// The depth of a table of contents entry style, from 0 for `toc 1`.
     pub toc: Option<u8>,
 }
 
-/// Styles with their `basedOn` chains already applied.
 #[derive(Debug, Default)]
 pub(super) struct Styles {
     styles: HashMap<String, Style>,
@@ -202,7 +193,6 @@ impl Styles {
         })
     }
 
-    /// The paragraph style `id`, falling back to the document's default paragraph style.
     pub(super) fn paragraph(&self, id: Option<&str>) -> Option<&Style> {
         id.and_then(|id| self.styles.get(id)).or_else(|| {
             self.default_paragraph
@@ -220,7 +210,6 @@ impl Styles {
     }
 }
 
-/// Reads a `pPr` element just opened, through its end tag.
 pub(super) fn read_paragraph_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut ParagraphProperties,
@@ -246,7 +235,6 @@ pub(super) fn read_paragraph_properties(
     })
 }
 
-/// Reads an `rPr` element just opened, through its end tag, and returns its character style.
 pub(super) fn read_run_properties(
     reader: &mut XmlReader<'_>,
     properties: &mut RunProperties,
@@ -269,7 +257,6 @@ pub(super) fn read_run_properties(
     Ok(style)
 }
 
-/// Reads a `sectPr` element just opened, through its end tag.
 pub(super) fn read_section(reader: &mut XmlReader<'_>) -> Result<Section, ParseError> {
     let mut section = Section {
         new_page: true,

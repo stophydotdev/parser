@@ -8,7 +8,6 @@ use crate::formats::ooxml::attr;
 /// The deepest nesting of equation structures the parser follows.
 const MAX_DEPTH: usize = 32;
 
-/// Reads Office Math just opened, through the end tag named `end`, as LaTeX.
 pub(super) fn latex(reader: &mut XmlReader<'_>, end: &str) -> Result<String, ParseError> {
     let mut latex = String::new();
     content(reader, end, &mut latex, 0)?;

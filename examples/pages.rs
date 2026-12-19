@@ -1,11 +1,3 @@
-//! Converts every `.html` file in a directory to `<out>/<name>.md` and reports timing.
-//!
-//! `cargo run --release --example pages -- <html_dir> <urls.tsv> <out_dir> [passes]`
-//!
-//! `urls.tsv` maps each file name without its extension to the page's URL, one
-//! `name<TAB>url` per line. Each page's time is its median over `passes` conversions, and
-//! also its fastest, which leaves out pauses when other work shares the machine.
-
 use std::collections::HashMap;
 use std::error::Error;
 use std::hint::black_box;

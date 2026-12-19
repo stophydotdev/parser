@@ -1,9 +1,7 @@
 use super::Span;
 
-/// Gaps narrower than this many ems never separate columns.
 const GUTTER_EMS: f32 = 0.9;
 
-/// Puts a page's spans in reading order.
 pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
     let mut rows = rows(&spans, (0..spans.len()).collect());
     let em = median_font_size(&spans, &rows.concat());
@@ -22,8 +20,6 @@ pub(super) fn reading_order(spans: Vec<Span>) -> Vec<Span> {
         .collect()
 }
 
-/// Orders a region. Columns on either side of a gutter are read one after the
-/// other, the rows of a table top to bottom, and the cells of a row in turn.
 fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
     match parts(spans, &ids) {
         Some(parts) => {
@@ -35,7 +31,6 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
     }
 }
 
-/// The parts of a region to read one after the other, if it divides.
 fn parts(spans: &[Span], ids: &[usize]) -> Option<Vec<Vec<usize>>> {
     if ids.len() < 2 {
         return None;
@@ -62,19 +57,16 @@ fn parts(spans: &[Span], ids: &[usize]) -> Option<Vec<Vec<usize>>> {
     })
 }
 
-/// The lowest baseline among the spans.
 fn bottom(spans: &[Span], ids: &[usize]) -> f32 {
     ids.iter().map(|&id| spans[id].y).fold(f32::MAX, f32::min)
 }
 
-/// The highest text top among the spans.
 fn top(spans: &[Span], ids: &[usize]) -> f32 {
     ids.iter()
         .map(|&id| spans[id].top())
         .fold(f32::MIN, f32::max)
 }
 
-/// The font size of the median character.
 fn median_font_size(spans: &[Span], ids: &[usize]) -> f32 {
     let mut sizes: Vec<(f32, usize)> = ids
         .iter()
@@ -93,8 +85,6 @@ fn median_font_size(spans: &[Span], ids: &[usize]) -> f32 {
     median.max(1.0)
 }
 
-/// Up to four candidate column boundaries, widest gutter first. A gutter is a
-/// vertical strip at least `GUTTER_EMS` wide that few spans cross.
 fn gutters(spans: &[Span], ids: &[usize], em: f32) -> Vec<f32> {
     let mut edges: Vec<(f32, f32)> = ids
         .iter()
@@ -141,13 +131,8 @@ fn gutters(spans: &[Span], ids: &[usize], em: f32) -> Vec<f32> {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Layout {
-    /// Text columns, read one after the other.
     Columns,
-    /// Table cells that each hold a few lines, read in turn once the region
-    /// is down to a single table row. Each row of the anchor side, if any,
-    /// starts a table row.
     Cells(Option<Side>),
-    /// Table rows of one line each, read across.
     Table,
 }
 
@@ -157,11 +142,9 @@ enum Side {
     Right,
 }
 
-/// A region divided at a gutter.
 struct Sides {
     left: Vec<usize>,
     right: Vec<usize>,
-    /// Spans that run across the gutter.
     crossing: Vec<usize>,
 }
 
@@ -218,8 +201,6 @@ impl Sides {
         )
     }
 
-    /// The left and right columns in turn, interrupted by bands of crossing
-    /// spans, with notes at the foot of the columns read last.
     fn sections(mut self, spans: &[Span]) -> Vec<Vec<usize>> {
         let mut bands: Vec<(f32, f32)> = Vec::new();
         self.crossing
@@ -260,8 +241,6 @@ impl Sides {
     }
 }
 
-/// Splits trailing rows set smaller than the rest of a column, such as notes
-/// at the foot of the page.
 fn footnotes(spans: &[Span], ids: &[usize]) -> Option<(Vec<usize>, Vec<usize>)> {
     if ids.is_empty() {
         return None;
@@ -280,7 +259,6 @@ fn footnotes(spans: &[Span], ids: &[usize]) -> Option<(Vec<usize>, Vec<usize>)> 
     Some((rows.concat(), notes.concat()))
 }
 
-/// Most rows of a prose column hold one long run of text beside the gutter.
 fn prose(spans: &[Span], ids: &[usize], em: f32, gutter_on_right: bool) -> bool {
     let widths: Vec<f32> = rows(spans, ids.to_vec())
         .iter()
@@ -301,8 +279,6 @@ fn prose(spans: &[Span], ids: &[usize], em: f32, gutter_on_right: bool) -> bool 
     column >= 10.0 * em && full as f32 >= 0.5 * widths.len() as f32
 }
 
-/// The spans of a row nearest the gutter, up to the first gap a gutter could
-/// fill.
 fn beside_gutter<'a>(
     spans: &[Span],
     row: &'a [usize],
@@ -318,7 +294,6 @@ fn beside_gutter<'a>(
     run.unwrap_or_default()
 }
 
-/// Text wraps from row to row: most rows beside the gutter go on in lowercase.
 fn flowing(spans: &[Span], ids: &[usize], em: f32, gutter_on_right: bool) -> bool {
     let rows = rows(spans, ids.to_vec());
     let continued = rows
@@ -334,7 +309,6 @@ fn flowing(spans: &[Span], ids: &[usize], em: f32, gutter_on_right: bool) -> boo
     rows.len() > 1 && continued * 2 >= rows.len() - 1
 }
 
-/// At least half the rows of `ids` share a baseline with a row of `others`.
 fn aligned(spans: &[Span], ids: &[usize], others: &[usize]) -> bool {
     let baselines = |ids: &[usize]| -> Vec<(f32, f32)> {
         rows(spans, ids.to_vec())
@@ -359,8 +333,6 @@ fn aligned(spans: &[Span], ids: &[usize], others: &[usize]) -> bool {
     matched * 2 >= rows.len()
 }
 
-/// Splits a table into its rows, each starting with a row of `anchor`, where
-/// lines on the other side fall between two anchor rows.
 fn split_at_rows(spans: &[Span], ids: &[usize], anchor: &[usize]) -> Option<Vec<Vec<usize>>> {
     let mut middles: Vec<f32> = ids.iter().map(|&id| spans[id].middle()).collect();
     middles.sort_unstable_by(f32::total_cmp);
@@ -389,9 +361,6 @@ fn split_at_rows(spans: &[Span], ids: &[usize], anchor: &[usize]) -> Option<Vec<
     (parts.len() > 1).then_some(parts)
 }
 
-/// Splits a region at its widest horizontal gap taller than `least`. In a
-/// table, it also splits at every gap as wide, such as between evenly spaced
-/// rows, rather than one row at a time.
 fn split_at_gaps(
     spans: &[Span],
     ids: &[usize],
@@ -436,8 +405,6 @@ fn split_at_gaps(
     Some(parts)
 }
 
-/// Groups spans into rows top to bottom, each row left to right. Spans share a
-/// row when their text heights overlap by at least half.
 fn rows(spans: &[Span], mut ids: Vec<usize>) -> Vec<Vec<usize>> {
     ids.sort_unstable_by(|&a, &b| {
         spans[b]

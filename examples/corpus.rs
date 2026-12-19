@@ -1,7 +1,3 @@
-//! Converts every supported document in a directory to `<out>/<name>.md` and reports timing.
-//!
-//! `cargo run --release --example corpus -- <document_dir> <out_dir> [timed_passes]`
-
 use std::error::Error;
 use std::hint::black_box;
 use std::path::PathBuf;

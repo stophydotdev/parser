@@ -1,6 +1,3 @@
-//! Public pages whose tables, headings, code and listings must survive main-content detection.
-//! `tests/fixtures/html/golden/SOURCES.md` lists where each comes from.
-
 use stophy_parser::{ParseOptions, parse};
 
 fn page(gzipped: &[u8], url: &str) -> String {
@@ -12,7 +9,6 @@ fn page(gzipped: &[u8], url: &str) -> String {
     document.pages[0].markdown.clone()
 }
 
-/// Asserts each line of `kept` appears in `markdown`, in order.
 fn in_order(markdown: &str, kept: &[&str]) {
     let mut from = 0;
     for line in kept {
