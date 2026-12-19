@@ -97,7 +97,7 @@ mod tests {
     use super::*;
 
     fn listing(html: &str) -> Option<String> {
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         let container = find(&document, &stats(&document))?;
         let node = document.nodes[container as usize];
         Some(format!("{:?}", node.tag))

@@ -36,7 +36,6 @@ impl PartialEq for Stop {
 
 impl Eq for Stop {}
 
-/// Fails with [`ParseError::Stopped`] once `stop` is set.
 pub(crate) fn check(stop: Option<&Stop>) -> Result<(), ParseError> {
     match stop {
         Some(stop) if stop.is_stopped() => Err(ParseError::Stopped),

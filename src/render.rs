@@ -2,8 +2,7 @@ use std::fmt::Write;
 
 use crate::model::{Block, Cell, ListItem};
 
-/// Renders blocks as GitHub-flavored Markdown, with grids as HTML tables so merged
-/// cells survive.
+/// Grids render as HTML tables so merged cells survive.
 pub(crate) fn markdown(blocks: &[Block]) -> String {
     let mut output = String::new();
     for block in blocks {
@@ -35,8 +34,6 @@ pub(crate) fn markdown(blocks: &[Block]) -> String {
     output
 }
 
-/// Writes rows of cells as a Markdown table whose first row is the header. Rows
-/// shorter than `columns` are padded with empty cells.
 pub(crate) fn table<'a, Row>(
     output: &mut String,
     rows: impl IntoIterator<Item = Row>,
@@ -73,7 +70,6 @@ pub(crate) fn table<'a, Row>(
     }
 }
 
-/// Writes an HTML table with one row per line and spaces around each cell's text.
 fn grid(output: &mut String, rows: &[Vec<Cell>]) {
     output.push_str("<table>");
     for row in rows {
@@ -103,9 +99,8 @@ fn grid(output: &mut String, rows: &[Vec<Cell>]) {
     output.push_str("\n</table>");
 }
 
-/// Writes list items, indenting each nested item under its parent's text so
-/// that Markdown keeps the nesting. An item nests at most one level deeper
-/// than the item before it.
+/// Each nested item indents under its parent's text so that Markdown keeps the nesting. An
+/// item nests at most one level deeper than the item before it.
 fn list(output: &mut String, items: &[ListItem]) {
     struct Level {
         indent: usize,
@@ -201,7 +196,6 @@ fn is_ordered_marker(label: &str) -> bool {
         && matches!(last, b'.' | b')')
 }
 
-/// Character formatting that Markdown can express.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emphasis {
     pub bold: bool,
@@ -209,10 +203,7 @@ pub(crate) struct Emphasis {
     pub strike: bool,
 }
 
-/// Builds one block's inline Markdown from runs of styled text.
-///
-/// Adjacent runs that share a style merge, whitespace collapses to one space, and emphasis
-/// never opens or closes next to whitespace.
+/// Emphasis never opens or closes next to whitespace.
 #[derive(Debug, Default)]
 pub(crate) struct Inline {
     markdown: String,
@@ -243,7 +234,6 @@ struct Link {
 }
 
 impl Inline {
-    /// Appends text, escaping characters Markdown would read as syntax.
     pub(crate) fn text(&mut self, text: &str, emphasis: Emphasis) {
         let mut chars = text.chars().peekable();
         while let Some(ch) = chars.next() {
@@ -312,7 +302,6 @@ impl Inline {
         self.raw(&markdown);
     }
 
-    /// Appends Markdown that needs no escaping, such as a footnote reference.
     pub(crate) fn raw(&mut self, markdown: &str) {
         if markdown.is_empty() {
             return;
@@ -321,7 +310,6 @@ impl Inline {
         self.markdown.push_str(markdown);
     }
 
-    /// Links the text that follows until [`Self::end_link`]. Nested links are ignored.
     pub(crate) fn start_link(&mut self, destination: &str) {
         if self.link.is_some() {
             return;
@@ -355,7 +343,6 @@ impl Inline {
         }
     }
 
-    /// Returns the Markdown, closing any open emphasis or link.
     pub(crate) fn finish(mut self) -> String {
         self.end_link();
         self.markdown

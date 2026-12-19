@@ -1,15 +1,10 @@
-/// One token of an RTF stream.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Token<'a> {
     Open,
     Close,
-    /// A control word and its numeric parameter, such as `\fs24`.
     Word(&'a [u8], Option<i32>),
-    /// A control symbol, such as `\~` or `\*`.
     Symbol(u8),
-    /// A byte written as `\'hh`.
     Hex(u8),
-    /// Literal bytes, without line breaks.
     Text(&'a [u8]),
 }
 
@@ -59,7 +54,6 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Reads the control sequence at the cursor. Binary data after `\binN` is skipped.
     fn control(&mut self) -> Option<Token<'a>> {
         let start = self.position + 1;
         let Some(&first) = self.bytes.get(start) else {
@@ -120,7 +114,6 @@ impl<'a> Lexer<'a> {
         })
     }
 
-    /// Skips the rest of the group just opened, through its closing brace.
     pub(super) fn skip_group(&mut self) {
         let mut depth = 1_usize;
         while let Some(rest) = self.bytes.get(self.position..) {

@@ -2,15 +2,10 @@ use super::archive::{Gathered, MAX_FILES};
 use super::mime::{self, Fields};
 use crate::{Document, ParseError, ParseOptions, decode};
 
-/// Recognizes a WARC file by the version line that opens its first record.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     bytes.starts_with(b"WARC/")
 }
 
-/// Converts each successful HTTP response in a web archive, in archive order. A response's
-/// first page opens with its address as a heading, and its links resolve against that address.
-/// Requests, metadata, redirects and errors are left out, and so are the stylesheets, scripts
-/// and images a page loads, which the response's `Content-Type` names.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut gathered = Gathered::default();
     let mut responses = 0;
@@ -63,7 +58,6 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     gathered.finish(options.pages)
 }
 
-/// A stylesheet, script or image, which a page loads rather than a reader reads.
 fn loaded_by_page(content_type: &str) -> bool {
     let media = mime::media_type(content_type).to_ascii_lowercase();
     media == "text/css"
@@ -77,7 +71,6 @@ struct Record<'a> {
     block: &'a [u8],
 }
 
-/// The complete records of a WARC file, up to the first that is malformed or cut short.
 struct Records<'a>(&'a [u8]);
 
 impl<'a> Iterator for Records<'a> {

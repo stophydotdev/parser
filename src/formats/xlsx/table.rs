@@ -7,11 +7,8 @@ use crate::formats::ooxml::item;
 use crate::model::Block;
 use crate::render::{Emphasis, Inline};
 
-/// Link URLs by the zero-based row and column of the cell they start at.
 pub(super) type Links = HashMap<(u32, u32), String>;
 
-/// Lays out a sheet's cells: title rows above the table and note rows below it as paragraphs,
-/// and the used range in between as a table without empty rows or columns.
 pub(super) fn blocks(
     sheet: Sheet,
     strings: &SharedStrings,
@@ -48,7 +45,6 @@ fn filled(row: &[String]) -> usize {
     row.iter().filter(|cell| !cell.is_empty()).count()
 }
 
-/// A label and its value, such as `Total =` and a number, rather than a table header.
 fn is_label(row: &[String]) -> bool {
     let mut cells = row.iter().filter(|cell| !cell.is_empty());
     matches!(
@@ -57,8 +53,6 @@ fn is_label(row: &[String]) -> bool {
     )
 }
 
-/// Writes rows outside a table as paragraphs, gathering indented or bulleted ones into a list,
-/// which is how a sheet lays out points under a heading.
 fn paragraphs(blocks: &mut Vec<Block>, rows: impl IntoIterator<Item = (Vec<String>, bool)>) {
     const BULLETS: [char; 5] = ['•', '▪', '◦', '‣', '○'];
     for (row, indented) in rows {
@@ -105,9 +99,7 @@ pub(in crate::formats) fn without_empty_columns(mut table: Vec<Vec<String>>) -> 
     table
 }
 
-/// Builds the dense grid of rows and columns that hold at least one visible value. Cells keep
-/// their font emphasis unless most of the sheet shares it, which makes it the plain look. White
-/// text on no fill is hidden, except in table header rows, whose table style fills them.
+/// White text on no fill is hidden, except in table header rows, whose table style fills them.
 fn grid(
     sheet: Sheet,
     strings: &SharedStrings,
@@ -190,8 +182,7 @@ fn decorate(text: &str, emphasis: Emphasis, link: Option<&str>) -> String {
 }
 
 /// Excel shows only the top-left value of a merged range; generators sometimes repeat it in
-/// every covered cell. Sweeps rows in order, keeping merges that started above, keyed by their
-/// left column.
+/// every covered cell.
 fn unmerge(cells: &mut Vec<Cell>, mut merges: Vec<Range>) {
     if merges.is_empty() {
         return;

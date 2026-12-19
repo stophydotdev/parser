@@ -3,22 +3,17 @@ use std::collections::{BTreeMap, HashMap};
 
 use crate::model::{Block, ListItem};
 
-/// Indents closer than this, in twips, are one nesting level.
 const INDENT_STEP: i32 = 120;
 const MAX_LIST_DEPTH: u8 = 8;
 
-/// Content in reading order, before it is grouped into pages.
 #[derive(Debug)]
 pub(super) enum Mark {
     Paragraph(String),
     Heading(u8, String),
     Table(Vec<Vec<String>>),
-    /// A list item and its left indent.
     Item(ListItem, i32),
-    /// A footnote definition, written at the end of its page.
     Note(String),
     PageBreak,
-    /// A short body paragraph that becomes a heading if its font is larger than body text.
     Candidate {
         size: u16,
         heading: String,
@@ -26,11 +21,6 @@ pub(super) enum Mark {
     },
 }
 
-/// Groups marks into pages: lists gather their items and footnotes close their page.
-///
-/// Candidates set in a font larger than body text become headings. Their level is the
-/// shallowest styled heading level whose font is no larger, or their size rank when the
-/// document has no styled headings. A document title shifts every heading one level down.
 pub(super) fn paginate(
     marks: Vec<Mark>,
     endnotes: Vec<String>,
@@ -109,8 +99,7 @@ struct Page {
 }
 
 impl Page {
-    /// Writes the pending list items as one list. Items nest by their indent when the list
-    /// has several, since Word can nest one list's items under another's by indent alone.
+    /// Word can nest one list's items under another's by indent alone.
     fn flush_list(&mut self) {
         if self.items.is_empty() {
             return;
@@ -138,7 +127,6 @@ impl Page {
     }
 }
 
-/// Joins nested content, such as a table cell or a footnote, into one line of inline Markdown.
 pub(super) fn flatten(marks: Vec<Mark>) -> String {
     let mut parts = Vec::new();
     for mark in marks {

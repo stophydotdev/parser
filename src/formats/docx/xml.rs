@@ -19,7 +19,6 @@ pub(super) fn skip(reader: &mut XmlReader<'_>, start: &BytesStart<'_>) -> Result
         .map_err(|_| ParseError::InvalidDocx)
 }
 
-/// What reads one part: its reader, or a parser that owns it.
 pub(super) trait Source<'x> {
     fn reader(&mut self) -> &mut XmlReader<'x>;
 }
@@ -30,8 +29,6 @@ impl<'x> Source<'x> for XmlReader<'x> {
     }
 }
 
-/// Reads through the first end tag named `end`, passing each element and whether it has
-/// content to `visit`. Content that `visit` leaves unread is read on, not skipped.
 pub(super) fn scan<'x, S: Source<'x>>(
     source: &mut S,
     end: &str,
@@ -57,7 +54,6 @@ pub(super) fn is_on(element: &BytesStart<'_>) -> bool {
     attr(element, "val").is_none_or(|value| !matches!(value.as_ref(), "0" | "false" | "off"))
 }
 
-/// Reads the text content of the element just opened, through its end tag.
 pub(super) fn read_text(reader: &mut XmlReader<'_>) -> Result<String, ParseError> {
     let mut text = String::new();
     let mut depth = 0_usize;

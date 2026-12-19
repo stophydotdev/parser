@@ -2,8 +2,6 @@ use super::paths::{Rule, Shade};
 use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
-/// Column edges from left to right and row edges from top to bottom, with the
-/// rules that separate neighboring cells.
 pub(super) struct Grid {
     xs: Vec<f32>,
     ys: Vec<f32>,
@@ -11,7 +9,6 @@ pub(super) struct Grid {
     vertical: Vec<Rule>,
 }
 
-/// Grids of crossing rules, with grids of alternately shaded rows stacked into one.
 pub(super) fn grids((horizontal, vertical): (Vec<Rule>, Vec<Rule>)) -> Vec<Grid> {
     let offset = horizontal.len();
     let mut sets = Sets::new(offset + vertical.len());
@@ -75,8 +72,6 @@ impl Grid {
         }
     }
 
-    /// Whether `below` continues this grid after a gap of about a row with the same
-    /// columns, as alternately shaded rows do.
     fn stacks_onto(&self, below: &Self) -> bool {
         let row = |grid: &Self| {
             let mut heights: Vec<f32> = grid.ys.windows(2).map(|pair| pair[0] - pair[1]).collect();
@@ -126,8 +121,6 @@ impl Grid {
         }
     }
 
-    /// Whether the grid lies strictly inside a ruled region, as highlighted rows in a
-    /// ruled table do.
     pub(super) fn within(&self, region: &Region) -> bool {
         self.left() >= region.left - 2.0 * SNAP
             && self.right() <= region.right + 2.0 * SNAP
@@ -153,8 +146,6 @@ impl Grid {
             .min(self.ys.len().saturating_sub(2))
     }
 
-    /// Adds the row just above the grid as a header when its items fall in separate
-    /// columns, as when a header sits above the first rule.
     pub(super) fn extend_up(&mut self, items: &[Item]) {
         let (top, left, right) = (self.top(), self.left(), self.right());
         let above: Vec<Item> = items
@@ -186,7 +177,6 @@ impl Grid {
         }
     }
 
-    /// The table the grid holds, trimmed to the rows and columns with text.
     pub(super) fn rows(&self, items: &[Item], shades: &[Shade]) -> Option<Vec<Vec<Cell>>> {
         if self.ys.len() < 2 || self.xs.len() < 2 {
             return None;
@@ -204,8 +194,6 @@ impl Grid {
         .layout(items, shades)
     }
 
-    /// Joins neighboring cells that no rule separates. Edges drawn only by shaded boxes
-    /// separate cells wherever text does not run across them and no box spans them.
     fn layout(&self, items: &[Item], shades: &[Shade]) -> Option<Vec<Vec<Cell>>> {
         let (rows, columns) = (self.ys.len() - 1, self.xs.len() - 1);
         let mut cells: Vec<Vec<Item>> = vec![Vec::new(); rows * columns];
@@ -272,7 +260,6 @@ impl Grid {
     }
 }
 
-/// A merged region's first and last rows and columns, and its text.
 struct Merged<'a> {
     top: usize,
     left: usize,
@@ -281,8 +268,6 @@ struct Merged<'a> {
     items: Vec<Item<'a>>,
 }
 
-/// Rows of the merged regions of a `rows` by `columns` grid of `cells`, without rows
-/// and columns where no region starts with text. Regions without text stay single cells.
 fn table(
     sets: &mut Sets,
     mut cells: Vec<Vec<Item>>,
@@ -357,7 +342,6 @@ fn table(
     )
 }
 
-/// For each index, how many of the earlier entries are set.
 fn prefix(used: &[bool]) -> Vec<usize> {
     let mut counts = vec![0];
     for &flag in used {
@@ -373,14 +357,12 @@ fn crosses(horizontal: &Rule, vertical: &Rule) -> bool {
         && horizontal.at <= vertical.end + SNAP
 }
 
-/// Whether a stroke, not just a shaded box, draws an edge at `at`.
 fn hard(rules: &[Rule], at: f32) -> bool {
     rules
         .iter()
         .any(|rule| !rule.soft && (rule.at - at).abs() <= SNAP)
 }
 
-/// Whether rules at `at` cover at least half of `from..to`.
 fn covered(rules: &[Rule], at: f32, from: f32, to: f32) -> bool {
     let length: f32 = rules
         .iter()
@@ -390,7 +372,6 @@ fn covered(rules: &[Rule], at: f32, from: f32, to: f32) -> bool {
     length >= (to - from) * 0.5
 }
 
-/// Sorted centers of values that lie within `SNAP` of their neighbors.
 fn cluster(values: impl Iterator<Item = f32>) -> Vec<f32> {
     let mut values: Vec<f32> = values.collect();
     values.sort_by(f32::total_cmp);
@@ -409,7 +390,6 @@ fn cluster(values: impl Iterator<Item = f32>) -> Vec<f32> {
     centers
 }
 
-/// Disjoint sets over `0..len`.
 struct Sets(Vec<usize>);
 
 impl Sets {

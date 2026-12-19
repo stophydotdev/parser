@@ -5,19 +5,13 @@ use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE, WINDOWS_1252, X_USER_DEFI
 const META_SCAN_BYTES: usize = 16 << 10;
 const XML_DECLARATION_BYTES: usize = 1 << 10;
 
-/// The markup whose own declaration of its character set to look for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Markup {
-    /// `<meta charset>` or `<meta http-equiv="Content-Type">`.
     Html,
-    /// `<?xml encoding="...">`.
     Xml,
     Other,
 }
 
-/// The character set of `bytes`, and the length of its byte order mark: from the mark, the
-/// `Content-Type` charset, the markup's own declaration, valid UTF-8, or detection, in that
-/// order.
 pub(super) fn encoding(
     bytes: &[u8],
     content_type: Option<&str>,
@@ -49,14 +43,11 @@ pub(super) fn encoding(
     (encoding, 0)
 }
 
-/// Decodes HTML bytes to text using the byte order mark, the `Content-Type` charset, a
-/// `<meta>` declaration, or detection, in that order.
 pub(crate) fn html_text<'a>(bytes: &'a [u8], content_type: Option<&str>) -> Cow<'a, str> {
     let (encoding, bom) = encoding(bytes, content_type, Markup::Html);
     encoding.decode_without_bom_handling(&bytes[bom..]).0
 }
 
-/// The `encoding` an XML declaration names, such as `<?xml version="1.0" encoding="GBK"?>`.
 fn xml_charset(head: &[u8]) -> Option<&'static Encoding> {
     let head = head.trim_ascii_start().strip_prefix(b"<?xml")?;
     let declaration = &head[..memchr::memmem::find(head, b"?>")?];
@@ -68,7 +59,6 @@ fn xml_charset(head: &[u8]) -> Option<&'static Encoding> {
     label(value.trim())
 }
 
-/// The `Content-Type` charset as named, `UTF-16` included, for bodies that are not HTML.
 fn transport_charset(content_type: &str) -> Option<&'static Encoding> {
     content_type.split(';').skip(1).find_map(|parameter| {
         let (name, value) = parameter.split_once('=')?;
@@ -142,7 +132,6 @@ fn meta_tag_charset(tag: &str) -> Option<&'static Encoding> {
         .and_then(|content| charset_parameter(&format!("x;{content}")))
 }
 
-/// Splits the attributes of a lowercased start tag into names and values.
 fn attributes(tag: &str) -> impl Iterator<Item = (&str, &str)> {
     let mut rest = tag;
     std::iter::from_fn(move || {

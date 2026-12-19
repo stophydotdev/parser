@@ -18,9 +18,6 @@ use crate::{Document, Page, ParseError, ParseOptions, Stop, render};
 
 pub(in crate::formats) use package::detect;
 
-/// Converts an OpenDocument text, spreadsheet or presentation: a text document splits into
-/// pages at its explicit page breaks, a spreadsheet gives one page per visible sheet, and a
-/// presentation one page per visible slide.
 pub(super) fn extract(
     bytes: &[u8],
     format: Format,
@@ -47,7 +44,6 @@ pub(super) fn extract(
     Ok(Document::new(total, pages))
 }
 
-/// Converts a text document, splitting pages at explicit page breaks only.
 fn text(
     document: &mut OdfFile<'_>,
     styles: &mut Styles,
@@ -66,13 +62,11 @@ fn text(
     })
 }
 
-/// The pages a document has, and the blocks of those it converted, by page number.
 struct Paged {
     total: usize,
     pages: Vec<(usize, Vec<Block>)>,
 }
 
-/// The pages the caller asked for, so sheets and slides outside them are skipped unread.
 struct Pages(Option<RangeInclusive<usize>>);
 
 impl Pages {

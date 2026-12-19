@@ -3,15 +3,13 @@ use crate::{Document, ParseError, ParseOptions, decode};
 
 const BLOCK: usize = 512;
 
-/// Recognizes a tar archive by the checksum of its first header, which POSIX, GNU and the old
-/// V7 format that `make dist` still writes all carry. V7 headers have no magic.
+/// POSIX, GNU and the old V7 format that `make dist` still writes all carry a header checksum.
+/// V7 headers have no magic.
 pub(super) fn detect(bytes: &[u8]) -> bool {
     bytes.get(..BLOCK).is_some_and(checksum_matches)
 }
 
-/// Converts each document in a tar archive, in archive order, as [`Gathered`] describes. GNU
-/// long names and POSIX extended `path` records name the file that follows them. Reading stops
-/// at a damaged header, and a file cut short by the end of the archive is left out.
+/// GNU long names and POSIX extended `path` records name the file that follows them.
 pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let mut gathered = Gathered::default();
     let mut long_name = None;
@@ -61,7 +59,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     gathered.finish(options.pages)
 }
 
-/// Whether a header's bytes add up to its checksum field, which counts as eight spaces.
+/// A header's checksum field counts as eight spaces.
 /// Some old writers summed signed bytes, so either sum matches.
 fn checksum_matches(header: &[u8]) -> bool {
     let field = &header[148..156];
@@ -114,7 +112,6 @@ fn name(header: &[u8]) -> String {
     }
 }
 
-/// A NUL-terminated header field, or a GNU long name, as text.
 fn text(field: &[u8]) -> String {
     let end = memchr::memchr(0, field).unwrap_or(field.len());
     String::from_utf8_lossy(&field[..end])

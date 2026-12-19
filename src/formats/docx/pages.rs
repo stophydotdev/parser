@@ -6,16 +6,13 @@ use crate::formats::ooxml::item_line;
 use crate::model::{Block, ListItem};
 use crate::render;
 
-/// Content in reading order, before it is grouped into pages.
 #[derive(Debug)]
 pub(super) enum Mark {
     Block(Block),
     Item(ListItem),
     Note(Block),
     PageBreak,
-    /// The end of the section at this index of the document's sections.
     SectionEnd(usize),
-    /// A short body paragraph that becomes a heading if its font is larger than body text.
     Candidate {
         size: u16,
         heading: String,
@@ -23,10 +20,6 @@ pub(super) enum Mark {
     },
 }
 
-/// Turns candidates set in a font larger than body text into headings. Their level is the
-/// shallowest styled heading level whose font is no larger, or their size rank when the
-/// document has no styled headings. Before the first styled heading, only candidates as large
-/// as the top styled level count, since smaller ones there are usually cover text.
 pub(super) fn promote(
     marks: &mut [Mark],
     sizes: &HashMap<u16, usize>,
@@ -93,12 +86,9 @@ pub(super) fn promote(
 
 pub(super) struct Pagination {
     pub pages: Vec<Vec<Block>>,
-    /// Pairs of section and page indices, for sections that start a page.
     pub starts: Vec<(usize, usize)>,
 }
 
-/// Groups marks into pages: lists gather their items and footnotes close their page. Line
-/// breaks inside paragraphs and list items become Markdown hard breaks.
 pub(super) fn paginate(
     marks: Vec<Mark>,
     sections: &[Section],
@@ -183,8 +173,6 @@ fn hard_breaks(text: &mut String) {
     }
 }
 
-/// Turns Word list levels into nesting depths: a list can start at any level, and items
-/// share a depth with the nearest earlier item at their level.
 fn nest(items: &mut [ListItem]) {
     let mut levels: Vec<u8> = Vec::new();
     for item in items {
@@ -198,8 +186,6 @@ fn nest(items: &mut [ListItem]) {
     }
 }
 
-/// Renders a note's content as the body of a Markdown footnote, which indents the blocks
-/// after its first.
 pub(super) fn note(marks: Vec<Mark>) -> String {
     let blocks: Vec<Block> = paginate(marks, &[], Vec::new(), false)
         .pages
@@ -223,7 +209,6 @@ pub(super) fn note(marks: Vec<Mark>) -> String {
     markdown
 }
 
-/// Flattens the header or footer into paragraphs and removes page number labels.
 pub(super) fn running_blocks(marks: Vec<Mark>) -> Vec<Block> {
     let mut texts = Vec::new();
     for block in paginate(marks, &[], Vec::new(), false)
@@ -245,7 +230,6 @@ pub(super) fn running_blocks(marks: Vec<Mark>) -> Vec<Block> {
         .collect()
 }
 
-/// Joins nested content into one line of inline Markdown.
 pub(super) fn flatten(marks: Vec<Mark>) -> String {
     let mut parts = Vec::new();
     for mark in marks {

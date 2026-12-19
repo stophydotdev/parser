@@ -1,13 +1,11 @@
 use encoding_rs::Encoding;
 
-/// How a font's bytes become characters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Font {
     Text(&'static Encoding),
     Symbol,
     Wingdings,
     Wingdings2,
-    /// A symbol font whose characters have no known Unicode equivalent.
     Dingbats,
 }
 
@@ -52,7 +50,6 @@ impl Font {
     }
 
     /// Maps a private-use character such as `\u-3913`, which Word writes for symbol font glyphs.
-    /// A text font maps them as the Symbol font, the usual source of such characters.
     pub(super) fn private_use(self, code: u32) -> Option<char> {
         let font = if self.is_text() { Self::Symbol } else { self };
         code.checked_sub(0xF000)
@@ -108,8 +105,7 @@ impl Font {
     }
 }
 
-/// The decoder for an RTF `\fcharset`. ANSI and default charsets return `None` and use the
-/// document's code page.
+/// ANSI and default `\fcharset` values use the document's code page.
 fn charset_encoding(charset: i32) -> Option<&'static Encoding> {
     use encoding_rs::{
         BIG5, EUC_KR, GBK, MACINTOSH, SHIFT_JIS, WINDOWS_874, WINDOWS_1250, WINDOWS_1251,
@@ -136,8 +132,7 @@ fn charset_encoding(charset: i32) -> Option<&'static Encoding> {
     })
 }
 
-/// The decoder for a Windows code page. DOS code pages fall back to Windows Latin 1,
-/// which shares their ASCII range.
+/// DOS code pages fall back to Windows Latin 1, which shares their ASCII range.
 pub(super) fn encoding(page: i32) -> Option<&'static Encoding> {
     use encoding_rs::{
         BIG5, EUC_KR, GBK, IBM866, ISO_8859_2, ISO_8859_3, ISO_8859_4, ISO_8859_5, ISO_8859_6,

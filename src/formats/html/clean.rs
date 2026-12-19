@@ -168,7 +168,7 @@ mod tests {
 <p>See <a href="/doc" title="t">the <b>docs</b></a><span> now</span>.<script>bad()</script></p>
 <img src="pic.png" alt='say "hi"'><a href="#top">top</a><form><input></form>
 <pre class="language-rust"><code>let x = 1 &lt; 2;</code></pre><p hidden>secret</p></div>"##;
-        let document = parse(html, false);
+        let document = parse(html, false).unwrap();
         assert_eq!(
             super::html(
                 &document,

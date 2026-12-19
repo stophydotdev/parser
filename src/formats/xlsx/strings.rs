@@ -8,12 +8,10 @@ use super::{Budget, ParseError};
 use crate::formats::ooxml::{Xml, attr, push_reference};
 use crate::render::{Emphasis, Inline};
 
-/// The workbook's shared string table, stored in one buffer.
 #[derive(Default)]
 pub(super) struct SharedStrings {
     text: String,
     ends: Vec<usize>,
-    /// Markdown for the strings whose runs carry emphasis, which `rich` marks.
     styled: HashMap<usize, String>,
     rich: Vec<bool>,
 }
@@ -102,7 +100,6 @@ pub(super) fn read(
     }
 }
 
-/// Builds Markdown from runs that start at the given offsets of `raw`.
 fn styled(raw: &str, runs: &[(usize, Emphasis)]) -> String {
     let mut inline = Inline::default();
     let mut text = String::new();
@@ -115,14 +112,10 @@ fn styled(raw: &str, runs: &[(usize, Emphasis)]) -> String {
     inline.finish()
 }
 
-/// Appends text with `_xHHHH_` escapes decoded and control characters other than whitespace
-/// dropped.
 fn decode(output: &mut String, raw: &str) {
     output.extend(chars(raw).filter(|char| char.is_whitespace() || !char.is_control()));
 }
 
-/// Appends cell text on one line: decodes `_xHHHH_` escapes, collapses whitespace and drops
-/// control characters.
 pub(super) fn push_clean(output: &mut String, raw: &str) {
     let start = output.len();
     let mut space = false;

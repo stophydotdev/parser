@@ -2,7 +2,6 @@ use pdf_oxide::PdfDocument;
 
 use crate::Metadata;
 
-/// Reads the document information dictionary. Dates become ISO 8601 when they parse.
 pub(super) fn metadata(document: &PdfDocument) -> Metadata {
     let info = document
         .trailer()
@@ -51,7 +50,6 @@ fn utf16(bytes: &[u8], unit: fn([u8; 2]) -> u16) -> String {
         .collect()
 }
 
-/// `D:20150102030405Z` becomes `2015-01-02T03:04:05Z`; other text stays as written.
 fn date(text: String) -> String {
     let digits = text.strip_prefix("D:").unwrap_or(&text);
     let part = |range: std::ops::Range<usize>| {

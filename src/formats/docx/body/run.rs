@@ -108,7 +108,6 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// Reads the form field data inside a `fldChar` just opened, returning a checkbox's state.
     pub(super) fn form_checkbox(&mut self) -> Result<Option<bool>, ParseError> {
         let (mut checkbox, mut default, mut checked) = (false, false, None);
         scan(self, "fldChar", |_, element, _| {
@@ -148,7 +147,6 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
-    /// Reads legacy VML content, such as `w:pict`, through the end tag named `end`.
     pub(super) fn vml(&mut self, paragraph: &mut Paragraph, end: &str) -> Result<(), ParseError> {
         let (mut description, mut picture) = (String::new(), false);
         scan(self, end, |parser, element, open| {
@@ -177,8 +175,6 @@ impl Parser<'_, '_> {
         Ok(())
     }
 
-    /// Writes an image as its alternative text, since the Markdown carries no image files;
-    /// images without any are left out.
     fn image(&self, paragraph: &mut Paragraph, description: &str) {
         if self.visible(paragraph) && !description.trim().is_empty() {
             for text in [" ", description, " "] {
@@ -188,8 +184,6 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// Charges a relationship target against the budget that stops a file from citing one
-    /// long target many times to inflate its output.
     pub(super) fn copy_target(&mut self, target: Option<&str>) -> Result<(), ParseError> {
         self.target_bytes += target.map_or(0, str::len);
         if self.target_bytes > MAX_TARGET_BYTES {
