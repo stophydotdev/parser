@@ -1,0 +1,4 @@
+=== mimetype
+application/vnd.oasis.opendocument.text
+=== content.xml
+<office:document-content><office:body><office:text><text:p>open
