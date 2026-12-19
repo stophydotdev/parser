@@ -139,6 +139,7 @@ struct Table {
 
 struct Row {
     cells: Vec<Vec<Block>>,
+    text: usize,
     repeat: u32,
 }
 
@@ -540,6 +541,7 @@ impl Flow {
             }
             "table:table-row" => Some(Frame::Row(Row {
                 cells: Vec::new(),
+                text: 0,
                 repeat: repeat("table:number-rows-repeated"),
             })),
             "table:table-cell" => Some(Frame::Cell(Cell {
@@ -786,8 +788,13 @@ impl Body for Flow {
                     .rev()
                     .find(|frame| matches!(frame, Frame::Table(_)))
                 {
+                    let copies = row.repeat as usize;
+                    let expanded =
+                        |each: usize| each.checked_mul(copies).ok_or(ParseError::TooLarge);
+                    self.budget.cells(expanded(row.cells.len())?)?;
+                    self.budget
+                        .text(expanded(row.text)?.saturating_sub(row.text))?;
                     for _ in 0..row.repeat {
-                        self.budget.cells(row.cells.len())?;
                         table.rows.push(row.cells.clone());
                     }
                 }
@@ -795,6 +802,11 @@ impl Body for Flow {
             Frame::Cell(cell) => {
                 if let Some(Frame::Row(row)) = self.stack.last_mut() {
                     let blocks = cell.sink.finish();
+                    let copies = cell.repeat as usize;
+                    let text = flatten(&blocks).len();
+                    let expanded = text.checked_mul(copies).ok_or(ParseError::TooLarge)?;
+                    self.budget.text(expanded.saturating_sub(text))?;
+                    row.text = row.text.saturating_add(expanded);
                     for _ in 1..cell.repeat {
                         row.cells.push(blocks.clone());
                     }

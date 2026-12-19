@@ -246,8 +246,13 @@ impl Body for Sheets {
                 let first = sheet.rows;
                 sheet.rows = sheet.rows.saturating_add(sheet.row_repeat).min(MAX_ROWS);
                 if !sheet.row_hidden && !sheet.row.is_empty() {
+                    let copies = usize::try_from(sheet.rows - first).unwrap_or(usize::MAX);
+                    let text: usize = sheet.row.iter().map(|(_, text)| text.len()).sum();
+                    let expanded =
+                        |each: usize| each.checked_mul(copies).ok_or(ParseError::TooLarge);
+                    self.budget.cells(expanded(sheet.row.len())?)?;
+                    self.budget.text(expanded(text)?.saturating_sub(text))?;
                     for row in first..sheet.rows {
-                        self.budget.cells(sheet.row.len())?;
                         sheet.cells.extend(
                             sheet
                                 .row

@@ -350,6 +350,50 @@ fn rejects_sheets_past_the_cell_limit() {
     );
 }
 
+#[test]
+fn refuses_repeated_cells_whose_text_passes_the_limit() {
+    let cell = |repeat: &str, text: &str| {
+        format!(r#"<table:table-cell {repeat}><text:p>{text}</text:p></table:table-cell>"#)
+    };
+    let megabyte = "x".repeat(1 << 20);
+    let sheet = ods(
+        "",
+        &format!(
+            r#"<table:table table:name="Big"><table:table-row table:number-rows-repeated="300">{}</table:table-row></table:table>"#,
+            cell("", &megabyte)
+        ),
+    );
+    let columns = odt(
+        "",
+        &format!(
+            "<table:table><table:table-row>{}</table:table-row></table:table>",
+            cell(
+                r#"table:number-columns-repeated="1000""#,
+                &"x".repeat(300 << 10)
+            )
+        ),
+    );
+    let inner = format!(
+        "<table:table><table:table-row>{}</table:table-row></table:table>",
+        cell(
+            r#"table:number-columns-repeated="1000""#,
+            &"x".repeat(1 << 10)
+        )
+    );
+    let nested = odt(
+        "",
+        &format!(
+            r#"<table:table><table:table-row table:number-rows-repeated="300"><table:table-cell>{inner}</table:table-cell></table:table-row></table:table>"#
+        ),
+    );
+    for document in [sheet, columns, nested] {
+        let started = std::time::Instant::now();
+        let parsed = parse(&document, ParseOptions::default());
+        assert_eq!(parsed.map(|_| ()), Err(ParseError::TooLarge));
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    }
+}
+
 fn odp(styles: &str, common: &str, pages: &str) -> Vec<u8> {
     package(
         PRESENTATION,
