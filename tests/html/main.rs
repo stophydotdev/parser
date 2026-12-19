@@ -60,6 +60,39 @@ fn keeps_the_article_and_drops_page_furniture() {
     );
 }
 
+const LANDING: &str = r#"<!doctype html>
+<html><head><title>Rust Programming Language</title></head>
+<body>
+<nav><ul><li><a href="/install">Install</a></li><li><a href="/learn">Learn</a></li></ul></nav>
+<main>
+<header><div><h1>Rust</h1><h2>A language empowering everyone to build reliable and efficient software.</h2></div>
+<div><a class="button" href="/learn/get-started">Get Started</a><p><a href="/releases/latest">Version 1.100.1</a></p></div></header>
+<section><h2>Why Rust?</h2>
+<section><h3>Performance</h3><p>Rust is blazingly fast and memory-efficient: with no runtime or garbage collector, it can power performance-critical services, run on embedded devices, and easily integrate with other languages.</p></section>
+<section><h3>Reliability</h3><p>Rust's rich type system and ownership model guarantee memory-safety and thread-safety, enabling you to eliminate many classes of bugs at compile-time.</p></section>
+</section>
+</main>
+<footer><p>Maintained by the Rust Team. Copyright and trademark details.</p></footer>
+</body></html>"#;
+
+#[test]
+fn a_main_element_keeps_its_title_and_introduction() {
+    let options = ParseOptions {
+        base_url: Some("https://www.rust-lang.org/".into()),
+        ..ParseOptions::default()
+    };
+    let markdown = markdown(LANDING, options);
+    assert!(
+        markdown.starts_with(
+            "# Rust\n\n## A language empowering everyone to build reliable and efficient software.\n\n"
+        ),
+        "{markdown}"
+    );
+    assert!(markdown.contains("[Version 1.100.1](https://www.rust-lang.org/releases/latest)"));
+    assert!(markdown.contains("### Performance") && markdown.contains("### Reliability"));
+    assert!(!markdown.contains("Install") && !markdown.contains("Maintained by"));
+}
+
 #[test]
 fn renders_markdown_structure() {
     let html = r#"<html><body><div class="post-content">

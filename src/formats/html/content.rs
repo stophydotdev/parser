@@ -362,7 +362,14 @@ fn marks_body(document: &Document, roots: &[u32]) -> bool {
 fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) -> Selection {
     let junk = junk(document, stats, pass, kind, &[]);
     let scores = scores(document, stats, &junk);
-    let roots = match top_candidate(document, stats, &junk, &scores) {
+    let top = top_candidate(document, stats, &junk, &scores);
+    if let Some(selection) = top
+        .and_then(|top| main_around(document, &junk, top, kind))
+        .and_then(|main| area_selection(document, stats, main, Pass::Area, kind))
+    {
+        return selection;
+    }
+    let roots = match top {
         Some(top) => {
             let top = sectioned(document, stats, &junk, top);
             with_siblings(document, stats, &junk, &scores, top)
@@ -370,6 +377,30 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
         None => vec![0],
     };
     clean(document, stats, &junk, roots, pass, kind)
+}
+
+/// The `<main>` element, or `role="main"`, around a top candidate that the page did not mark
+/// as its body: the page says that element holds its content, so its title and introduction
+/// come with the scored block. On a page that is not an article, such as a landing page,
+/// that may be the top candidate itself.
+fn main_around(document: &Document, junk: &[bool], top: u32, kind: Kind) -> Option<u32> {
+    let nodes = &document.nodes;
+    if is_marked_body(&nodes[top as usize]) {
+        return None;
+    }
+    let mut ancestor = if kind.article {
+        nodes[top as usize].parent
+    } else {
+        top
+    };
+    while ancestor != 0 {
+        let node = nodes[ancestor as usize];
+        if (node.tag == Tag::Main || node.flags & ROLE_MAIN != 0) && !junk[ancestor as usize] {
+            return Some(ancestor);
+        }
+        ancestor = node.parent;
+    }
+    None
 }
 
 /// The article that the top candidate is one titled section of, so the article's title,
