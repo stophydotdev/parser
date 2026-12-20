@@ -3,8 +3,10 @@ use std::fmt::Write;
 use crate::ParseError;
 use crate::model::{Block, Cell, ListItem};
 
+/// Padding a ragged table writes rows times columns cells, so a table past this is refused.
 pub(crate) const MAX_TABLE_CELLS: usize = 1 << 22;
 
+/// Grids render as HTML tables so merged cells survive.
 pub(crate) fn markdown(blocks: &[Block]) -> Result<String, ParseError> {
     let mut output = String::new();
     for block in blocks {

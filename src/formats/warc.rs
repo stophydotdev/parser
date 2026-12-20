@@ -29,6 +29,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         }
         crate::stop::check(options.stop.as_ref())?;
         let Ok(body) = decode::body(record.block) else {
+            gathered.truncated = true;
             continue;
         };
         if !body

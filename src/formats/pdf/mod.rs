@@ -84,7 +84,8 @@ pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
 }
 
 /// Every thread reading pages opens its own copy, because pdf_oxide returns different text
-/// from run to run when threads share one document.
+/// from run to run when threads share one document. One piece of the pages reads the copy
+/// opened first, which no other thread touches until every page is read.
 fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()

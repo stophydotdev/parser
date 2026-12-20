@@ -126,7 +126,7 @@ class Document:
     chunks: tuple[Chunk, ...]       # empty unless `chunk_chars` is set
     attributes: tuple[Attributes, ...]  # one per `attributes` query
     entries: tuple[Entry, ...]      # the items of a feed or the addresses of a sitemap, up to 50,000
-    truncated: bool                 # a limit left part of the document out
+    truncated: bool                 # a limit, or an unreadable file in an archive, left part out
 
 class Page:
     number: int                     # the PDF page, page break, slide or sheet, counting from 1

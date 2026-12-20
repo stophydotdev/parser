@@ -3,6 +3,8 @@ use std::io::{Cursor, Write};
 use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 
+type File<'a> = (&'a str, &'a [u8]);
+
 fn markdown(bytes: &[u8]) -> Vec<String> {
     let document = parse(bytes, ParseOptions::default()).expect("document should convert");
     document
@@ -161,6 +163,38 @@ fn tar_archives_convert_like_zip_archives_and_gzip_files_convert_their_file() {
     let cut = &bytes[..512 + 10];
     assert_eq!(Format::detect(cut), Some(Format::Tar));
     assert!(markdown(cut).is_empty());
+}
+
+#[test]
+fn archives_say_when_they_left_a_file_out() {
+    let zipped = |files: &[File<'_>]| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let readme: File<'_> = ("readme.md", b"# Read me\n\nHello.");
+    let empty: File<'_> = (".keep", b"");
+    let blob: File<'_> = ("blob.bin", b"\0\x01\x02");
+    let nested = zipped(&[readme]);
+    let inner: File<'_> = ("inner.zip", &nested);
+    let broken: File<'_> = ("broken.pdf", b"%PDF-1.7\nnot really");
+    let cases: [(&[File<'_>], bool); 5] = [
+        (&[readme], false),
+        (&[readme, empty], false),
+        (&[readme, blob], true),
+        (&[readme, inner], true),
+        (&[readme, broken], true),
+    ];
+    for (files, truncated) in cases {
+        for bytes in [zipped(files), tar(files)] {
+            let document = parse(&bytes, ParseOptions::default()).expect("converts");
+            assert_eq!(document.pages.len(), 1, "{files:?}");
+            assert_eq!(document.truncated, truncated, "{files:?}");
+        }
+    }
 }
 
 #[test]
