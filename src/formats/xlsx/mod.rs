@@ -99,7 +99,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 },
             );
         }
-        Ok(Page::new(number, render::markdown(&blocks)))
+        Ok(Page::new(number, render::markdown(&blocks)?))
     };
     let parallel = worth_threads(&package, pages.clone().map(|number| sheets[number - 1].1))
         .then(|| in_parallel(&package, &budget, &pages, &convert))

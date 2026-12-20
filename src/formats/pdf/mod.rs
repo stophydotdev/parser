@@ -6,6 +6,8 @@ mod page;
 mod scan;
 mod tables;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
@@ -37,13 +39,20 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     } else {
         let pages = *pages.start()..*pages.end() + 1;
         let per_copy = pages.len().div_ceil(rayon::current_num_threads());
+        let claimed = AtomicBool::new(false);
         pages
             .into_par_iter()
             .with_min_len(per_copy)
             .map_init(
-                || open(pdf),
+                || {
+                    if claimed.swap(true, Ordering::Relaxed) {
+                        open(pdf).map(Some)
+                    } else {
+                        Ok(None)
+                    }
+                },
                 |copy, number| match copy {
-                    Ok(copy) => read(copy, number),
+                    Ok(copy) => read(copy.as_ref().unwrap_or(&document), number),
                     Err(_) => Err(ParseError::PageFailed { page: number }),
                 },
             )
@@ -59,7 +68,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
             let headings = headings::detect(&lines, &fonts, bounds);
             let mut page = Page::new(
                 number,
-                render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+                render::markdown(&blocks::blocks(&lines, &tables, &headings))?,
             );
             page.ocr = ocr;
             Ok(page)

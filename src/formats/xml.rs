@@ -93,7 +93,7 @@ mod tests {
         let xml = br#"<?xml version="1.0"?><!-- c --><catalog><book id="1"><title>Rain &amp; *sun*</title><year>2024</year></book><book><title>Snow</title></book></catalog>"#;
         assert!(detect(xml));
         assert_eq!(
-            render::markdown(&blocks(xml)),
+            render::markdown(&blocks(xml)).unwrap(),
             "title: Rain & \\*sun\\*\nyear: 2024\ntitle: Snow"
         );
         assert!(!detect(b"plain words"));

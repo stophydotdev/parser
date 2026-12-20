@@ -1,6 +1,6 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
@@ -53,6 +53,24 @@ fn text_formats_convert() {
 }
 
 #[test]
+fn bracket_heavy_lines_list_links_in_linear_time_and_stack() {
+    let escaped_images = (0..40).fold("x".to_owned(), |inner, _| format!("\\![{inner}](b)"));
+    let cases = [
+        (format!("# T\n\n{}", "[".repeat(200_000)), 0),
+        (format!("# T\n\n{}", "[a](".repeat(50_000)), 0),
+        (
+            format!("# T\n\n{}x{}", "[".repeat(100_000), "](u)".repeat(100_000)),
+            1,
+        ),
+        (format!("# T\n\n[{escaped_images}](u)"), 1),
+    ];
+    for (input, links) in cases {
+        let document = parse(input.as_bytes(), ParseOptions::default()).expect("converts");
+        assert_eq!(document.links.len(), links);
+    }
+}
+
+#[test]
 fn archives_convert_each_document_in_order() {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in [
@@ -73,6 +91,27 @@ fn archives_convert_each_document_in_order() {
             "# data.csv\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |",
         ]
     );
+}
+
+#[test]
+fn archives_refuse_a_file_past_a_safety_limit_instead_of_leaving_it_out() {
+    let deep = format!("{{\\rtf1 {}", "{".repeat(5000));
+    let files: [(&str, &[u8]); 2] = [
+        ("notes/readme.md", b"# Read me\n\nHello."),
+        ("deep.rtf", deep.as_bytes()),
+    ];
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    let zipped = zip.finish().unwrap().into_inner();
+    for bytes in [zipped, tar(&files)] {
+        assert_eq!(
+            parse(&bytes, ParseOptions::default()),
+            Err(ParseError::TooLarge)
+        );
+    }
 }
 
 fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {

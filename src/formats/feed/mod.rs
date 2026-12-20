@@ -37,7 +37,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     };
     extracted
         .pages
-        .push(Page::new(1, render::markdown(&blocks)));
+        .push(Page::new(1, render::markdown(&blocks)?));
     Ok(extracted)
 }
 

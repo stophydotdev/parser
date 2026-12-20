@@ -295,8 +295,10 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
     let listing = listing::find(document, stats);
     let as_listing = |listing| area_selection(document, stats, listing, Pass::Listing, kind);
     let mut best: Option<(u32, Selection)> = None;
+    let mut working = Vec::with_capacity(stats.len());
     for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
-        let mut working = stats.to_vec();
+        working.clear();
+        working.extend_from_slice(stats);
         let selection = select_with(document, &mut working, pass, kind);
         let length: u32 = selection
             .roots

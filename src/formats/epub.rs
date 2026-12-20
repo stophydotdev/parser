@@ -36,7 +36,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
             let path = chapters.get(number - 1).ok_or(ParseError::InvalidEpub)?;
             let xhtml = part(&mut archive, path, &remaining)?;
             let blocks = html::fragment(&decode::html_text(&xhtml, None))?;
-            Ok(Page::new(number, render::markdown(&blocks)))
+            Ok(Page::new(number, render::markdown(&blocks)?))
         })
         .collect::<Result<Vec<_>, ParseError>>()?;
     let mut document = Document::new(chapters.len(), pages);

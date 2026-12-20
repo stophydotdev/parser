@@ -6,6 +6,7 @@ mod content;
 mod css;
 mod forum;
 mod kind;
+mod line_start;
 mod links;
 mod listing;
 mod markdown;
@@ -148,7 +149,7 @@ pub(super) fn extract(
         base,
         markdown::Headings::DropEmpty,
         images,
-    ));
+    )?)?;
     budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
     page.render = render;
@@ -196,14 +197,14 @@ fn tree_bytes(document: &parse::Document) -> usize {
 pub(super) fn fragment(html: &str) -> Result<Vec<Block>, ParseError> {
     let document = parse::parse(html, false)?;
     let selection = content::Selection::whole(&document);
-    Ok(markdown::blocks(
+    markdown::blocks(
         &document,
         &selection.roots,
         &selection.removed,
         None,
         markdown::Headings::Keep,
         Images::Link,
-    ))
+    )
 }
 
 /// The visible text of an HTML fragment on one line.

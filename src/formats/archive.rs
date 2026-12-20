@@ -88,9 +88,12 @@ impl Gathered {
         };
         let document = match super::read(&body.bytes, body.content_type, options) {
             Ok(document) => document,
-            Err(error @ (ParseError::InvalidSelector { .. } | ParseError::Stopped)) => {
-                return Err(error);
-            }
+            Err(
+                error @ (ParseError::InvalidSelector { .. }
+                | ParseError::Stopped
+                | ParseError::TooLarge
+                | ParseError::OutputTooLarge { .. }),
+            ) => return Err(error),
             Err(_) => return Ok(()),
         };
         self.truncated |= document.truncated;

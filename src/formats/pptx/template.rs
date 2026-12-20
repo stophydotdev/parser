@@ -132,7 +132,7 @@ fn template(package: &mut Package, name: &str, layout: bool) -> Result<Template,
         }
         if !blocks.is_empty() {
             weight = weight.saturating_add(
-                (render::markdown(&blocks).len() + blocks.len() * size_of::<Block>()) as u64,
+                (render::markdown(&blocks)?.len() + blocks.len() * size_of::<Block>()) as u64,
             );
             text.push((rect, blocks));
         }
