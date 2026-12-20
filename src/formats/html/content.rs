@@ -46,10 +46,12 @@ pub(super) struct Stat {
     /// Characters inside `<blockquote>`, such as an embedded post.
     quoted: u32,
     has_blocks: bool,
+    has_example: bool,
 }
 
 impl Stat {
     fn add(&mut self, other: &Self) {
+        self.has_example |= other.has_example;
         self.chars += other.chars;
         self.links += other.links;
         self.anchors = self.anchors.saturating_add(other.anchors);
@@ -134,6 +136,8 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
             Tag::Div if !stat.has_blocks && stat.chars > 0 => {
                 stat.paragraphs = stat.paragraphs.saturating_add(1);
             }
+            Tag::Table => stat.has_example |= is_data_table(document, index as u32),
+            Tag::Pre | Tag::Code | Tag::Figure => stat.has_example = true,
             Tag::Img => stat.images = stat.images.saturating_add(1),
             Tag::Li => stat.items = stat.items.saturating_add(1),
             Tag::Input => stat.inputs = stat.inputs.saturating_add(1),
@@ -224,13 +228,8 @@ fn is_prose(stat: &Stat) -> bool {
     stat.paragraphs >= 2 && stat.link_density() <= PROSE_LINKED
 }
 
-/// Whether `index` is a `<header>` inside an article, main element or section: the header of
-/// that element, such as its title and byline, rather than the page's banner.
-fn heads_section(document: &Document, index: u32) -> bool {
+fn belongs_to_section(document: &Document, index: u32) -> bool {
     let nodes = &document.nodes;
-    if nodes[index as usize].tag != Tag::Header {
-        return false;
-    }
     let mut ancestor = nodes[index as usize].parent;
     while ancestor != 0 {
         if matches!(
@@ -505,9 +504,15 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
                     || (holds_title[index] && is_prose(&stats[index])))))
             || by_page;
         let holds_prose = pass.is_area() && node.tag == Tag::Form && stats[index].paragraphs > 0;
+        let embedded = (node.tag == Tag::Header
+            || (node.tag == Tag::Aside
+                && node.flags & JUNK == 0
+                && stats[index].has_example
+                && stats[index].link_density() <= PROSE_LINKED))
+            && belongs_to_section(document, index as u32);
         let marked = titled[index]
             || by_class
-            || (is_chrome_tag(node.tag) && !holds_prose && !heads_section(document, index as u32))
+            || (is_chrome_tag(node.tag) && !holds_prose && !embedded)
             || node.flags & ROLE_CHROME != 0;
         let holds_page = stats[index].chars as f32 > 0.5 * total;
         junk[index] =
@@ -859,7 +864,13 @@ fn clean(
             continue;
         }
         for &(index, in_data_table) in kept.iter().rev() {
-            if in_data_table || is_titled_prose(document, stats, index) {
+            if in_data_table
+                || is_titled_prose(document, stats, index)
+                || (nodes[index as usize].tag == Tag::Section
+                    && title(document, index).is_some()
+                    && stats[index as usize].chars > stats[index as usize].headings
+                    && stats[index as usize].link_density() <= LINKED)
+            {
                 continue;
             }
             let node = nodes[index as usize];

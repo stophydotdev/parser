@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
-use super::parse::{Document, parse};
+use super::parse::{DROPPED, Document, HIDDEN, SPACE, parse};
 use super::references::is_followable;
 use super::tag::Tag;
 use super::url;
-use crate::ParseError;
+use crate::{PageLink, PageReferences, ParseError};
 
 /// Every `<a href>` and `<area href>` on a web page, for following links as a crawler does,
 /// whether or not they are in the main content. Each comes back once, in page order, resolved
@@ -12,7 +12,7 @@ use crate::ParseError;
 /// the page and `javascript:` links are left out. Raw HTTP responses and compressed bodies are
 /// decoded first.
 pub fn page_links(bytes: &[u8], base_url: Option<&str>) -> Result<Vec<String>, ParseError> {
-    addresses(bytes, base_url, |tag| matches!(tag, Tag::A | Tag::Area))
+    addresses(bytes, base_url, is_link)
 }
 
 /// Every image on a web page, whether or not it is in the main content: the source the
@@ -32,25 +32,80 @@ fn addresses(
     let html = crate::decode::html_text(&body.bytes, body.content_type);
     let document = parse(&html, false)?;
     let base = base(&document, base_url);
-    let mut seen = HashSet::new();
-    let mut addresses = Vec::new();
-    for node in &document.nodes {
-        if !wanted(node.tag) {
+    Ok(unique(&document, base.as_deref(), wanted)
+        .map(|(_, url)| url)
+        .collect())
+}
+
+fn is_link(tag: Tag) -> bool {
+    matches!(tag, Tag::A | Tag::Area)
+}
+
+pub(super) fn references(document: &Document, base: Option<&str>) -> PageReferences {
+    let links = unique(document, base, is_link)
+        .map(|(index, url)| PageLink {
+            url,
+            text: anchor_text(document, index),
+            rel: document.str(document.nodes[index].label).to_owned(),
+        })
+        .collect();
+    let images = unique(document, base, |tag| tag == Tag::Img)
+        .map(|(_, url)| url)
+        .collect();
+    PageReferences { links, images }
+}
+
+fn anchor_text(document: &Document, index: usize) -> String {
+    let mut text = String::new();
+    let mut at = index + 1;
+    while at < document.nodes[index].end as usize {
+        let node = document.nodes[at];
+        if node.flags & (HIDDEN | DROPPED) != 0 || node.tag == Tag::A {
+            at = node.end as usize;
             continue;
         }
-        let value = document.str(node.value).trim();
-        if !is_followable(value) {
-            continue;
+        match node.tag {
+            Tag::Text if node.flags & SPACE == 0 => text.push_str(document.str(node.value)),
+            Tag::Img => text.push_str(document.str(node.label)),
+            Tag::Text | Tag::Br => text.push(' '),
+            _ => {}
         }
-        let mut address = url::resolve(base.as_deref(), value);
-        if let Some(fragment) = address.find('#') {
-            address.truncate(fragment);
-        }
-        if is_followable(&address) && seen.insert(address.clone()) {
-            addresses.push(address);
-        }
+        at += 1;
     }
-    Ok(addresses)
+    let mut collapsed = String::new();
+    for word in text.split_whitespace() {
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        collapsed.push_str(word);
+    }
+    collapsed
+}
+
+fn unique(
+    document: &Document,
+    base: Option<&str>,
+    wanted: impl Fn(Tag) -> bool,
+) -> impl Iterator<Item = (usize, String)> {
+    let mut seen = HashSet::new();
+    document
+        .nodes
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, node)| {
+            if !wanted(node.tag) {
+                return None;
+            }
+            let value = document.str(node.value).trim();
+            if !is_followable(value) {
+                return None;
+            }
+            let mut address = url::resolve(base, value);
+            if let Some(fragment) = address.find('#') {
+                address.truncate(fragment);
+            }
+            (is_followable(&address) && seen.insert(address.clone())).then_some((index, address))
+        })
 }
 
 /// The bytes a base address may add across a page's links, images and head tags. Each

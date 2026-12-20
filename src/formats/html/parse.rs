@@ -43,7 +43,7 @@ pub(super) struct Node {
     pub end: u32,
     /// Text of a text node, `href` of a link, or `src` of an image.
     pub value: Span,
-    /// `alt` of an image, or the language of a code block.
+    /// Image `alt`, link `rel`, or code language.
     pub label: Span,
     name: u32,
     /// A hash of the `class` value's words, so elements styled alike compare equal.
@@ -87,6 +87,7 @@ pub(super) struct Document {
     pub json_ld: Vec<Span>,
     /// Whether the page has a `<script>` that runs, rather than one that holds data.
     pub scripts: bool,
+    pub app_shell: bool,
     /// `itemtype` of each microdata item that is not a property of another, in document order.
     pub item_types: Vec<Span>,
     /// Each node's attributes as a range of [`Document::attributes`], recorded only when
@@ -151,6 +152,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Result<Document, Par
             alternates: Vec::new(),
             json_ld: Vec::new(),
             scripts: false,
+            app_shell: false,
             item_types: Vec::new(),
             attribute_ranges: Vec::new(),
             attributes: Vec::new(),
@@ -407,11 +409,18 @@ impl Parser<'_> {
     /// Keeps a JSON-LD script's data, notes a script that runs, and skips past either.
     fn script(&mut self, at: usize, name: &[u8], attributes: &Attributes) -> usize {
         let kind = attributes.kind.map(|(start, end)| &self.src[start..end]);
-        if !kind.is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/ld+json")) {
-            self.document.scripts |= kind.is_none_or(runs);
-            return self.skip_raw(at, name);
-        }
         let (content, resume) = self.raw_end(at, name);
+        if !kind.is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/ld+json")) {
+            if kind.is_none_or(runs) {
+                self.document.scripts = true;
+                self.document.app_shell |= content - at >= 16 * 1024
+                    || attributes.src.is_some_and(|(start, end)| {
+                        kind.is_some_and(|k| k.eq_ignore_ascii_case(b"module"))
+                            || memmem::find(&self.src[start..end], b"bundle.js").is_some()
+                    });
+            }
+            return resume;
+        }
         if self.document.json_ld.len() < MAX_HEAD_TAGS {
             let from = self.document.text.len() as u32;
             self.document.text.push_str(&self.html[at..content]);
@@ -706,6 +715,14 @@ impl Parser<'_> {
             _ => {}
         }
         let parent = self.top();
+        self.document.app_shell |= tag == Tag::Noscript
+            || (tag == Tag::Div
+                && attributes.id.is_some_and(|(start, end)| {
+                    matches!(
+                        &self.src[start..end],
+                        b"root" | b"app" | b"__next" | b"__nuxt"
+                    )
+                }));
         let mut flags = attributes.flags(self.src, tag);
         if tag.is_hidden_content()
             && !(tag == Tag::Button && self.in_scope(Tag::is_heading, Tag::is_scope).is_some())
@@ -772,7 +789,10 @@ impl Parser<'_> {
                 let href = attributes
                     .href
                     .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
-                (href, Span::default())
+                let rel = attributes
+                    .rel
+                    .map_or_else(Span::default, |(start, end)| self.decoded(start, end, true));
+                (href, rel)
             }
             Tag::Img => {
                 let inline = |&(start, end): &(usize, usize)| {

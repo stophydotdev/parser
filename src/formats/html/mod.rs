@@ -130,11 +130,6 @@ pub(super) fn extract(
     let recovered = (!readable && include.is_empty())
         .then(|| recovered::article(&items))
         .flatten();
-    let render = if !readable && recovered.is_none() && document.scripts {
-        Render::Needed
-    } else {
-        Render::NotNeeded
-    };
     let recovered = recovered
         .map(|html| parse::parse(&html, false))
         .transpose()?;
@@ -152,7 +147,13 @@ pub(super) fn extract(
     )?)?;
     budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
-    page.render = render;
+    let short_shell = document.app_shell
+        && include.is_empty()
+        && exclude.is_empty()
+        && page.markdown.chars().nth(32).is_none();
+    if recovered.is_none() && ((!readable && document.scripts) || short_shell) {
+        page.render = Render::Needed;
+    }
     if formats.contains(&OutputFormat::Html) {
         let cleaned = clean::html(source, &selection, base);
         budget.check(page.markdown.len() + cleaned.len())?;
@@ -164,6 +165,9 @@ pub(super) fn extract(
         page.raw_html = Some(html.into_owned());
     }
     let mut extracted = Document::new(1, vec![page]);
+    if formats.contains(&OutputFormat::PageReferences) {
+        extracted.page_references = Some(links::references(&document, base));
+    }
     extracted.metadata = metadata;
     extracted.attributes = found;
     Ok(extracted)

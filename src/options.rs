@@ -97,7 +97,7 @@ impl Default for ParseOptions {
 
 /// A result to return, by the name the Stophy API gives it. With the
 /// `serialization` feature, it reads from that name: `"markdown"`, `"html"`, `"rawHtml"`,
-/// `"links"` or `"images"`.
+/// `"links"`, `"images"` or `"pageReferences"`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Deserialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
@@ -114,4 +114,6 @@ pub enum OutputFormat {
     Links,
     /// [`Document::images`], always returned.
     Images,
+    /// Collect the entire HTML page's links and images in [`crate::Document::page_references`].
+    PageReferences,
 }

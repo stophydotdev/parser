@@ -44,7 +44,12 @@ pub(super) fn heading_controls(document: &Document, stats: &[Stat], wrapper: u32
     let mut controls = Vec::new();
     for child in children {
         let stat = stats[child as usize];
-        if stat.chars > CONTROL_CHARS || stat.links == 0 || stat.chars - stat.links > 2 {
+        let links = u32::from(stat.anchors);
+        if links > 2
+            || stat.links == 0
+            || stat.chars > CONTROL_CHARS * links
+            || stat.chars - stat.links > links + 1
+        {
             return Vec::new();
         }
         controls.push(child);
