@@ -45,7 +45,10 @@ pub(super) fn heading_controls(document: &Document, stats: &[Stat], wrapper: u32
     for child in children {
         let stat = stats[child as usize];
         let links = u32::from(stat.anchors);
-        if links > 2
+        if matches!(
+            document.nodes[child as usize].tag,
+            Tag::Ul | Tag::Ol | Tag::Dl
+        ) || links > 2
             || stat.links == 0
             || stat.chars > CONTROL_CHARS * links
             || stat.chars - stat.links > links + 1

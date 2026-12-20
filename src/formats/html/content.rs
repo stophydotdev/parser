@@ -652,6 +652,8 @@ fn top_candidate(
     }
 
     while nodes[top as usize].parent != 0
+        && !(nodes[top as usize].tag == Tag::Article
+            && nodes[nodes[top as usize].parent as usize].tag == Tag::Main)
         && element_children(document, nodes[top as usize].parent).count() == 1
     {
         top = nodes[top as usize].parent;
@@ -890,6 +892,10 @@ fn clean(
         if pass == Pass::Bare {
             continue;
         }
+        if pass.is_area() {
+            area::tidy(document, stats, &mut removed, root);
+            continue;
+        }
         for &(index, in_data_table) in kept.iter().rev() {
             if in_data_table {
                 continue;
@@ -903,7 +909,7 @@ fn clean(
                 if substantial {
                     continue;
                 }
-            } else if pass.is_area() || is_titled_prose(document, stats, index) {
+            } else if is_titled_prose(document, stats, index) {
                 continue;
             }
             let paragraph = node.tag == Tag::P || (node.tag == Tag::Div && !stat.has_blocks);
@@ -926,10 +932,6 @@ fn clean(
             if drop {
                 remove(document, stats, &mut removed, index);
             }
-        }
-        if pass.is_area() {
-            area::tidy(document, stats, &mut removed, root);
-            continue;
         }
         let mut index = root + 1;
         while index < end {

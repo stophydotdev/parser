@@ -72,3 +72,35 @@ fn titled_sections_still_need_substance() {
         assert_eq!(article(&section, "").contains("Topic"), keep, "{section}");
     }
 }
+
+#[test]
+fn product_sections_keep_photos_and_size_links() {
+    for (section, expected) in [
+        (
+            r#"<section class="media"><h2>Photos</h2><p>Front and side views.</p></section>"#,
+            &["## Photos", "Front and side views."][..],
+        ),
+        (
+            r#"<section><h2>Sizes</h2><ul><li><a href="/s">Small</a></li><li><a href="/m">Medium</a></li></ul></section>"#,
+            &[
+                "## Sizes",
+                "[Small](https://shop.example/s)",
+                "[Medium](https://shop.example/m)",
+            ][..],
+        ),
+    ] {
+        let html = format!(
+            "<body><main><h1>Leather Boot</h1><p>Full-grain leather boot built for all-day comfort.</p>{section}</main></body>"
+        );
+        let text = markdown(
+            &html,
+            ParseOptions {
+                base_url: Some("https://shop.example/products/boot".into()),
+                ..Default::default()
+            },
+        );
+        for part in expected {
+            assert!(text.contains(part), "{part} missing from {text}");
+        }
+    }
+}
