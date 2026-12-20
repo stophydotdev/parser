@@ -59,7 +59,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
             let headings = headings::detect(&lines, &fonts, bounds);
             let mut page = Page::new(
                 number,
-                render::markdown(&blocks::blocks(&lines, &tables, &headings)),
+                render::markdown(&blocks::blocks(&lines, &tables, &headings))?,
             );
             page.ocr = ocr;
             Ok(page)

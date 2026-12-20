@@ -104,12 +104,12 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         .into_par_iter()
         .flatten()
         .map(|slide| {
-            Page::new(
+            Ok(Page::new(
                 slide.number,
-                render::markdown(&compose(&slide, template::layers(&slide, &templates), size)),
-            )
+                render::markdown(&compose(&slide, template::layers(&slide, &templates), size))?,
+            ))
         })
-        .collect();
+        .collect::<Result<_, ParseError>>()?;
     Ok(Document::new(total_pages, pages))
 }
 

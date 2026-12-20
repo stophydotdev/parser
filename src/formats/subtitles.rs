@@ -64,12 +64,12 @@ mod tests {
         let srt = b"1\r\n00:00:01,500 --> 00:00:03,000\r\nHello <i>there</i>,\r\nfriend.\r\n\r\n2\r\n00:01:02,000 --> 00:01:04,000\r\n*Music*\r\n";
         assert!(detect(srt));
         assert_eq!(
-            render::markdown(&blocks(srt)),
+            render::markdown(&blocks(srt)).unwrap(),
             "**00:00:01** Hello there, friend.\n\n**00:01:02** \\*Music\\*"
         );
         let vtt = b"WEBVTT\n\nNOTE skip me\n\nintro\n00:00.000 --> 00:02.000 align:start\n<v Ana>Hi</v>\n";
         assert!(detect(vtt));
-        assert_eq!(render::markdown(&blocks(vtt)), "**00:00** Hi");
+        assert_eq!(render::markdown(&blocks(vtt)).unwrap(), "**00:00** Hi");
         assert!(!detect(b"1\n2\n3\n"));
     }
 }

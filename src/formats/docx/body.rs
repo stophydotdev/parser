@@ -121,7 +121,7 @@ pub(super) fn notes(xml: &str, part: Part<'_>) -> Result<HashMap<String, String>
                 parser.content(&mut out, element.local_name().as_ref())?;
                 let separator = attr(&element, "type").is_some_and(|kind| kind != "normal");
                 if let Some(id) = attr(&element, "id").filter(|_| !separator) {
-                    notes.insert(id.into_owned(), note(out.marks));
+                    notes.insert(id.into_owned(), note(out.marks)?);
                 }
             }
             Event::Eof => return Ok(notes),

@@ -114,6 +114,7 @@ struct Table {
 
 struct Row {
     cells: Vec<Vec<Block>>,
+    text: usize,
     repeat: u32,
 }
 
@@ -501,6 +502,7 @@ impl Flow {
             }
             "table:table-row" => Some(Frame::Row(Row {
                 cells: Vec::new(),
+                text: 0,
                 repeat: repeat("table:number-rows-repeated"),
             })),
             "table:table-cell" => Some(Frame::Cell(Cell {
@@ -717,7 +719,7 @@ impl Body for Flow {
             }
             Frame::Citation(text) => self.cite(&text),
             Frame::Note(note) => {
-                let text = flatten(&note.body.finish());
+                let text = flatten(&note.body.finish())?;
                 if !note.label.is_empty() && !text.is_empty() {
                     self.budget.text(text.len())?;
                     let definition = Block::Paragraph(format!("[^{}]: {text}", note.label));
@@ -745,8 +747,13 @@ impl Body for Flow {
                     .rev()
                     .find(|frame| matches!(frame, Frame::Table(_)))
                 {
+                    let copies = row.repeat as usize;
+                    let expanded =
+                        |each: usize| each.checked_mul(copies).ok_or(ParseError::TooLarge);
+                    self.budget.cells(expanded(row.cells.len())?)?;
+                    self.budget
+                        .text(expanded(row.text)?.saturating_sub(row.text))?;
                     for _ in 0..row.repeat {
-                        self.budget.cells(row.cells.len())?;
                         table.rows.push(row.cells.clone());
                     }
                 }
@@ -754,6 +761,11 @@ impl Body for Flow {
             Frame::Cell(cell) => {
                 if let Some(Frame::Row(row)) = self.stack.last_mut() {
                     let blocks = cell.sink.finish();
+                    let copies = cell.repeat as usize;
+                    let text = flatten(&blocks)?.len();
+                    let expanded = text.checked_mul(copies).ok_or(ParseError::TooLarge)?;
+                    self.budget.text(expanded.saturating_sub(text))?;
+                    row.text = row.text.saturating_add(expanded);
                     for _ in 1..cell.repeat {
                         row.cells.push(blocks.clone());
                     }
@@ -761,7 +773,7 @@ impl Body for Flow {
                 }
             }
             Frame::Table(table) => {
-                for block in table_blocks(table.rows) {
+                for block in table_blocks(table.rows)? {
                     self.place(block);
                 }
                 if table.break_after && self.at_root() {
@@ -1000,11 +1012,11 @@ fn number(
     )))
 }
 
-fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
+fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Result<Vec<Block>, ParseError> {
     let grid: Vec<Vec<String>> = rows
         .iter()
         .map(|row| row.iter().map(|cell| flatten(cell)).collect())
-        .collect();
+        .collect::<Result<_, ParseError>>()?;
     let columns = grid.iter().map(Vec::len).max().unwrap_or(0);
     let mut used: Vec<usize> = (0..columns)
         .filter(|&column| {
@@ -1022,12 +1034,12 @@ fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
             .flat_map(|row| row.iter())
             .all(|text| text.chars().count() <= 100);
     match used.len() {
-        0 => return Vec::new(),
-        1 if columns < 2 || !form => return rows.into_iter().flatten().flatten().collect(),
+        0 => return Ok(Vec::new()),
+        1 if columns < 2 || !form => return Ok(rows.into_iter().flatten().flatten().collect()),
         1 => used = (0..columns).collect(),
         _ => {}
     }
-    vec![Block::Table(
+    Ok(vec![Block::Table(
         filled
             .into_iter()
             .map(|row| {
@@ -1036,10 +1048,10 @@ fn table_blocks(rows: Vec<Vec<Vec<Block>>>) -> Vec<Block> {
                     .collect()
             })
             .collect(),
-    )]
+    )])
 }
 
-fn flatten(blocks: &[Block]) -> String {
+fn flatten(blocks: &[Block]) -> Result<String, ParseError> {
     let mut parts: Vec<String> = Vec::new();
     for block in blocks {
         match block {
@@ -1055,7 +1067,7 @@ fn flatten(blocks: &[Block]) -> String {
                     .filter(|text| !text.is_empty()),
             ),
             block => parts.extend(
-                render::markdown(std::slice::from_ref(block))
+                render::markdown(std::slice::from_ref(block))?
                     .lines()
                     .map(str::trim)
                     .filter(|line| !line.is_empty())
@@ -1063,5 +1075,5 @@ fn flatten(blocks: &[Block]) -> String {
             ),
         }
     }
-    parts.join(" ")
+    Ok(parts.join(" "))
 }

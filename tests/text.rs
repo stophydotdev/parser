@@ -1,7 +1,9 @@
 use std::io::{Cursor, Write};
 
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 use zip::write::SimpleFileOptions;
+
+type File<'a> = (&'a str, &'a [u8]);
 
 fn markdown(bytes: &[u8]) -> Vec<String> {
     let document = parse(bytes, ParseOptions::default()).expect("document should convert");
@@ -53,6 +55,24 @@ fn text_formats_convert() {
 }
 
 #[test]
+fn bracket_heavy_lines_list_links_in_linear_time_and_stack() {
+    let escaped_images = (0..40).fold("x".to_owned(), |inner, _| format!("\\![{inner}](b)"));
+    let cases = [
+        (format!("# T\n\n{}", "[".repeat(200_000)), 0),
+        (format!("# T\n\n{}", "[a](".repeat(50_000)), 0),
+        (
+            format!("# T\n\n{}x{}", "[".repeat(100_000), "](u)".repeat(100_000)),
+            1,
+        ),
+        (format!("# T\n\n[{escaped_images}](u)"), 1),
+    ];
+    for (input, links) in cases {
+        let document = parse(input.as_bytes(), ParseOptions::default()).expect("converts");
+        assert_eq!(document.links.len(), links);
+    }
+}
+
+#[test]
 fn archives_convert_each_document_in_order() {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in [
@@ -73,6 +93,27 @@ fn archives_convert_each_document_in_order() {
             "# data.csv\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 5 | 6 |",
         ]
     );
+}
+
+#[test]
+fn archives_refuse_a_file_past_a_safety_limit_instead_of_leaving_it_out() {
+    let deep = format!("{{\\rtf1 {}", "{".repeat(5000));
+    let files: [(&str, &[u8]); 2] = [
+        ("notes/readme.md", b"# Read me\n\nHello."),
+        ("deep.rtf", deep.as_bytes()),
+    ];
+    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, data) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(data).unwrap();
+    }
+    let zipped = zip.finish().unwrap().into_inner();
+    for bytes in [zipped, tar(&files)] {
+        assert_eq!(
+            parse(&bytes, ParseOptions::default()),
+            Err(ParseError::TooLarge)
+        );
+    }
 }
 
 fn tar(files: &[(&str, &[u8])]) -> Vec<u8> {
@@ -122,6 +163,38 @@ fn tar_archives_convert_like_zip_archives_and_gzip_files_convert_their_file() {
     let cut = &bytes[..512 + 10];
     assert_eq!(Format::detect(cut), Some(Format::Tar));
     assert!(markdown(cut).is_empty());
+}
+
+#[test]
+fn archives_say_when_they_left_a_file_out() {
+    let zipped = |files: &[File<'_>]| {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, data) in files {
+            zip.start_file(*name, SimpleFileOptions::default()).unwrap();
+            zip.write_all(data).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    };
+    let readme: File<'_> = ("readme.md", b"# Read me\n\nHello.");
+    let empty: File<'_> = (".keep", b"");
+    let blob: File<'_> = ("blob.bin", b"\0\x01\x02");
+    let nested = zipped(&[readme]);
+    let inner: File<'_> = ("inner.zip", &nested);
+    let broken: File<'_> = ("broken.pdf", b"%PDF-1.7\nnot really");
+    let cases: [(&[File<'_>], bool); 5] = [
+        (&[readme], false),
+        (&[readme, empty], false),
+        (&[readme, blob], true),
+        (&[readme, inner], true),
+        (&[readme, broken], true),
+    ];
+    for (files, truncated) in cases {
+        for bytes in [zipped(files), tar(files)] {
+            let document = parse(&bytes, ParseOptions::default()).expect("converts");
+            assert_eq!(document.pages.len(), 1, "{files:?}");
+            assert_eq!(document.truncated, truncated, "{files:?}");
+        }
+    }
 }
 
 #[test]

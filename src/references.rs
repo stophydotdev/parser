@@ -2,8 +2,11 @@ use std::collections::HashSet;
 
 use crate::{Image, Link, Page};
 
+const MAX_NESTING: usize = 16;
+
 pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
     let mut found = Found::default();
+    let mut brackets = Brackets::default();
     for page in pages {
         let mut fence: Option<&str> = None;
         for line in page.markdown.lines() {
@@ -11,13 +14,66 @@ pub(crate) fn references(pages: &[Page]) -> (Vec<Link>, Vec<Image>) {
             let ticks = &trimmed[..trimmed.len() - trimmed.trim_start_matches('`').len()];
             match fence {
                 Some(open) if ticks.len() >= open.len() => fence = None,
-                Some(_) => {}
                 None if ticks.len() >= 3 => fence = Some(ticks),
-                None => found.scan(line),
+                None if line.contains('[') => {
+                    brackets.index(line);
+                    found.scan(line, &brackets);
+                }
+                _ => {}
             }
         }
     }
     (found.links, found.images)
+}
+
+#[derive(Default)]
+struct Brackets {
+    line: usize,
+    open: Vec<usize>,
+    closes: Vec<(usize, usize)>,
+    parens: Vec<usize>,
+}
+
+impl Brackets {
+    fn index(&mut self, line: &str) {
+        self.line = line.as_ptr().addr();
+        self.open.clear();
+        self.closes.clear();
+        self.parens.clear();
+        let mut chars = line.char_indices();
+        while let Some((at, ch)) = chars.next() {
+            match ch {
+                '\\' => {
+                    if let Some((escaped, ')')) = chars.next() {
+                        self.parens.push(escaped);
+                    }
+                }
+                '[' => self.open.push(at),
+                ']' => self.closes.extend(self.open.pop().map(|from| (from, at))),
+                ')' => self.parens.push(at),
+                _ => {}
+            }
+        }
+        self.closes.sort_unstable();
+    }
+
+    fn split<'t>(&self, from: &'t str) -> Option<(&'t str, &'t str, &'t str)> {
+        let open = from.as_ptr().addr().checked_sub(self.line)?;
+        let found = self
+            .closes
+            .binary_search_by_key(&open, |&(at, _)| at)
+            .ok()?;
+        let close = self.closes[found].1 - open;
+        let destination = from.get(close + 1..)?.strip_prefix('(')?;
+        let start = open + close + 2;
+        let paren = self.parens[self.parens.partition_point(|&at| at < start)..].first()?;
+        let end = paren - start;
+        Some((
+            &from[1..close],
+            destination.get(..end)?,
+            destination.get(end + 1..)?,
+        ))
+    }
 }
 
 #[derive(Default)]
@@ -26,10 +82,11 @@ struct Found {
     images: Vec<Image>,
     seen_links: HashSet<String>,
     seen_images: HashSet<String>,
+    depth: usize,
 }
 
 impl Found {
-    fn scan(&mut self, text: &str) {
+    fn scan(&mut self, text: &str, brackets: &Brackets) {
         let mut rest = text;
         while let Some(at) = rest.find(['\\', '`', '[']) {
             let (before, from) = rest.split_at(at);
@@ -38,9 +95,9 @@ impl Found {
                 Some(b'`') => skip_code(from),
                 _ => {
                     let image = before.ends_with('!') && !before.ends_with("\\!");
-                    match bracketed(from) {
+                    match brackets.split(from) {
                         Some((inner, url, after)) => {
-                            self.add(image, inner, url);
+                            self.add(image, inner, url, brackets);
                             after
                         }
                         None => &from[1..],
@@ -50,7 +107,7 @@ impl Found {
         }
     }
 
-    fn add(&mut self, image: bool, inner: &str, url: &str) {
+    fn add(&mut self, image: bool, inner: &str, url: &str, brackets: &Brackets) {
         if image {
             if !url.is_empty() && self.seen_images.insert(url.to_owned()) {
                 self.images.push(Image {
@@ -60,45 +117,36 @@ impl Found {
             }
             return;
         }
-        let mut nested = Found::default();
-        nested.scan(inner);
+        let mut nested = Found {
+            depth: self.depth + 1,
+            ..Found::default()
+        };
+        if nested.depth <= MAX_NESTING {
+            nested.scan(inner, brackets);
+        }
+        let link = (!url.is_empty() && self.seen_links.insert(url.to_owned())).then(|| {
+            let text = plain(&without_images(inner, brackets));
+            if text.is_empty() {
+                let alts: Vec<&str> = nested
+                    .images
+                    .iter()
+                    .map(|image| image.alt.as_str())
+                    .collect();
+                alts.join(" ").trim().to_owned()
+            } else {
+                text
+            }
+        });
         for image in nested.images {
             if self.seen_images.insert(image.url.clone()) {
                 self.images.push(image);
             }
         }
-        if !url.is_empty() && self.seen_links.insert(url.to_owned()) {
-            let text = plain(&without_images(inner));
-            let text = if text.is_empty() { alts(inner) } else { text };
-            self.links.push(Link {
-                url: url.to_owned(),
-                text,
-            });
-        }
+        self.links.extend(link.map(|text| Link {
+            url: url.to_owned(),
+            text,
+        }));
     }
-}
-
-fn bracketed(from: &str) -> Option<(&str, &str, &str)> {
-    let mut depth = 0usize;
-    let mut chars = from.char_indices();
-    let close = loop {
-        match chars.next()?.1 {
-            '\\' => {
-                chars.next();
-            }
-            '[' => depth += 1,
-            ']' if depth == 1 => break chars.offset() - 1,
-            ']' => depth -= 1,
-            _ => {}
-        }
-    };
-    let destination = from.get(close + 1..)?.strip_prefix('(')?;
-    let end = destination.find(')')?;
-    Some((
-        &from[1..close],
-        &destination[..end],
-        &destination[end + 1..],
-    ))
 }
 
 fn skip_code(from: &str) -> &str {
@@ -109,12 +157,12 @@ fn skip_code(from: &str) -> &str {
         .map_or(&from[run..], |end| &from[run + end + run..])
 }
 
-fn without_images(text: &str) -> String {
+fn without_images(text: &str, brackets: &Brackets) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("![") {
         out.push_str(&rest[..at]);
-        rest = if let Some((_, _, after)) = bracketed(&rest[at + 1..]) {
+        rest = if let Some((_, _, after)) = brackets.split(&rest[at + 1..]) {
             after
         } else {
             out.push_str("![");
@@ -123,13 +171,6 @@ fn without_images(text: &str) -> String {
     }
     out.push_str(rest);
     out
-}
-
-fn alts(text: &str) -> String {
-    let mut nested = Found::default();
-    nested.scan(text);
-    let alts: Vec<String> = nested.images.into_iter().map(|image| image.alt).collect();
-    alts.join(" ").trim().to_owned()
 }
 
 fn plain(markdown: &str) -> String {

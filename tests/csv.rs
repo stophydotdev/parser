@@ -1,4 +1,4 @@
-use stophy_parser::{Format, ParseOptions, parse};
+use stophy_parser::{Format, ParseError, ParseOptions, parse};
 
 fn with_format(format: Format) -> ParseOptions {
     ParseOptions {
@@ -48,4 +48,21 @@ fn does_not_mistake_prose_or_markup_for_a_table() {
             Some(Format::Csv | Format::Tsv)
         ));
     }
+}
+
+#[test]
+fn a_wide_header_above_many_short_rows_is_refused_not_padded_on_every_page() {
+    let mut csv = "h,".repeat(2_999) + "h\n";
+    csv.push_str(&"x\n".repeat(2_000));
+    assert_eq!(
+        parse(csv.as_bytes(), with_format(Format::Csv)).err(),
+        Some(ParseError::TooLarge)
+    );
+    let one_page = csv.lines().take(1_001).collect::<Vec<_>>().join("\n");
+    let document = parse(one_page.as_bytes(), with_format(Format::Csv)).unwrap();
+    assert!(
+        document.pages[0]
+            .markdown
+            .ends_with(&format!("| x |{}", "  |".repeat(2_999)))
+    );
 }

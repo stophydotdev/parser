@@ -1,5 +1,5 @@
 use super::archive::{Gathered, MAX_FILES};
-use crate::{Document, ParseError, ParseOptions, decode};
+use crate::{Document, ParseError, ParseOptions};
 
 const BLOCK: usize = 512;
 
@@ -45,13 +45,11 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
                 }
                 crate::stop::check(options.stop.as_ref())?;
                 let name = long_name.take().unwrap_or_else(|| name(header));
-                if let Ok(body) = decode::body(data) {
-                    let member = ParseOptions {
-                        stop: options.stop.clone(),
-                        ..ParseOptions::default()
-                    };
-                    gathered.add(&name, &body, member)?;
-                }
+                let member = ParseOptions {
+                    stop: options.stop.clone(),
+                    ..ParseOptions::default()
+                };
+                gathered.add_encoded(&name, data, member)?;
             }
             _ => long_name = None,
         }

@@ -118,7 +118,7 @@ mod tests {
     fn deeply_nested_one_line_json_stays_as_written() {
         let deep = format!("{}1{}", "[".repeat(20_000), "]".repeat(20_000));
         assert_eq!(
-            render::markdown(&blocks(deep.as_bytes())),
+            render::markdown(&blocks(deep.as_bytes())).unwrap(),
             format!("```json\n{deep}\n```")
         );
     }
@@ -126,11 +126,11 @@ mod tests {
     #[test]
     fn lays_out_one_line_json_and_keeps_formatted_json() {
         assert_eq!(
-            render::markdown(&blocks(br#"{"a":[1,2],"b":{},"c":"x, y: \"z\""}"#)),
+            render::markdown(&blocks(br#"{"a":[1,2],"b":{},"c":"x, y: \"z\""}"#)).unwrap(),
             "```json\n{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {},\n  \"c\": \"x, y: \\\"z\\\"\"\n}\n```"
         );
         assert_eq!(
-            render::markdown(&blocks(b"{\n    \"kept\": true\n}\n")),
+            render::markdown(&blocks(b"{\n    \"kept\": true\n}\n")).unwrap(),
             "```json\n{\n    \"kept\": true\n}\n```"
         );
     }

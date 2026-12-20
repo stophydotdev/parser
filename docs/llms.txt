@@ -17,7 +17,7 @@
 - `base_url` is needed to resolve relative links and images.
 - Selectors are CSS, but not state pseudo-classes such as `:hover`, nor `:is()`, `:where()` or `:has()`; those return an error. `<html>`, `<head>` and `<body>` are not kept as elements.
 - Errors: an invalid page range, a page past the end, a PDF page that fails, a password-protected file, an old binary Office file (`.doc`, `.xls`, `.ppt`), a document over the size, nesting or decompression limits, output over `max_output_bytes`, an unsupported selector, an unreadable document, a stopped parse. Python raises `ParseError` with a `kind`; TypeScript rejects with `Error`; the CLI exits 1.
-- Every document is untrusted: limits bound memory, nesting and decompressed size, and a parse returns an error rather than panic or hang. `truncated` is true when a limit left part of a document out.
+- Every document is untrusted: limits bound memory, nesting and decompressed size, and a parse returns an error rather than panic or hang. `truncated` is true when a limit left part of a document out, or an archive left out a file it could not read.
 - Output is faithful to the document. parser does not run JavaScript, call a network, or use a model.
 - `parse` blocks its thread. In Node.js on a server run it in worker threads; in a browser, in a Web Worker.
 

@@ -19,6 +19,7 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
     for index in 0..archive.len().min(MAX_FILES) {
         crate::stop::check(options.stop.as_ref())?;
         let Ok(file) = archive.by_index(index) else {
+            gathered.truncated = true;
             continue;
         };
         if !file.is_file() {
@@ -36,13 +37,11 @@ pub(super) fn extract(bytes: &[u8], options: ParseOptions) -> Result<Document, P
         if inner.len() as u64 > MAX_PART {
             return Err(ParseError::TooLarge);
         }
-        if let Ok(body) = decode::body(&inner) {
-            let member = ParseOptions {
-                stop: options.stop.clone(),
-                ..ParseOptions::default()
-            };
-            gathered.add(&name, &body, member)?;
-        }
+        let member = ParseOptions {
+            stop: options.stop.clone(),
+            ..ParseOptions::default()
+        };
+        gathered.add_encoded(&name, &inner, member)?;
     }
     gathered.truncated |= (MAX_FILES..archive.len())
         .any(|index| archive.by_index_raw(index).is_ok_and(|file| file.is_file()));
@@ -66,6 +65,20 @@ impl Default for Gathered {
 }
 
 impl Gathered {
+    pub(super) fn add_encoded(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        options: ParseOptions,
+    ) -> Result<(), ParseError> {
+        if let Ok(body) = decode::body(bytes) {
+            self.add(name, &body, options)
+        } else {
+            self.truncated = true;
+            Ok(())
+        }
+    }
+
     pub(super) fn add(
         &mut self,
         name: &str,
@@ -78,8 +91,14 @@ impl Gathered {
                 .checked_sub(expanded.len() as u64)
                 .ok_or(ParseError::TooLarge)?;
         }
+        if body.bytes.trim_ascii().is_empty() {
+            return Ok(());
+        }
         let format = match Format::sniff(&body.bytes, body.content_type) {
-            None | Some(Format::Zip | Format::Tar | Format::Warc) => return Ok(()),
+            None | Some(Format::Zip | Format::Tar | Format::Warc) => {
+                self.truncated = true;
+                return Ok(());
+            }
             Some(format) => format,
         };
         let options = ParseOptions {
@@ -88,10 +107,16 @@ impl Gathered {
         };
         let document = match super::read(&body.bytes, body.content_type, options) {
             Ok(document) => document,
-            Err(error @ (ParseError::InvalidSelector { .. } | ParseError::Stopped)) => {
-                return Err(error);
+            Err(
+                error @ (ParseError::InvalidSelector { .. }
+                | ParseError::Stopped
+                | ParseError::TooLarge
+                | ParseError::OutputTooLarge { .. }),
+            ) => return Err(error),
+            Err(_) => {
+                self.truncated = true;
+                return Ok(());
             }
-            Err(_) => return Ok(()),
         };
         self.truncated |= document.truncated;
         for (index, mut page) in document.pages.into_iter().enumerate() {
