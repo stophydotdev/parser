@@ -2,12 +2,23 @@
 
 Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow their own releases.
 
-## 0.5.0 (unreleased)
+## 0.5.0
 
 ### Breaking changes
 
 - `Document` and `Metadata` are now non-exhaustive. Read fields from the result of `parse` and use `..` when destructuring. External struct literals no longer compile. To build metadata, start with `Metadata::default()` and assign fields.
 - `Document::page_references` holds optional whole-page links and images requested with `OutputFormat::PageReferences`. HTML metadata now exposes `canonical_source` and `robots`. Match the non-exhaustive `CanonicalSource` enum with a wildcard arm.
+
+### Fixed
+
+- Long base addresses and pages of tiny tags no longer take unbounded memory (#89).
+- Hostile documents stay bounded (#97). A ragged table past 4,194,304 cells is refused with `ParseError::TooLarge` instead of padded (CSV, HTML, EPUB chapters, feed bodies). Link listing scans bracket-heavy lines in linear time with bounded nesting. OpenDocument charges repeated rows and cells against the cell and text budgets before copying them. An archive that leaves a file out (unreadable, unknown type or a nested archive) sets `truncated`, and a file past a safety limit fails the archive.
+- Main content keeps article examples (tables, code and figures inside an article's asides) and section headings, while boilerplate asides, callouts with forms and negative-class sections are still removed (#98).
+- Pages that need a browser are flagged from their visible text before filtering, when they run scripts and carry an app shell (a mount root, a hashed bundle, or a JavaScript-required notice) (#98).
+
+### Added
+
+- `OutputFormat::PageReferences` returns the whole page's links, each with its anchor text and `rel`, and its images, from the same parse as the main content, within the output budget (#98).
 
 ## 0.4.0
 
