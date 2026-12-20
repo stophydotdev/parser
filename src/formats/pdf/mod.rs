@@ -6,8 +6,6 @@ mod page;
 mod scan;
 mod tables;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
@@ -39,20 +37,13 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     } else {
         let pages = *pages.start()..*pages.end() + 1;
         let per_copy = pages.len().div_ceil(rayon::current_num_threads());
-        let claimed = AtomicBool::new(false);
         pages
             .into_par_iter()
             .with_min_len(per_copy)
             .map_init(
-                || {
-                    if claimed.swap(true, Ordering::Relaxed) {
-                        open(pdf).map(Some)
-                    } else {
-                        Ok(None)
-                    }
-                },
+                || open(pdf),
                 |copy, number| match copy {
-                    Ok(copy) => read(copy.as_ref().unwrap_or(&document), number),
+                    Ok(copy) => read(copy, number),
                     Err(_) => Err(ParseError::PageFailed { page: number }),
                 },
             )
@@ -84,8 +75,7 @@ pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
 }
 
 /// Every thread reading pages opens its own copy, because pdf_oxide returns different text
-/// from run to run when threads share one document. One piece of the pages reads the copy
-/// opened first, which no other thread touches until every page is read.
+/// from run to run when threads share one document.
 fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
     let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
