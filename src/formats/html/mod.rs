@@ -126,8 +126,8 @@ pub(super) fn extract(
         .transpose()?
         .unwrap_or_default();
     crate::stop::check(stop)?;
-    let readable = shell::readable(&document);
-    let recovered = (!readable && include.is_empty())
+    let visible = shell::visible_chars(&document);
+    let recovered = (visible == 0 && include.is_empty())
         .then(|| recovered::article(&items))
         .flatten();
     let recovered = recovered
@@ -147,11 +147,9 @@ pub(super) fn extract(
     )?)?;
     budget.check(markdown.len())?;
     let mut page = Page::new(1, markdown);
-    let short_shell = document.app_shell
-        && include.is_empty()
-        && exclude.is_empty()
-        && page.markdown.chars().nth(32).is_none();
-    if recovered.is_none() && ((!readable && document.scripts) || short_shell) {
+    let short_shell =
+        document.app_shell && include.is_empty() && exclude.is_empty() && visible <= shell::SHORT;
+    if document.scripts && recovered.is_none() && (visible == 0 || short_shell) {
         page.render = Render::Needed;
     }
     if formats.contains(&OutputFormat::Html) {
@@ -164,10 +162,22 @@ pub(super) fn extract(
             .check(page.markdown.len() + page.html.as_ref().map_or(0, String::len) + html.len())?;
         page.raw_html = Some(html.into_owned());
     }
+    let references = if formats.contains(&OutputFormat::PageReferences) {
+        let used = page.markdown.len()
+            + page.html.as_ref().map_or(0, String::len)
+            + page.raw_html.as_ref().map_or(0, String::len)
+            + found
+                .iter()
+                .flat_map(|attrs| &attrs.values)
+                .map(String::len)
+                .sum::<usize>();
+        budget.check(used)?;
+        Some(links::references(&document, base, budget, used, stop)?)
+    } else {
+        None
+    };
     let mut extracted = Document::new(1, vec![page]);
-    if formats.contains(&OutputFormat::PageReferences) {
-        extracted.page_references = Some(links::references(&document, base));
-    }
+    extracted.page_references = references;
     extracted.metadata = metadata;
     extracted.attributes = found;
     Ok(extracted)

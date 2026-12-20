@@ -6,6 +6,7 @@ use crate::{CanonicalSource, Robots};
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
 pub struct Metadata {
     /// The page's `<title>`, or its Open Graph title when it has none.
     #[cfg_attr(
@@ -219,8 +220,8 @@ pub enum Render {
     /// The Markdown holds what the page shows, or the page shows nothing either way.
     #[default]
     NotNeeded,
-    /// Scripts without readable text, or an app shell with at most 32 characters of
-    /// Markdown before any user-selected filtering, suggest a browser is needed.
+    /// Scripts without readable text, or an app shell with at most 32 visible
+    /// characters before filtering, suggest a browser is needed.
     Needed,
 }
 

@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
+use super::Budget;
 use super::parse::{DROPPED, Document, HIDDEN, SPACE, parse};
 use super::references::is_followable;
 use super::tag::Tag;
 use super::url;
-use crate::{PageLink, PageReferences, ParseError};
+use crate::{PageLink, PageReferences, ParseError, Stop};
 
 /// Every `<a href>` and `<area href>` on a web page, for following links as a crawler does,
 /// whether or not they are in the main content. Each comes back once, in page order, resolved
@@ -32,45 +33,83 @@ fn addresses(
     let html = crate::decode::html_text(&body.bytes, body.content_type);
     let document = parse(&html, false)?;
     let base = base(&document, base_url);
-    Ok(unique(&document, base.as_deref(), wanted)
-        .map(|(_, url)| url)
-        .collect())
+    collect(&document, base.as_deref(), wanted, None, |_, url| {
+        Ok(url.to_owned())
+    })
 }
 
 fn is_link(tag: Tag) -> bool {
     matches!(tag, Tag::A | Tag::Area)
 }
 
-pub(super) fn references(document: &Document, base: Option<&str>) -> PageReferences {
-    let links = unique(document, base, is_link)
-        .map(|(index, url)| PageLink {
-            url,
-            text: anchor_text(document, index),
-            rel: document.str(document.nodes[index].label).to_owned(),
+pub(super) fn references(
+    document: &Document,
+    base: Option<&str>,
+    budget: Budget,
+    mut used: usize,
+    stop: Option<&Stop>,
+) -> Result<PageReferences, ParseError> {
+    let mut charge = |len| {
+        used = used.saturating_add(len);
+        budget.check(used)
+    };
+    let links = collect(document, base, is_link, stop, |index, url| {
+        let rel = document.str(document.nodes[index].label);
+        charge(url.len() + rel.len())?;
+        let text = anchor_text(document, index, stop)?;
+        charge(text.len())?;
+        Ok(PageLink {
+            url: url.to_owned(),
+            text,
+            rel: rel.to_owned(),
         })
-        .collect();
-    let images = unique(document, base, |tag| tag == Tag::Img)
-        .map(|(_, url)| url)
-        .collect();
-    PageReferences { links, images }
+    })?;
+    let images = collect(
+        document,
+        base,
+        |tag| tag == Tag::Img,
+        stop,
+        |_, url| {
+            charge(url.len())?;
+            Ok(url.to_owned())
+        },
+    )?;
+    Ok(PageReferences { links, images })
 }
 
-fn anchor_text(document: &Document, index: usize) -> String {
+fn anchor_text(
+    document: &Document,
+    index: usize,
+    stop: Option<&Stop>,
+) -> Result<String, ParseError> {
     let mut text = String::new();
     let mut at = index + 1;
     while at < document.nodes[index].end as usize {
-        let node = document.nodes[at];
-        if node.flags & (HIDDEN | DROPPED) != 0 || node.tag == Tag::A {
-            at = node.end as usize;
-            continue;
+        if at.is_multiple_of(256) {
+            crate::stop::check(stop)?;
         }
+        let node = document.nodes[at];
+        let skip = node.flags & (HIDDEN | DROPPED) != 0 || node.tag == Tag::A;
         match node.tag {
+            _ if skip => {}
             Tag::Text if node.flags & SPACE == 0 => text.push_str(document.str(node.value)),
-            Tag::Img => text.push_str(document.str(node.label)),
-            Tag::Text | Tag::Br => text.push(' '),
+            Tag::Img if !node.label.is_empty() => {
+                text.push(' ');
+                text.push_str(document.str(node.label));
+                text.push(' ');
+            }
+            tag if tag == Tag::Text || tag.is_block() => text.push(' '),
             _ => {}
         }
-        at += 1;
+        at = if skip { node.end as usize } else { at + 1 };
+        let mut parent = node.parent as usize;
+        while parent > index && document.nodes[parent].end as usize == at {
+            if document.nodes[parent].tag.is_block() {
+                text.push(' ');
+                break;
+            }
+            parent = document.nodes[parent].parent as usize;
+        }
     }
     let mut collapsed = String::new();
     for word in text.split_whitespace() {
@@ -79,33 +118,40 @@ fn anchor_text(document: &Document, index: usize) -> String {
         }
         collapsed.push_str(word);
     }
-    collapsed
+    Ok(collapsed)
 }
 
-fn unique(
+fn collect<T>(
     document: &Document,
     base: Option<&str>,
     wanted: impl Fn(Tag) -> bool,
-) -> impl Iterator<Item = (usize, String)> {
+    stop: Option<&Stop>,
+    mut make: impl FnMut(usize, &str) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
     let mut seen = HashSet::new();
-    document
-        .nodes
-        .iter()
-        .enumerate()
-        .filter_map(move |(index, node)| {
-            if !wanted(node.tag) {
-                return None;
+    let mut result = Vec::new();
+    for (index, node) in document.nodes.iter().enumerate() {
+        if !wanted(node.tag) {
+            if index.is_multiple_of(256) {
+                crate::stop::check(stop)?;
             }
-            let value = document.str(node.value).trim();
-            if !is_followable(value) {
-                return None;
-            }
-            let mut address = url::resolve(base, value);
-            if let Some(fragment) = address.find('#') {
-                address.truncate(fragment);
-            }
-            (is_followable(&address) && seen.insert(address.clone())).then_some((index, address))
-        })
+            continue;
+        }
+        crate::stop::check(stop)?;
+        let value = document.str(node.value).trim();
+        if !is_followable(value) {
+            continue;
+        }
+        let mut address = url::resolve(base, value);
+        if let Some(fragment) = address.find('#') {
+            address.truncate(fragment);
+        }
+        if is_followable(&address) && !seen.contains(&address) {
+            result.push(make(index, &address)?);
+            seen.insert(address);
+        }
+    }
+    Ok(result)
 }
 
 /// The bytes a base address may add across a page's links, images and head tags. Each
@@ -137,6 +183,28 @@ pub(super) fn base(document: &Document, base_url: Option<&str>) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collecting_references_stops_at_the_first_limit() {
+        let html = (0..200)
+            .map(|i| format!("<a href='{i}'></a>"))
+            .collect::<String>();
+        let doc = parse(&html, false).unwrap();
+        let base = format!("https://example.org/{}/", "a".repeat(160_000));
+        let stop = Stop::new();
+        assert_eq!(
+            references(&doc, Some(&base), Budget(Some(4096)), 0, Some(&stop)),
+            Err(ParseError::OutputTooLarge {
+                max_output_bytes: 4096
+            })
+        );
+        let result = collect(&doc, None, is_link, Some(&stop), |_, url| {
+            assert_eq!(url, "0");
+            stop.stop();
+            Ok(url.to_owned())
+        });
+        assert_eq!(result, Err(ParseError::Stopped));
+    }
 
     #[test]
     fn a_base_that_runs_code_resolves_nothing() {

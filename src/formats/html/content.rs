@@ -1,5 +1,5 @@
 use super::classify::{
-    BODY, CAPTION, COMMENTS, JUNK, META, NEGATIVE, POSITIVE, PROMO, RELATED, SHARE,
+    BODY, CAPTION, COMMENTS, EXAMPLE, JUNK, META, NEGATIVE, POSITIVE, PROMO, RELATED, SHARE,
 };
 use super::forum::POST_CHROME;
 use super::kind::Kind;
@@ -28,6 +28,15 @@ const FIELD_LABEL: u32 = 12;
 /// Forum and product furniture holding more than this share of the text is content.
 const KEEP_SHARE: f32 = 0.4;
 
+#[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+enum Material {
+    #[default]
+    Empty,
+    Text,
+    Figure,
+    Example,
+}
+
 /// Text measurements of one subtree, excluding hidden content.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Stat {
@@ -46,12 +55,11 @@ pub(super) struct Stat {
     /// Characters inside `<blockquote>`, such as an embedded post.
     quoted: u32,
     has_blocks: bool,
-    has_example: bool,
+    material: Material,
 }
 
 impl Stat {
     fn add(&mut self, other: &Self) {
-        self.has_example |= other.has_example;
         self.chars += other.chars;
         self.links += other.links;
         self.anchors = self.anchors.saturating_add(other.anchors);
@@ -123,6 +131,9 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
                 stat.chars = chars;
                 stat.commas = commas;
                 stat.inline = chars;
+                if chars > 0 {
+                    stat.material = Material::Text;
+                }
             }
             Tag::A if !node.value.is_empty() => {
                 stat.links = if is_jump(document.str(node.value)) {
@@ -136,9 +147,17 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
             Tag::Div if !stat.has_blocks && stat.chars > 0 => {
                 stat.paragraphs = stat.paragraphs.saturating_add(1);
             }
-            Tag::Table => stat.has_example |= is_data_table(document, index as u32),
-            Tag::Pre | Tag::Code | Tag::Figure => stat.has_example = true,
-            Tag::Img => stat.images = stat.images.saturating_add(1),
+            Tag::Table if is_data_table(document, index as u32) => {
+                stat.material = Material::Example
+            }
+            Tag::Pre if stat.material != Material::Empty => stat.material = Material::Example,
+            Tag::Figure if stat.material == Material::Text => stat.material = Material::Figure,
+            Tag::Img => {
+                stat.images = stat.images.saturating_add(1);
+                if !document.str(node.label).trim().is_empty() {
+                    stat.material = Material::Text;
+                }
+            }
             Tag::Li => stat.items = stat.items.saturating_add(1),
             Tag::Input => stat.inputs = stat.inputs.saturating_add(1),
             Tag::Blockquote => stat.quoted = stat.chars,
@@ -151,6 +170,9 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
         }
         let parent = &mut stats[node.parent as usize];
         parent.add(&stat);
+        if node.flags & (JUNK | ROLE_CHROME) == 0 && !is_chrome_tag(node.tag) {
+            parent.material = parent.material.max(stat.material);
+        }
         if node.tag.is_block() && node.tag != Tag::Br {
             parent.has_blocks = true;
         } else {
@@ -228,14 +250,13 @@ fn is_prose(stat: &Stat) -> bool {
     stat.paragraphs >= 2 && stat.link_density() <= PROSE_LINKED
 }
 
-fn belongs_to_section(document: &Document, index: u32) -> bool {
+fn belongs_to_section(document: &Document, index: u32, allow_main: bool) -> bool {
     let nodes = &document.nodes;
     let mut ancestor = nodes[index as usize].parent;
     while ancestor != 0 {
-        if matches!(
-            nodes[ancestor as usize].tag,
-            Tag::Article | Tag::Main | Tag::Section
-        ) {
+        if matches!(nodes[ancestor as usize].tag, Tag::Article | Tag::Section)
+            || (allow_main && nodes[ancestor as usize].tag == Tag::Main)
+        {
             return true;
         }
         ancestor = nodes[ancestor as usize].parent;
@@ -504,12 +525,22 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
                     || (holds_title[index] && is_prose(&stats[index])))))
             || by_page;
         let holds_prose = pass.is_area() && node.tag == Tag::Form && stats[index].paragraphs > 0;
-        let embedded = (node.tag == Tag::Header
-            || (node.tag == Tag::Aside
-                && node.flags & JUNK == 0
-                && stats[index].has_example
-                && stats[index].link_density() <= PROSE_LINKED))
-            && belongs_to_section(document, index as u32);
+        let embedded = match node.tag {
+            Tag::Header => belongs_to_section(document, index as u32, true),
+            Tag::Aside => {
+                let stat = stats[index];
+                node.flags & JUNK == 0
+                    && stat.inputs == 0
+                    && stat.material >= Material::Figure
+                    && stat.link_density() <= PROSE_LINKED
+                    && belongs_to_section(
+                        document,
+                        index as u32,
+                        stat.material == Material::Example && node.flags & EXAMPLE != 0,
+                    )
+            }
+            _ => false,
+        };
         let marked = titled[index]
             || by_class
             || (is_chrome_tag(node.tag) && !holds_prose && !embedded)
@@ -859,22 +890,22 @@ fn clean(
         if pass == Pass::Bare {
             continue;
         }
-        if pass.is_area() {
-            area::tidy(document, stats, &mut removed, root);
-            continue;
-        }
         for &(index, in_data_table) in kept.iter().rev() {
-            if in_data_table
-                || is_titled_prose(document, stats, index)
-                || (nodes[index as usize].tag == Tag::Section
-                    && title(document, index).is_some()
-                    && stats[index as usize].chars > stats[index as usize].headings
-                    && stats[index as usize].link_density() <= LINKED)
-            {
+            if in_data_table {
                 continue;
             }
             let node = nodes[index as usize];
             let stat = stats[index as usize];
+            if node.tag == Tag::Section && title(document, index).is_some() {
+                let substantial = stat.chars > stat.headings
+                    && class_weight(node.flags) >= 0.0
+                    && (stat.material == Material::Example || stat.link_density() <= PROSE_LINKED);
+                if substantial {
+                    continue;
+                }
+            } else if pass.is_area() || is_titled_prose(document, stats, index) {
+                continue;
+            }
             let paragraph = node.tag == Tag::P || (node.tag == Tag::Div && !stat.has_blocks);
             let drop = if paragraph {
                 stat.link_density() > LINKED
@@ -895,6 +926,10 @@ fn clean(
             if drop {
                 remove(document, stats, &mut removed, index);
             }
+        }
+        if pass.is_area() {
+            area::tidy(document, stats, &mut removed, root);
+            continue;
         }
         let mut index = root + 1;
         while index < end {

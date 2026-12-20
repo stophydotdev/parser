@@ -69,6 +69,7 @@ impl Page {
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
 pub struct Document {
     pub total_pages: usize,
     pub pages: Vec<Page>,

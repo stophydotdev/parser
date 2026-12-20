@@ -40,7 +40,10 @@ fn a_heading_survives_two_edit_links() {
 #[test]
 fn short_shells_need_rendering_but_short_articles_do_not() {
     for (body, expected) in [
-        ("<div id=root>Starting up…</div>", Render::Needed),
+        (
+            "<div id=root>Starting up…</div><script>start()</script>",
+            Render::Needed,
+        ),
         (
             "<script src='/app.bundle.js'></script>Starting…",
             Render::Needed,
@@ -50,7 +53,7 @@ fn short_shells_need_rendering_but_short_articles_do_not() {
             Render::Needed,
         ),
         (
-            "<noscript>Enable JavaScript</noscript>One moment",
+            "<noscript>Enable JavaScript</noscript>One moment<script>start()</script>",
             Render::Needed,
         ),
         (

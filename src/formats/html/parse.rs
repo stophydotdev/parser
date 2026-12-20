@@ -1,9 +1,9 @@
 use memchr::{memchr, memmem};
 
-use super::classify;
 use super::forum::{POST_CHROME, THREAD};
 use super::srcset;
 use super::tag::Tag;
+use super::{classify, shell};
 use crate::ParseError;
 
 /// A byte range of [`Document::text`].
@@ -408,7 +408,9 @@ impl Parser<'_> {
 
     /// Keeps a JSON-LD script's data, notes a script that runs, and skips past either.
     fn script(&mut self, at: usize, name: &[u8], attributes: &Attributes) -> usize {
-        let kind = attributes.kind.map(|(start, end)| &self.src[start..end]);
+        let kind = attributes
+            .kind
+            .map(|(start, end)| self.src[start..end].trim_ascii());
         let (content, resume) = self.raw_end(at, name);
         if !kind.is_some_and(|kind| kind.eq_ignore_ascii_case(b"application/ld+json")) {
             if kind.is_none_or(runs) {
@@ -416,7 +418,7 @@ impl Parser<'_> {
                 self.document.app_shell |= content - at >= 16 * 1024
                     || attributes.src.is_some_and(|(start, end)| {
                         kind.is_some_and(|k| k.eq_ignore_ascii_case(b"module"))
-                            || memmem::find(&self.src[start..end], b"bundle.js").is_some()
+                            || shell::bundle(&self.src[start..end])
                     });
             }
             return resume;
@@ -716,13 +718,11 @@ impl Parser<'_> {
         }
         let parent = self.top();
         self.document.app_shell |= tag == Tag::Noscript
-            || (tag == Tag::Div
-                && attributes.id.is_some_and(|(start, end)| {
-                    matches!(
-                        &self.src[start..end],
-                        b"root" | b"app" | b"__next" | b"__nuxt"
-                    )
-                }));
+            || shell::mount(
+                tag,
+                name,
+                attributes.id.map(|(start, end)| &self.src[start..end]),
+            );
         let mut flags = attributes.flags(self.src, tag);
         if tag.is_hidden_content()
             && !(tag == Tag::Button && self.in_scope(Tag::is_heading, Tag::is_scope).is_some())

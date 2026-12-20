@@ -1,10 +1,21 @@
-/// Where an HTML page's canonical URL came from.
+/// Where an HTML page's canonical URL came from. Allow for future sources when matching.
+///
+/// ```compile_fail,E0004
+/// use stophy_parser::CanonicalSource;
+/// fn label(source: CanonicalSource) -> &'static str {
+///     match source {
+///         CanonicalSource::Link => "canonical",
+///         CanonicalSource::OpenGraph => "og:url",
+///     }
+/// }
+/// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[cfg_attr(
     feature = "serialization",
     derive(serde::Serialize),
     serde(rename_all = "camelCase")
 )]
+#[non_exhaustive]
 pub enum CanonicalSource {
     /// An explicit `<link rel="canonical">`.
     Link,
