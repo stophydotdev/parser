@@ -2,7 +2,7 @@ use serde_json::Value;
 
 use super::parse::Document;
 use super::url;
-use crate::{Alternate, MetaTag, Metadata};
+use crate::{Alternate, CanonicalSource, MetaTag, Metadata, Robots};
 
 /// Reads the page's own description of itself from its tags and its JSON-LD `items`. Each
 /// field takes the first tag the page gives from its list, in list order, so a plain
@@ -41,6 +41,25 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
     let resolve = |address: String| url::resolve(base, &address);
     let item = items.iter().find(|item| is_a(item, &PAGE_TYPES));
     let item = |key: &str| item.and_then(|item| text(&item[key]));
+    let canonical = link("canonical")
+        .map(|url| (url, CanonicalSource::Link))
+        .or_else(|| find(&["og:url"]).map(|url| (resolve(url), CanonicalSource::OpenGraph)));
+    let (canonical_url, canonical_source) = canonical.unzip();
+    let mut robots = None;
+    for tag in tags
+        .iter()
+        .filter(|tag| tag.name.eq_ignore_ascii_case("robots"))
+    {
+        let rules = robots.get_or_insert_with(Robots::default);
+        for directive in tag
+            .content
+            .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        {
+            let none = directive.eq_ignore_ascii_case("none");
+            rules.noindex |= none || directive.eq_ignore_ascii_case("noindex");
+            rules.nofollow |= none || directive.eq_ignore_ascii_case("nofollow");
+        }
+    }
     Metadata {
         title: present(collapse(document.str(document.title)))
             .or_else(|| find(&["og:title", "twitter:title"]))
@@ -71,7 +90,9 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
         ])
         .or_else(|| item("dateModified")),
         site_name: find(&["og:site_name", "application-name"]).or_else(|| item("publisher")),
-        canonical_url: link("canonical").or_else(|| find(&["og:url"]).map(resolve)),
+        canonical_url,
+        canonical_source,
+        robots,
         image: find(&[
             "og:image",
             "og:image:url",

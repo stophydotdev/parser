@@ -18,6 +18,7 @@ pub(super) const CAPTION: u32 = 1 << 10;
 pub(super) const POSITIVE: u32 = 1 << 11;
 pub(super) const NEGATIVE: u32 = 1 << 12;
 pub(super) const BODY: u32 = 1 << 13;
+pub(super) const EXAMPLE: u32 = 1 << 26;
 const SUBJECT: u32 = 1 << 14;
 const PART: u32 = 1 << 15;
 
@@ -152,6 +153,7 @@ const KEYWORDS: &[Keyword] = &[
     ("skyscraper", Word, NEGATIVE),
     ("shoutbox", Word, NEGATIVE),
     ("combx", Word, NEGATIVE),
+    ("example", Word, EXAMPLE),
     ("article", Prefix, POSITIVE | SUBJECT),
     ("post", Word, POSITIVE | SUBJECT),
     ("entry", Word, POSITIVE | SUBJECT),

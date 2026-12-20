@@ -1,10 +1,11 @@
 use std::collections::HashSet;
 
-use super::parse::{Document, parse};
+use super::Budget;
+use super::parse::{DROPPED, Document, HIDDEN, SPACE, parse};
 use super::references::is_followable;
 use super::tag::Tag;
 use super::url;
-use crate::ParseError;
+use crate::{PageLink, PageReferences, ParseError, Stop};
 
 /// Every `<a href>` and `<area href>` on a web page, for following links as a crawler does,
 /// whether or not they are in the main content. Each comes back once, in page order, resolved
@@ -12,7 +13,7 @@ use crate::ParseError;
 /// the page and `javascript:` links are left out. Raw HTTP responses and compressed bodies are
 /// decoded first.
 pub fn page_links(bytes: &[u8], base_url: Option<&str>) -> Result<Vec<String>, ParseError> {
-    addresses(bytes, base_url, |tag| matches!(tag, Tag::A | Tag::Area))
+    addresses(bytes, base_url, is_link)
 }
 
 /// Every image on a web page, whether or not it is in the main content: the source the
@@ -32,25 +33,125 @@ fn addresses(
     let html = crate::decode::html_text(&body.bytes, body.content_type);
     let document = parse(&html, false)?;
     let base = base(&document, base_url);
+    collect(&document, base.as_deref(), wanted, None, |_, url| {
+        Ok(url.to_owned())
+    })
+}
+
+fn is_link(tag: Tag) -> bool {
+    matches!(tag, Tag::A | Tag::Area)
+}
+
+pub(super) fn references(
+    document: &Document,
+    base: Option<&str>,
+    budget: Budget,
+    mut used: usize,
+    stop: Option<&Stop>,
+) -> Result<PageReferences, ParseError> {
+    let mut charge = |len| {
+        used = used.saturating_add(len);
+        budget.check(used)
+    };
+    let links = collect(document, base, is_link, stop, |index, url| {
+        let rel = document.str(document.nodes[index].label);
+        charge(url.len() + rel.len())?;
+        let text = anchor_text(document, index, stop)?;
+        charge(text.len())?;
+        Ok(PageLink {
+            url: url.to_owned(),
+            text,
+            rel: rel.to_owned(),
+        })
+    })?;
+    let images = collect(
+        document,
+        base,
+        |tag| tag == Tag::Img,
+        stop,
+        |_, url| {
+            charge(url.len())?;
+            Ok(url.to_owned())
+        },
+    )?;
+    Ok(PageReferences { links, images })
+}
+
+fn anchor_text(
+    document: &Document,
+    index: usize,
+    stop: Option<&Stop>,
+) -> Result<String, ParseError> {
+    let mut text = String::new();
+    let mut at = index + 1;
+    while at < document.nodes[index].end as usize {
+        if at.is_multiple_of(256) {
+            crate::stop::check(stop)?;
+        }
+        let node = document.nodes[at];
+        let skip = node.flags & (HIDDEN | DROPPED) != 0 || node.tag == Tag::A;
+        match node.tag {
+            _ if skip => {}
+            Tag::Text if node.flags & SPACE == 0 => text.push_str(document.str(node.value)),
+            Tag::Img if !node.label.is_empty() => {
+                text.push(' ');
+                text.push_str(document.str(node.label));
+                text.push(' ');
+            }
+            tag if tag == Tag::Text || tag.is_block() => text.push(' '),
+            _ => {}
+        }
+        at = if skip { node.end as usize } else { at + 1 };
+        let mut parent = node.parent as usize;
+        while parent > index && document.nodes[parent].end as usize == at {
+            if document.nodes[parent].tag.is_block() {
+                text.push(' ');
+                break;
+            }
+            parent = document.nodes[parent].parent as usize;
+        }
+    }
+    let mut collapsed = String::new();
+    for word in text.split_whitespace() {
+        if !collapsed.is_empty() {
+            collapsed.push(' ');
+        }
+        collapsed.push_str(word);
+    }
+    Ok(collapsed)
+}
+
+fn collect<T>(
+    document: &Document,
+    base: Option<&str>,
+    wanted: impl Fn(Tag) -> bool,
+    stop: Option<&Stop>,
+    mut make: impl FnMut(usize, &str) -> Result<T, ParseError>,
+) -> Result<Vec<T>, ParseError> {
     let mut seen = HashSet::new();
-    let mut addresses = Vec::new();
-    for node in &document.nodes {
+    let mut result = Vec::new();
+    for (index, node) in document.nodes.iter().enumerate() {
         if !wanted(node.tag) {
+            if index.is_multiple_of(256) {
+                crate::stop::check(stop)?;
+            }
             continue;
         }
+        crate::stop::check(stop)?;
         let value = document.str(node.value).trim();
         if !is_followable(value) {
             continue;
         }
-        let mut address = url::resolve(base.as_deref(), value);
+        let mut address = url::resolve(base, value);
         if let Some(fragment) = address.find('#') {
             address.truncate(fragment);
         }
-        if is_followable(&address) && seen.insert(address.clone()) {
-            addresses.push(address);
+        if is_followable(&address) && !seen.contains(&address) {
+            result.push(make(index, &address)?);
+            seen.insert(address);
         }
     }
-    Ok(addresses)
+    Ok(result)
 }
 
 /// The bytes a base address may add across a page's links, images and head tags. Each
@@ -82,6 +183,28 @@ pub(super) fn base(document: &Document, base_url: Option<&str>) -> Option<String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collecting_references_stops_at_the_first_limit() {
+        let html = (0..200)
+            .map(|i| format!("<a href='{i}'></a>"))
+            .collect::<String>();
+        let doc = parse(&html, false).unwrap();
+        let base = format!("https://example.org/{}/", "a".repeat(160_000));
+        let stop = Stop::new();
+        assert_eq!(
+            references(&doc, Some(&base), Budget(Some(4096)), 0, Some(&stop)),
+            Err(ParseError::OutputTooLarge {
+                max_output_bytes: 4096
+            })
+        );
+        let result = collect(&doc, None, is_link, Some(&stop), |_, url| {
+            assert_eq!(url, "0");
+            stop.stop();
+            Ok(url.to_owned())
+        });
+        assert_eq!(result, Err(ParseError::Stopped));
+    }
 
     #[test]
     fn a_base_that_runs_code_resolves_nothing() {

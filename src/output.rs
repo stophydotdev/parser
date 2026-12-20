@@ -1,9 +1,12 @@
+use crate::{CanonicalSource, Robots};
+
 /// What a document says about itself: a web page's `<title>`, `<meta>` and `<link>` tags, the
 /// document properties of Office and OpenDocument files, a PDF's information dictionary, or a
 /// feed's title. RTF, CSV and sitemaps have none.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
 pub struct Metadata {
     /// The page's `<title>`, or its Open Graph title when it has none.
     #[cfg_attr(
@@ -50,6 +53,18 @@ pub struct Metadata {
         serde(skip_serializing_if = "Option::is_none")
     )]
     pub canonical_url: Option<String>,
+    /// Which HTML tag supplied the canonical URL, absent when neither tag supplied one.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub canonical_source: Option<CanonicalSource>,
+    /// Restrictions from all generic robots meta tags, excluding headers and bot-specific tags.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub robots: Option<Robots>,
     /// The preview image the page offers for sharing, resolved against the base URL.
     #[cfg_attr(
         feature = "serialization",
@@ -205,8 +220,8 @@ pub enum Render {
     /// The Markdown holds what the page shows, or the page shows nothing either way.
     #[default]
     NotNeeded,
-    /// The page has scripts but no readable text outside them, beyond a "Loading..."
-    /// notice: a JavaScript application that builds its content in the browser.
+    /// Scripts without readable text, or an app shell with at most 32 visible
+    /// characters before filtering, suggest a browser is needed.
     Needed,
 }
 

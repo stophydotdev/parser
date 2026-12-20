@@ -10,6 +10,7 @@ mod render;
 mod sections;
 mod split;
 mod stop;
+mod web;
 
 pub use decode::{DecodeError, Decoded, decode};
 pub use formats::{Format, page_count, page_images, page_links, parse};
@@ -18,6 +19,7 @@ pub use output::{
     Alternate, Attributes, Chunk, Entry, Heading, Image, Link, MetaTag, Metadata, Ocr, Render,
 };
 pub use stop::Stop;
+pub use web::{CanonicalSource, PageLink, PageReferences, Robots};
 
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
@@ -67,6 +69,7 @@ impl Page {
 #[derive(Debug, Eq, PartialEq)]
 #[cfg_attr(feature = "serialization", derive(serde::Serialize))]
 #[cfg_attr(feature = "serialization", serde(rename_all = "camelCase"))]
+#[non_exhaustive]
 pub struct Document {
     pub total_pages: usize,
     pub pages: Vec<Page>,
@@ -75,6 +78,12 @@ pub struct Document {
     pub links: Vec<Link>,
     /// Images with an address in the converted content, each address once.
     pub images: Vec<Image>,
+    /// Whole-page references when requested with [`OutputFormat::PageReferences`] on HTML.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Option::is_none")
+    )]
+    pub page_references: Option<PageReferences>,
     /// Every heading of the Markdown with its page.
     pub outline: Vec<Heading>,
     /// The Markdown in pieces, when [`ParseOptions::chunk_chars`] asks for them.
@@ -109,6 +118,7 @@ impl Document {
             metadata: Metadata::default(),
             links: Vec::new(),
             images: Vec::new(),
+            page_references: None,
             outline: Vec::new(),
             chunks: Vec::new(),
             attributes: Vec::new(),

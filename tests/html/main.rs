@@ -1,7 +1,11 @@
+mod extraction;
 mod forums_and_products;
 mod golden;
+mod inventory;
 mod limits;
 mod options;
+mod selection;
+mod shells;
 mod web_apps;
 
 use stophy_parser::{Format, ParseError, ParseOptions, parse};
