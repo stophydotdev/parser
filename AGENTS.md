@@ -36,7 +36,7 @@ A quality or speed claim needs a benchmark run: `bench/score.sh` (PDF), `bench/a
 ## Pull requests
 
 - Title: `type(scope): what users get`, lowercase, plain words, e.g. `fix(pdf): table rows stay in reading order`. Types: `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `chore`, `ci`. Scope is the format or folder, or `repo` for root files.
-- Body: one opening paragraph (what was wrong, why, what changes now), then `## Evidence`, `## Tests`, `## Not in this change`, `## Who did the work`. Follow the template.
+- Body sections: Problem, Change, Scope, Verification (a before/after table or benchmark, or tests by name with counts). End with `Built by <model> (<model id>) in <harness>`. Follow the template.
 - Public record: no local paths, machine details, private infrastructure, private repositories, or diaries of attempts.
 - One problem per PR, under 3,000 changed lines. `Cargo.lock` and `LICENSE` don't count.
 - Squash-merge with the PR title.

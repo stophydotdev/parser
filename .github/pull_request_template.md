@@ -1,28 +1,26 @@
 <!--
-Title: type(scope): what users get, in lowercase plain words. Example: fix(pdf): table rows stay in reading order
+Title: type(scope): what changed, in lowercase. Example: fix(pdf): table rows stay in reading order
 One problem per pull request. Read CONTRIBUTING.md first.
 No local paths, machine details, private infrastructure or private repositories: this is public record.
+Plain words, exact names, numbers with units. One screen where possible.
 -->
 
-<!-- One paragraph, no heading: what was wrong or missing for users, the cause, and what changes now. Link the issue: Fixes #123 -->
+## Problem
 
-## Evidence
+<!-- One or two sentences: what was wrong, from the user's or caller's side, and what should happen. -->
 
-<!-- Before/after with commit SHAs, or the benchmark table: corpus, command, scores and speed. -->
+## Change
 
-|        | Before | After |
-| ------ | ------ | ----- |
-| Commit |        |       |
-| Result |        |       |
+<!-- How the PR fixes it, naming the functions and files. If it spans components, why each is needed. -->
 
-## Tests
+## Scope
 
-<!-- Exact commands and observed results. "Tests pass" alone is not proof. -->
+<!-- Why the PR exists: the issue (Closes #123), or why a small fix needs none. What is deliberately left out.
+For a PR that folds others, one line per absorbed PR, like: #156 reserves the body budget as it arrives -->
 
-## Not in this change
+## Verification
 
-<!-- Real boundaries and known gaps. Delete this section if there are none. -->
+<!-- What you ran and saw for this change: a small before/after table, a repro, or focused tests by name with counts.
+Say what you couldn't check. "Tests pass" alone is not enough. -->
 
-## Who did the work
-
-<!-- Written by <model>, in <harness>. Add reviewers if any. -->
+<!-- If an agent did the work, end with one line: Built by <model> (<model id>) in <harness> -->
