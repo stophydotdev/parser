@@ -1,26 +1,18 @@
 <!--
-Title: type(scope): what changed, in lowercase. Example: fix(pdf): table rows stay in reading order
-One problem per pull request. Read CONTRIBUTING.md first.
-No local paths, machine details, private infrastructure or private repositories: this is public record.
-Plain words, exact names, numbers with units. One screen where possible.
+Read CONTRIBUTING.md first. One problem per pull request.
+Title: type(scope): what users get, such as "fix(pdf): table rows stay in reading order".
 -->
 
 ## Problem
 
-<!-- One or two sentences: what was wrong, from the user's or caller's side, and what should happen. -->
+<!-- One or two sentences: what is wrong for users, and how to reproduce it. -->
 
 ## Change
 
-<!-- How the PR fixes it, naming the functions and files. If it spans components, why each is needed. -->
-
-## Scope
-
-<!-- Why the PR exists: the issue (Closes #123), or why a small fix needs none. What is deliberately left out.
-For a PR that folds others, one line per absorbed PR, like: #156 reserves the body budget as it arrives -->
+<!-- How this fixes it. Name the functions and files. -->
 
 ## Verification
 
-<!-- What you ran and saw for this change: a small before/after table, a repro, or focused tests by name with counts.
-Say what you couldn't check. "Tests pass" alone is not enough. -->
+<!-- The test or run that proves it, with before and after. Say what you could not check. -->
 
-<!-- If an agent did the work, end with one line: Built by <model> (<model id>) in <harness> -->
+<!-- If an agent did the work, name the model and harness here. -->
