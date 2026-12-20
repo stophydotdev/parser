@@ -1,28 +1,18 @@
 <!--
-Title: type(scope): what users get, in lowercase plain words. Example: fix(pdf): table rows stay in reading order
-One problem per pull request. Read CONTRIBUTING.md first.
-No local paths, machine details, private infrastructure or private repositories: this is public record.
+Read CONTRIBUTING.md first. One problem per pull request.
+Title: type(scope): what users get, such as "fix(pdf): table rows stay in reading order".
 -->
 
-<!-- One paragraph, no heading: what was wrong or missing for users, the cause, and what changes now. Link the issue: Fixes #123 -->
+## Problem
 
-## Evidence
+<!-- One or two sentences: what is wrong for users, and how to reproduce it. -->
 
-<!-- Before/after with commit SHAs, or the benchmark table: corpus, command, scores and speed. -->
+## Change
 
-|        | Before | After |
-| ------ | ------ | ----- |
-| Commit |        |       |
-| Result |        |       |
+<!-- How this fixes it. Name the functions and files. -->
 
-## Tests
+## Verification
 
-<!-- Exact commands and observed results. "Tests pass" alone is not proof. -->
+<!-- The test or run that proves it, with before and after. Say what you could not check. -->
 
-## Not in this change
-
-<!-- Real boundaries and known gaps. Delete this section if there are none. -->
-
-## Who did the work
-
-<!-- Written by <model>, in <harness>. Add reviewers if any. -->
+<!-- If an agent did the work, name the model and harness here. -->
