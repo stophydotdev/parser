@@ -94,3 +94,22 @@ fn extracts_table_rows_from_aligned_boxes() {
         )
     );
 }
+
+#[test]
+fn a_damaged_object_header_is_unreadable_not_a_panic() {
+    let mut damaged = std::fs::read("tests/fixtures/headings.pdf").unwrap();
+    let at = damaged
+        .windows(7)
+        .position(|bytes| bytes == b"4 0 obj")
+        .unwrap();
+    damaged[at + 1] = 0x85;
+    for result in [
+        parse(&damaged, ParseOptions::default()).map(|document| document.total_pages),
+        stophy_parser::page_count(&damaged, None),
+    ] {
+        assert!(
+            matches!(result, Ok(_) | Err(ParseError::InvalidPdf)),
+            "{result:?}"
+        );
+    }
+}

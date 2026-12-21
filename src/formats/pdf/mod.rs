@@ -6,12 +6,28 @@ mod page;
 mod scan;
 mod tables;
 
+use std::panic::{self, AssertUnwindSafe};
+
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
 use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    contained(|| pages(pdf, options))
+}
+
+pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
+    contained(|| open(pdf)?.page_count().map_err(|error| open_error(&error)))
+}
+
+/// Runs pdf_oxide, which panics on some damaged files, so that such a file is refused as
+/// unreadable instead of unwinding into the caller.
+fn contained<T>(work: impl FnOnce() -> Result<T, ParseError>) -> Result<T, ParseError> {
+    panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or(Err(ParseError::InvalidPdf))
+}
+
+fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
@@ -68,10 +84,6 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
     let mut extracted = Document::new(total_pages, pages);
     extracted.metadata = info::metadata(&document);
     Ok(extracted)
-}
-
-pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
-    open(pdf)?.page_count().map_err(|error| open_error(&error))
 }
 
 /// Every thread reading pages opens its own copy, because pdf_oxide returns different text
