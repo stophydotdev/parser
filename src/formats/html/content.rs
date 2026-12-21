@@ -20,6 +20,10 @@ const SHORT_TEXT: u32 = 140;
 const PARAGRAPH_TEXT: u32 = 25;
 /// A list or paragraph with more of its text in links than this is navigation.
 const LINKED: f32 = 0.7;
+/// Unlinked text longer than this reads as a sentence.
+const SENTENCE_TEXT: u32 = 80;
+/// A list of at least this many links is a card, when a picture comes with them.
+const CARD_LINKS: u16 = 3;
 const BYLINE_TEXT: u32 = 200;
 const CAPTION_TEXT: u32 = 400;
 const SHARE_TEXT: u32 = 500;
@@ -254,7 +258,7 @@ fn is_chrome_tag(tag: Tag) -> bool {
 
 /// A listing item's field of links, such as its tags: links with at most a label beside them.
 fn is_link_field(stat: &Stat) -> bool {
-    stat.anchors > 0 && stat.chars - stat.links <= FIELD_LABEL
+    stat.anchors > 0 && stat.chars.saturating_sub(stat.links) <= FIELD_LABEL
 }
 
 /// Whether a block is prose rather than a banner: at least two paragraphs, mostly not links.
@@ -751,12 +755,14 @@ fn with_siblings(
             {
                 return true;
             }
-            node.tag == Tag::P
-                && ((stat.chars > 80 && stat.link_density() < 0.25)
-                    || (stat.chars > 0
-                        && stat.chars <= 80
-                        && stat.links == 0
-                        && ends_sentence(document, sibling)))
+            let introduces = sibling < top && node.tag == Tag::Div && !stat.has_blocks;
+            (introduces && stat.chars > SENTENCE_TEXT && stat.link_density() < 0.25)
+                || node.tag == Tag::P
+                    && ((stat.chars > SENTENCE_TEXT && stat.link_density() < 0.25)
+                        || (stat.chars > 0
+                            && stat.chars <= SENTENCE_TEXT
+                            && stat.links == 0
+                            && ends_sentence(document, sibling)))
         })
         .collect();
     children
@@ -928,8 +934,11 @@ fn clean(
                 continue;
             }
             let paragraph = node.tag == Tag::P || (node.tag == Tag::Div && !stat.has_blocks);
-            let drop = if paragraph {
+            let drop = if is_link_card(document, stats, index) {
+                true
+            } else if paragraph {
                 stat.link_density() > LINKED
+                    && stat.chars.saturating_sub(stat.links) <= SENTENCE_TEXT
             } else {
                 (matches!(
                     node.tag,
@@ -967,6 +976,32 @@ fn clean(
         }
     }
     Selection { roots, removed }
+}
+
+/// Whether an inline element is the card that opens over the link before it: a picture and a
+/// list of links, inside a paragraph that says more.
+fn is_link_card(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let nodes = &document.nodes;
+    let node = nodes[index as usize];
+    let stat = stats[index as usize];
+    if node.tag != Tag::Span
+        || stat.anchors < CARD_LINKS
+        || stat.images == 0
+        || stat.link_density() <= 0.9
+        || !element_children(document, node.parent)
+            .take_while(|&child| child < index)
+            .last()
+            .is_some_and(|before| nodes[before as usize].tag == Tag::A)
+    {
+        return false;
+    }
+    let mut around = node.parent;
+    while around != 0 && !nodes[around as usize].tag.is_block() {
+        around = nodes[around as usize].parent;
+    }
+    let paragraph = stats[around as usize];
+    nodes[around as usize].tag == Tag::P
+        && paragraph.chars.saturating_sub(paragraph.links) > SENTENCE_TEXT
 }
 
 /// Whether a caption belongs to a figure that shows code or a table of data.

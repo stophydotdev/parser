@@ -123,3 +123,29 @@ fn a_code_listing_keeps_its_comments_and_caption() {
     assert!(markdown.contains("td { color: red }"), "{markdown}");
     assert!(!markdown.contains("Photo: Staff"), "{markdown}");
 }
+
+#[test]
+fn an_introduction_outside_the_story_and_a_paragraph_with_a_link_card_are_kept() {
+    let lead = "Three people have died during protests against the interim government that took \
+                power after weeks of violent demonstrations.";
+    let prose = format!(
+        "<p>{}</p>",
+        "The office said the deaths were being examined. ".repeat(4)
+    );
+    let card = "<a href=\"/noem\">Kristi Noem</a><span><span><img src=\"/n.jpg\" alt=\"\">\
+                <a href=\"/1\">Another long story about the governor and her campaign</a>\
+                <a href=\"/2\">A second long story about the governor and her campaign</a>\
+                <a href=\"/3\">MORE</a></span></span>";
+    let html = format!(
+        "<html><body><div><div class=\"date\">20 Nov</div><div class=\"summary\">{lead}</div>\
+         <div class=\"text\">{prose}<p><b>South Dakota Gov. {card} (R) is defending the state’s \
+         launch of a campaign with an unusual slogan, her office said.</b></p>{prose}{prose}</div>\
+         </div></body></html>"
+    );
+    let markdown = markdown(&html, ParseOptions::default());
+    assert!(markdown.starts_with(lead), "{markdown}");
+    assert!(
+        markdown.contains("South Dakota Gov. [Kristi Noem](/noem) (R) is defending"),
+        "{markdown}"
+    );
+}
