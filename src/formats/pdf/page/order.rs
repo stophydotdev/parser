@@ -68,9 +68,13 @@ fn top(spans: &[Span], ids: &[usize]) -> f32 {
 }
 
 fn median_font_size(spans: &[Span], ids: &[usize]) -> f32 {
-    let mut sizes: Vec<(f32, usize)> = ids
-        .iter()
-        .map(|&id| (spans[id].font_size, spans[id].text.len()))
+    body_font_size(ids.iter().map(|&id| &spans[id]))
+}
+
+/// The font size of the middle byte of the text, in order of size.
+pub(super) fn body_font_size<'a>(spans: impl Iterator<Item = &'a Span>) -> f32 {
+    let mut sizes: Vec<(f32, usize)> = spans
+        .map(|span| (span.font_size, span.text.len()))
         .collect();
     sizes.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
     let mut remaining = sizes.iter().map(|&(_, length)| length).sum::<usize>() / 2;
