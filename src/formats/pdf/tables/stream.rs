@@ -1,6 +1,8 @@
 use super::{Item, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
+const MAX_GROUP_ROWS: usize = 2;
+
 pub(super) struct Placed<'a> {
     pub first: usize,
     pub last: usize,
@@ -30,7 +32,7 @@ pub(super) fn stream(items: &[Item], splits: &[f32]) -> Option<Vec<Vec<Cell>>> {
         .filter(|row| segments(row, 0.5).len() > 1)
         .collect();
     let columns = fold_headers(
-        columns(if split.len() >= 2 { &split } else { &body }),
+        ungrouped(if split.len() >= 2 { &split } else { &body }),
         &rows,
     );
     if columns.len() < 2 || rows.len() < 2 {
@@ -173,6 +175,28 @@ fn continues(previous: &[Placed], next: &[Placed]) -> bool {
     })
 }
 
+/// The columns of rows that may start with labels centered over groups of columns. Such a label
+/// reaches across the gap between two columns of its group, so when the rows below it fill more
+/// columns without it, those are the columns.
+fn ungrouped(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
+    let whole = columns(rows);
+    (1..=MAX_GROUP_ROWS)
+        .take_while(|labels| labels + 2 <= rows.len())
+        .find_map(|labels| {
+            let (labels, below) = rows.split_at(labels);
+            let finer = columns(below);
+            (finer.len() > whole.len()
+                && labels
+                    .iter()
+                    .all(|row| segments(row, 0.5).len() < finer.len())
+                && below
+                    .iter()
+                    .all(|row| place(&finer, row).len() == finer.len()))
+            .then_some(finer)
+        })
+        .unwrap_or(whole)
+}
+
 pub(super) fn columns(rows: &[&Vec<Item>]) -> Vec<(f32, f32)> {
     let mut edges: Vec<f32> = rows
         .iter()
@@ -269,4 +293,47 @@ pub(super) fn running_text(rows: &[Vec<Cell>]) -> bool {
             .first()
             .is_some_and(|first| first.iter().all(|text| marker(text)))
         || rows.iter().flatten().any(|cell| cell.text == "=")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::page::Span;
+    use super::*;
+
+    #[test]
+    fn a_label_over_two_columns_does_not_join_them() {
+        let span = |text: &str, x: f32, y: f32, width: f32| Span {
+            text: text.to_owned(),
+            x,
+            y,
+            width,
+            font_size: 10.0,
+            bold: false,
+        };
+        let spans = [
+            span("Tuning", 95.0, 100.0, 40.0),
+            span("Name", 10.0, 88.0, 30.0),
+            span("First", 70.0, 88.0, 35.0),
+            span("Second", 120.0, 88.0, 40.0),
+            span("Rows", 10.0, 76.0, 30.0),
+            span("52K", 75.0, 76.0, 20.0),
+            span("126K", 128.0, 76.0, 22.0),
+        ];
+        let items: Vec<Item> = spans
+            .iter()
+            .enumerate()
+            .map(|(line, span)| Item {
+                line,
+                index: 0,
+                space: false,
+                span,
+            })
+            .collect();
+        let rows = stream(&items, &[]).unwrap();
+        let last: Vec<&str> = rows[rows.len() - 1]
+            .iter()
+            .map(|cell| cell.text.as_str())
+            .collect();
+        assert_eq!(last, ["Rows", "52K", "126K"]);
+    }
 }
