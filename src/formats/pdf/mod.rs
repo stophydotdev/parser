@@ -5,6 +5,7 @@ mod lines;
 mod page;
 mod scan;
 mod tables;
+mod unicode;
 
 use std::panic::{self, AssertUnwindSafe};
 
@@ -28,6 +29,7 @@ fn contained<T>(work: impl FnOnce() -> Result<T, ParseError>) -> Result<T, Parse
 }
 
 fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
+    let pdf = &*unicode::repaired(pdf);
     let ParseOptions { pages, stop, .. } = options;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;

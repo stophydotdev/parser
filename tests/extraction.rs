@@ -113,3 +113,51 @@ fn a_damaged_object_header_is_unreadable_not_a_panic() {
         );
     }
 }
+
+#[test]
+fn a_math_letter_mapped_to_itself_twice_is_kept_once() {
+    use std::io::Write;
+    let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
+        /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n\
+        1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+        2 beginbfchar\n<0001> <D835DF07D835DF07>\n<0002> <004C>\nendbfchar\n\
+        endcmap CMapName currentdict /CMap defineresource pop end end\n";
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    packed.write_all(map.as_bytes()).unwrap();
+    let packed = packed.finish().unwrap();
+    let content = "BT /F1 12 Tf 72 700 Td (Add 20 ) Tj /F2 12 Tf <00010002> Tj ET";
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let objects: [(String, &[u8]); 8] = [
+        ("<< /Type /Catalog /Pages 2 0 R >>".into(), b""),
+        ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(), b""),
+        ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".into(), b""),
+        (format!("<< /Length {} >>", content.len()), content.as_bytes()),
+        ("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(), b""),
+        ("<< /Type /Font /Subtype /Type0 /BaseFont /CambriaMath /Encoding /Identity-H /DescendantFonts [8 0 R] /ToUnicode 7 0 R >>".into(), b""),
+        (format!("<< /Filter /FlateDecode /Length {} >>", packed.len()), &packed),
+        ("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /CambriaMath /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>".into(), b""),
+    ];
+    let mut offsets = Vec::new();
+    for (index, (dictionary, data)) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        writeln!(pdf, "{} 0 obj\n{dictionary}", index + 1).unwrap();
+        if !data.is_empty() {
+            pdf.extend_from_slice(b"stream\n");
+            pdf.extend_from_slice(data);
+            pdf.extend_from_slice(b"\nendstream\n");
+        }
+        pdf.extend_from_slice(b"endobj\n");
+    }
+    let table = pdf.len();
+    writeln!(pdf, "xref\n0 9\n0000000000 65535 f ").unwrap();
+    for offset in offsets {
+        writeln!(pdf, "{offset:010} 00000 n ").unwrap();
+    }
+    writeln!(
+        pdf,
+        "trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n{table}\n%%EOF"
+    )
+    .unwrap();
+    let document = parse(&pdf, ParseOptions::default()).unwrap();
+    assert_eq!(document.pages[0].markdown, "Add 20 𝜇L");
+}
