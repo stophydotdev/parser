@@ -45,9 +45,12 @@ fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<AlignedBlock<'a
         .map(|&index| &rows[index])
         .filter(|row| segments(row, 1.0).len() >= 2)
         .collect();
-    if block.len() <= 2
-        && let Some(short) = short_table(rows, last)
-    {
+    let header = match block.len() {
+        1 => last.checked_sub(1),
+        2 | 3 => Some(first),
+        _ => None,
+    };
+    if let Some(short) = header.and_then(|header| short_table(rows, header, last)) {
         return Some(short);
     }
     if tabular.len() < 2 {
@@ -72,19 +75,25 @@ fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<AlignedBlock<'a
     })
 }
 
-fn short_table<'a>(rows: &[Vec<Item<'a>>], body: usize) -> Option<AlignedBlock<'a>> {
-    let header = rows.get(body.checked_sub(1)?)?;
-    let values = &rows[body];
+/// A bold header over one or two rows of plain values, too short to read as a table by
+/// alignment alone.
+fn short_table<'a>(rows: &[Vec<Item<'a>>], header: usize, last: usize) -> Option<AlignedBlock<'a>> {
+    let (header, values) = (rows.get(header)?, rows.get(header + 1..=last)?);
+    let first = values.first()?;
     let font = header[0].span.font_size;
-    let (top, bottom) = (header[0].center_y(), values[0].center_y());
+    let (top, bottom) = (header[0].center_y(), first[0].center_y());
     if top - bottom > font * 1.8
         || header.iter().any(|item| !item.span.bold)
-        || values.iter().any(|item| item.span.bold)
+        || values.iter().flatten().any(|item| item.span.bold)
     {
         return None;
     }
-    let columns = segments(values, 1.0);
-    if columns.len() < 3 {
+    let columns = segments(first, 1.0);
+    if columns.len() < 3
+        || values
+            .iter()
+            .any(|row| segments(row, 1.0).len() != columns.len())
+    {
         return None;
     }
     let headers: Vec<&Item> = columns
@@ -103,7 +112,11 @@ fn short_table<'a>(rows: &[Vec<Item<'a>>], body: usize) -> Option<AlignedBlock<'
                 .is_none_or(|label| item.span.x + item.span.width <= label.span.x + font * 0.1)
     });
     fits.then(|| AlignedBlock {
-        items: header.iter().chain(values).copied().collect(),
+        items: header
+            .iter()
+            .chain(values.iter().flatten())
+            .copied()
+            .collect(),
         header_split: Some(f32::midpoint(top, bottom)),
     })
 }
