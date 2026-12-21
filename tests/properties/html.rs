@@ -126,3 +126,48 @@ proptest! {
         }
     }
 }
+
+const TOKEN_CLASSES: [&str; 12] = [
+    "hljs-comment",
+    "token comment",
+    "nav",
+    "header",
+    "ad",
+    "share",
+    "related",
+    "sidebar",
+    "caption",
+    "byline",
+    "date",
+    "promo",
+];
+
+proptest! {
+    /// The names a highlighter gives the parts of a program say nothing about the page.
+    #[test]
+    fn highlighting_never_changes_a_code_sample(
+        prose in prop::collection::vec(sentence(25..45), 2..4),
+        tokens in prop::collection::vec((word(), 0..TOKEN_CLASSES.len()), 1..12),
+        block in 0..TOKEN_CLASSES.len(),
+    ) {
+        let page = |class: &str, code: &str| {
+            let prose: Vec<String> = prose.iter().map(|text| format!("<p>{text}</p>")).collect();
+            format!(
+                "<html><body><article><h1>Guide</h1>{}<div class=\"{class}\"><pre><code>{code}</code></pre></div>{}</article></body></html>",
+                prose[0],
+                prose[1..].concat(),
+            )
+        };
+        let read = |html: &str| markdown(&parse(html.as_bytes(), as_format(Format::Html)).unwrap());
+        let plain: Vec<&str> = tokens.iter().map(|(word, _)| word.as_str()).collect();
+        let marked: Vec<String> = tokens
+            .iter()
+            .map(|(word, class)| format!("<span class=\"{}\">{word}</span>", TOKEN_CLASSES[*class]))
+            .collect();
+        let class = TOKEN_CLASSES[block.max(2)];
+        let expected = read(&page("", &plain.join("\n")));
+        let actual = read(&page(class, &marked.join("\n")));
+        prop_assert!(expected.contains(&plain.join("\n")));
+        prop_assert_eq!(actual, expected);
+    }
+}

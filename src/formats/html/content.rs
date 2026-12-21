@@ -54,6 +54,8 @@ pub(super) struct Stat {
     headings: u32,
     /// Characters inside `<blockquote>`, such as an embedded post.
     quoted: u32,
+    /// Characters inside `<pre>`, such as a code sample.
+    preformatted: u32,
     has_blocks: bool,
     material: Material,
 }
@@ -70,6 +72,7 @@ impl Stat {
         self.inputs = self.inputs.saturating_add(other.inputs);
         self.headings += other.headings;
         self.quoted += other.quoted;
+        self.preformatted += other.preformatted;
     }
 
     fn subtract(&mut self, other: &Self) {
@@ -83,6 +86,7 @@ impl Stat {
         self.inputs = self.inputs.saturating_sub(other.inputs);
         self.headings = self.headings.saturating_sub(other.headings);
         self.quoted = self.quoted.saturating_sub(other.quoted);
+        self.preformatted = self.preformatted.saturating_sub(other.preformatted);
     }
 
     pub(super) fn link_density(&self) -> f32 {
@@ -96,6 +100,11 @@ impl Stat {
     /// Mostly quoted text, such as an embedded social media post.
     fn is_quote(&self) -> bool {
         self.chars > 0 && self.quoted * 5 >= self.chars * 4
+    }
+
+    /// Mostly preformatted text, such as a code sample with a button to copy it.
+    fn is_sample(&self) -> bool {
+        self.chars > 0 && self.preformatted * 2 >= self.chars
     }
 }
 
@@ -150,7 +159,10 @@ pub(super) fn stats(document: &Document) -> Vec<Stat> {
             Tag::Table if is_data_table(document, index as u32) => {
                 stat.material = Material::Example
             }
-            Tag::Pre if stat.material != Material::Empty => stat.material = Material::Example,
+            Tag::Pre if stat.material != Material::Empty => {
+                stat.material = Material::Example;
+                stat.preformatted = stat.chars;
+            }
             Tag::Figure if stat.material == Material::Text => stat.material = Material::Figure,
             Tag::Img => {
                 stat.images = stat.images.saturating_add(1);
@@ -521,7 +533,8 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
             && node.tag != Tag::Th
             && !stats[index].is_quote()
             && (node.flags & COMMENTS != 0
-                || !(is_titled_prose(document, stats, index as u32)
+                || !(stats[index].is_sample()
+                    || is_titled_prose(document, stats, index as u32)
                     || (holds_title[index] && is_prose(&stats[index])))))
             || by_page;
         let holds_prose = pass.is_area() && node.tag == Tag::Form && stats[index].paragraphs > 0;
@@ -858,8 +871,10 @@ fn clean(
             let chars = stats[index as usize].chars;
             let drop = junk[index as usize]
                 || (pass != Pass::Bare
-                    && (node.tag == Tag::Figcaption
-                        || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT)
+                    && !stats[index as usize].is_sample()
+                    && (((node.tag == Tag::Figcaption
+                        || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT))
+                        && !captions_example(document, stats, index))
                         || (node.flags & META != 0
                             && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
                             && node.flags & (BODY | ARTICLE_BODY) == 0
@@ -954,11 +969,22 @@ fn clean(
     Selection { roots, removed }
 }
 
+/// Whether a caption belongs to a figure that shows code or a table of data.
+fn captions_example(document: &Document, stats: &[Stat], mut index: u32) -> bool {
+    while index != 0 {
+        index = document.nodes[index as usize].parent;
+        if document.nodes[index as usize].tag == Tag::Figure {
+            return stats[index as usize].material == Material::Example;
+        }
+    }
+    false
+}
+
 /// Readability's test for a container that holds more furniture than prose.
 fn conditionally_removed(document: &Document, stats: &[Stat], index: u32) -> bool {
     let node = document.nodes[index as usize];
     let stat = stats[index as usize];
-    if stat.is_quote() {
+    if stat.is_quote() || stat.is_sample() {
         return false;
     }
     let weight = class_weight(node.flags);
