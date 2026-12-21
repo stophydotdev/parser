@@ -1,6 +1,9 @@
 use super::stream::{columns, place};
 use super::{Item, largest_font, segments, visual_rows};
 
+/// Text this many times larger than the text beside it is a title next to a paragraph, not a cell.
+const TITLE_SCALE: f32 = 2.5;
+
 pub(super) struct AlignedBlock<'a> {
     pub items: Vec<Item<'a>>,
     pub header_split: Option<f32>,
@@ -69,7 +72,14 @@ fn finish<'a>(rows: &[Vec<Item<'a>>], block: &[usize]) -> Option<AlignedBlock<'a
         pair.iter().all(|row| segments(row, 1.0).len() >= 2)
             && pair[0][0].center_y() - pair[1][0].center_y() < largest_font(&pair[1]) * 0.75
     });
-    (!crowded).then(|| AlignedBlock {
+    let beside_title = rows.iter().any(|row| {
+        let smallest = row
+            .iter()
+            .map(|item| item.span.font_size)
+            .fold(f32::INFINITY, f32::min);
+        largest_font(row) > smallest * TITLE_SCALE
+    });
+    (!crowded && !beside_title).then(|| AlignedBlock {
         items: rows.iter().flatten().copied().collect(),
         header_split: None,
     })
