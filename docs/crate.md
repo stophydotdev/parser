@@ -102,6 +102,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ## Documentation
 
 - [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](https://github.com/stophydotdev/parser/blob/main/docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
 - [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser

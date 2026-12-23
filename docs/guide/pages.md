@@ -72,4 +72,4 @@ for heading in &document.outline {
 }
 ```
 
-Next: [Chunks for retrieval](chunks.md).
+Next: [The Markdown you get](output.md).

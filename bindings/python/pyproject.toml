@@ -28,7 +28,7 @@ dynamic = ["version"]
 
 [project.urls]
 Homepage = "https://github.com/stophydotdev/parser"
-Documentation = "https://docs.rs/stophy-parser"
+Documentation = "https://github.com/stophydotdev/parser/blob/main/docs/README.md"
 Issues = "https://github.com/stophydotdev/parser/issues"
 Repository = "https://github.com/stophydotdev/parser"
 

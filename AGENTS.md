@@ -17,7 +17,7 @@ When a lint is wrong for one item, write `#[expect(clippy::name, reason = "...")
 - `src/` is the library. `src/formats/<format>/` reads one format into `src/model.rs` blocks. `src/render.rs` is the only Markdown writer.
 - `bindings/` holds the WebAssembly and Python packages.
 - `cli/` is the command-line tool.
-- `docs/` is the guide. Run `python3 .github/llms.py` after you change it, `llms.txt` or a package's README.
+- `docs/` is the guide. Run `python3 .github/llms.py` after you change it, `llms.txt` or a package's README, then `python3 .github/links.py`.
 - `bench/` measures quality and speed. `fuzz/` fuzzes every reader.
 
 ## Code

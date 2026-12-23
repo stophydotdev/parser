@@ -31,6 +31,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/par
 - parser has no OCR, runs no JavaScript and fetches nothing.
 - `.doc`, `.xls`, `.ppt` and files with a password are errors.
 - A Word file is one page unless its author put in page breaks.
+- Tables from a PDF are HTML `<table>` blocks. Other formats give Markdown tables.
 - `chunk_chars` counts characters, not tokens.
 - Python: catch `ParseError` and branch on `error.kind`. TypeScript rejects with an `Error` that has only a message.
 - `parse` blocks its thread. In Node.js servers use worker threads, in browsers a Web Worker, and in async Rust `tokio::task::spawn_blocking`.
@@ -42,6 +43,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/par
 
 - [Quick start](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/quick-start.md): installing, and converting a first document
 - [Pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/web-pages.md): main content, CSS selectors, links, feeds and sitemaps
 - [Chunks for retrieval](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/scans.md): finding what needs OCR or a browser
@@ -71,7 +73,7 @@ Install the library and convert a document. There is nothing else to download: n
 | Python | `pip install stophy-parser` | Python 3.9 or later |
 | TypeScript | `npm install @stophy/parser` | Node.js 22.12 or later, Bun, or a browser |
 | Rust | `cargo add stophy-parser` | Rust 1.100 or later |
-| Command line | `cargo install --path cli`, in a checkout of the repository | Rust 1.100 or later |
+| Command line | `cargo install --git https://github.com/stophydotdev/parser --locked parser-cli` | Rust 1.100 or later |
 
 ## Convert a document
 
@@ -213,6 +215,66 @@ for heading in &document.outline {
 }
 ```
 
+Next: [The Markdown you get](https://github.com/stophydotdev/parser/blob/main/docs/guide/output.md).
+
+<!-- docs/guide/output.md -->
+
+# The Markdown you get
+
+Every format goes through one writer, so a list or heading looks the same whether it came from a Word file or a web page. The text is the document's own: parser does not summarise, translate or correct it.
+
+| In the document | In the Markdown |
+|---|---|
+| Heading | `#` to `######` |
+| Bold, italic, struck through | `**bold**`, `*italic*`, `~~struck~~` |
+| List | `-`, or the number the document shows, nested by indenting |
+| Table | A Markdown table. In a PDF, an HTML table |
+| Image | `![its alternative text](address)`. The address is empty in an Office file |
+| Code on a web page | A fenced block, with its language if the page names it |
+| Footnote in Word or OpenDocument | `[^1]`, with the note at the end of that page |
+| Equation in Word | LaTeX, between `$` or `$$` |
+| Subtitle | `**00:00:01** The words` |
+| JSON | A fenced block |
+
+## Tables from a PDF
+
+A PDF table can have merged cells, which a Markdown table cannot show. So parser writes it as HTML, which Markdown allows:
+
+```html
+<table>
+<tr> <td> Load </td> <td> Rate </td> <td> Cost </td> <td> State </td> </tr>
+<tr> <td> 8 </td> <td> 4.5 </td> <td> $12 </td> <td> Ready </td> </tr>
+</table>
+```
+
+A merged cell has a `colspan` or `rowspan`. If your Markdown viewer shows the tags, turn on its HTML support, and [clean the result](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md#the-markdown-is-untrusted-too) if the file came from a stranger.
+
+In other formats a merged cell keeps its text once, and the cells it covered are empty.
+
+## Headings in a PDF
+
+A PDF does not say what is a heading. parser works it out from the size and weight of the text, so it can miss one, or see one that is not there. Word files, slides and web pages usually name theirs.
+
+## Line breaks
+
+A paragraph of a PDF keeps its line breaks. Markdown shows them as spaces. To search for a phrase, turn them into spaces first:
+
+```python
+text = " ".join(page.markdown.split())
+```
+
+## One string for the whole document
+
+```python
+markdown = "\n\n".join(page.markdown for page in document.pages)
+```
+
+```ts
+const markdown = document.pages.map((page) => page.markdown).join("\n\n");
+```
+
+The command line prints this by itself.
+
 Next: [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md).
 
 <!-- docs/guide/web-pages.md -->
@@ -267,6 +329,22 @@ By default you get the main content, without menus, headers, footers and ads.
 In TypeScript the names are `onlyMainContent`, `includeTags` and `excludeTags`.
 
 Any selector `querySelectorAll` accepts works, except those that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. `html`, `head` and `body` are not elements here: write `main`, not `body > main`.
+
+## Read what the page says about itself
+
+`metadata` holds the title, description, language, author, dates, canonical address, preview image and keywords. A field is empty if the page does not give it:
+
+```python
+about = parse(html, base_url="https://example.org/article").metadata
+print(about.title, about.author, about.published, about.canonical_url)
+```
+
+```ts
+const { metadata } = await parse(html, { baseUrl: "https://example.org/article" });
+console.log(metadata.title, metadata.author, metadata.published, metadata.canonicalUrl);
+```
+
+`tags` lists every `<meta>` tag, for one the fields leave out. Dates are as the page writes them.
 
 ## Read a value the Markdown leaves out
 
@@ -355,6 +433,24 @@ parser --json --chunks 1500 handbook.pdf
 - Chunks do not overlap.
 
 The limit counts characters, not tokens. English text has about 4 characters to a token, so 1,500 characters are roughly 375 tokens. Other languages and code have fewer.
+
+## Cite the pages in an answer
+
+Give the model each chunk with its pages, and ask it to name them:
+
+```python
+def source(chunk):
+    pages = f"{chunk.first_page}" if chunk.first_page == chunk.last_page else f"{chunk.first_page}-{chunk.last_page}"
+    return f"[handbook.pdf, p. {pages}] {' > '.join(chunk.headings)}\n{chunk.text}"
+
+
+chunks = parse("handbook.pdf", chunk_chars=1500).chunks
+context = "\n\n".join(source(chunk) for chunk in chunks[:5])
+```
+
+Store `first_page`, `last_page` and `headings` next to each embedding, so a search result brings its citation with it. Replace `chunks[:5]` with the ones your search finds.
+
+Next: [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md), whose text no chunk has.
 
 <!-- docs/guide/scans.md -->
 
@@ -474,7 +570,7 @@ Each file converts in order, and its first page starts with its path as a headin
 | File | What to do |
 |---|---|
 | `.doc`, `.xls`, `.ppt` | Save it as `.docx`, `.xlsx` or `.pptx` |
-| A file with a password | Remove the password first |
+| A file with a password | Save a copy without it |
 | Photos, audio, video | Use another tool. parser reads documents |
 
 <!-- docs/guide/many-documents.md -->
@@ -641,8 +737,8 @@ Python has a `kind` to branch on, Rust a variant, and TypeScript only the messag
 |---|---|---|
 | `invalid_page_range` | `InvalidPageRange` | Pages count from 1, and the range must not be empty |
 | `page_out_of_range` | `PageOutOfRange` | The range starts after the last page. The message has the count |
-| `page_failed` | `PageFailed` | One PDF page is damaged. Convert the pages around it |
-| `protected` | `Protected` | Remove the password, or the rule against copying text |
+| `page_failed` | `PageFailed` | One PDF page is damaged. Convert the pages before and after it |
+| `protected` | `Protected` | It needs a password, or forbids text extraction. Ask its owner for an open copy |
 | `legacy_office` | `LegacyOffice` | Save it as `.docx`, `.xlsx` or `.pptx` |
 | `too_large` | `TooLarge` | The file breaks a [limit](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md). Split it |
 | `invalid_selector` | `InvalidSelector` | Use a [selector parser supports](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md#choose-what-to-keep) |
@@ -688,6 +784,7 @@ markdown = "\n\n".join(page.markdown for page in parse("report.pdf").pages)
 
 - **No OCR.** A scanned page comes back marked, not read. See [Scans](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md).
 - **No pictures.** An image inside a PDF or Office file is not extracted. Office files keep its alternative text, and web pages keep its address.
+- **PDF tables are HTML,** so merged cells survive. See [The Markdown you get](https://github.com/stophydotdev/parser/blob/main/docs/guide/output.md#tables-from-a-pdf).
 - **No plugins or models.** Nothing is downloaded on the first run, and the same file gives the same Markdown every time.
 - **Bytes decide the format,** not the file name. Name CSV with `input_format="csv"`.
 - **No old Office files, audio or photos.** [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) has the full list.
@@ -802,7 +899,7 @@ All options are keyword arguments.
 | `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
-| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](https://github.com/stophydotdev/parser/blob/main/bindings/python/address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
 | `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
 
@@ -894,6 +991,7 @@ class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: boo
 ## Documentation
 
 - [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](https://github.com/stophydotdev/parser/blob/main/docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
 - [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser
@@ -1062,7 +1160,7 @@ export function parseInWorker(bytes: Uint8Array, options: ParseOptions = {}): Pr
 | `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
 | `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
 | `chunkChars` | `number` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
-| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](https://github.com/stophydotdev/parser/blob/main/bindings/wasm/address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
 | `maxOutputBytes` | `number` | Rejects once the parsed page or the returned text would pass this many bytes. |
 | `attributes` | `{ selector: string; attribute: string }[]` | Reads an attribute from every element a selector matches in the converted content, into `document.attributes`. |
 
@@ -1122,6 +1220,7 @@ type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
 ## Documentation
 
 - [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](https://github.com/stophydotdev/parser/blob/main/docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
 - [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser
@@ -1160,10 +1259,10 @@ Converts a document to Markdown or JSON on stdout. It is the command-line tool o
 
 ## Quick start
 
-In a checkout of the repository, with Rust 1.100 or later:
+With Rust 1.100 or later:
 
 ```sh
-cargo install --path cli
+cargo install --git https://github.com/stophydotdev/parser --locked parser-cli
 parser report.pdf > report.md
 ```
 

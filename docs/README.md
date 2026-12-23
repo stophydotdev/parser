@@ -6,6 +6,7 @@ One page for each task. Each shows Python, TypeScript and Rust.
 |---|---|
 | [Quick start](guide/quick-start.md) | Installing, and converting a first document |
 | [Pages](guide/pages.md) | Page ranges, counting pages, the outline |
+| [The Markdown you get](guide/output.md) | How tables, lists, notes and images are written |
 | [Web pages](guide/web-pages.md) | Main content, CSS selectors, links, metadata, feeds and sitemaps |
 | [Chunks for retrieval](guide/chunks.md) | Pieces that name their pages and headings |
 | [Scans and JavaScript pages](guide/scans.md) | Finding what needs OCR or a browser |

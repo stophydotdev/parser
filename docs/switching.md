@@ -21,6 +21,7 @@ markdown = "\n\n".join(page.markdown for page in parse("report.pdf").pages)
 
 - **No OCR.** A scanned page comes back marked, not read. See [Scans](guide/scans.md).
 - **No pictures.** An image inside a PDF or Office file is not extracted. Office files keep its alternative text, and web pages keep its address.
+- **PDF tables are HTML,** so merged cells survive. See [The Markdown you get](guide/output.md#tables-from-a-pdf).
 - **No plugins or models.** Nothing is downloaded on the first run, and the same file gives the same Markdown every time.
 - **Bytes decide the format,** not the file name. Name CSV with `input_format="csv"`.
 - **No old Office files, audio or photos.** [Formats](guide/formats.md) has the full list.

@@ -49,6 +49,22 @@ In TypeScript the names are `onlyMainContent`, `includeTags` and `excludeTags`.
 
 Any selector `querySelectorAll` accepts works, except those that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. `html`, `head` and `body` are not elements here: write `main`, not `body > main`.
 
+## Read what the page says about itself
+
+`metadata` holds the title, description, language, author, dates, canonical address, preview image and keywords. A field is empty if the page does not give it:
+
+```python
+about = parse(html, base_url="https://example.org/article").metadata
+print(about.title, about.author, about.published, about.canonical_url)
+```
+
+```ts
+const { metadata } = await parse(html, { baseUrl: "https://example.org/article" });
+console.log(metadata.title, metadata.author, metadata.published, metadata.canonicalUrl);
+```
+
+`tags` lists every `<meta>` tag, for one the fields leave out. Dates are as the page writes them.
+
 ## Read a value the Markdown leaves out
 
 `attributes` reads an attribute from every element a selector matches, in the converted content. Values come back as the page writes them, so a relative address stays relative:

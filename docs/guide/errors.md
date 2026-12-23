@@ -33,8 +33,8 @@ Python has a `kind` to branch on, Rust a variant, and TypeScript only the messag
 |---|---|---|
 | `invalid_page_range` | `InvalidPageRange` | Pages count from 1, and the range must not be empty |
 | `page_out_of_range` | `PageOutOfRange` | The range starts after the last page. The message has the count |
-| `page_failed` | `PageFailed` | One PDF page is damaged. Convert the pages around it |
-| `protected` | `Protected` | Remove the password, or the rule against copying text |
+| `page_failed` | `PageFailed` | One PDF page is damaged. Convert the pages before and after it |
+| `protected` | `Protected` | It needs a password, or forbids text extraction. Ask its owner for an open copy |
 | `legacy_office` | `LegacyOffice` | Save it as `.docx`, `.xlsx` or `.pptx` |
 | `too_large` | `TooLarge` | The file breaks a [limit](untrusted-files.md). Split it |
 | `invalid_selector` | `InvalidSelector` | Use a [selector parser supports](web-pages.md#choose-what-to-keep) |

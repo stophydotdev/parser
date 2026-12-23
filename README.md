@@ -70,14 +70,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Command line
 
-In a checkout of this repository:
-
 ```bash
-cargo install --path cli
+cargo install --git https://github.com/stophydotdev/parser --locked parser-cli
 parser --pages 2-4 report.pdf > report.md
 ```
 
 **Coming from MarkItDown, Docling, PyMuPDF4LLM or Trafilatura?** [Switching](docs/switching.md) shows the call that replaces yours, and what behaves differently.
+
+## What you get
+
+A small PDF, with `chunk_chars=1500`:
+
+```python
+document.pages[0].markdown
+# "# Results\n\nThe survey reached every district office in the region during\n..."
+
+document.outline
+# (Heading(level=1, text='Results', page=1), Heading(level=2, text='Method details', page=1))
+
+document.chunks[1]
+# Chunk(text='## Method details\n\nEach office reported...', first_page=1, last_page=1,
+#       headings=('Results', 'Method details'))
+```
+
+It also has the document's metadata, links and images. [The Markdown you get](docs/guide/output.md) shows how tables, lists and notes are written.
 
 ## What it reads
 
@@ -101,6 +117,7 @@ It finds the format from the bytes. It has no OCR, and old Office files (`.doc`,
 ## Documentation
 
 - [Pages](docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
 - [Chunks for retrieval](docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](docs/guide/scans.md): finding what needs OCR or a browser

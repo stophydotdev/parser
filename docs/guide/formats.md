@@ -55,5 +55,5 @@ Each file converts in order, and its first page starts with its path as a headin
 | File | What to do |
 |---|---|
 | `.doc`, `.xls`, `.ppt` | Save it as `.docx`, `.xlsx` or `.pptx` |
-| A file with a password | Remove the password first |
+| A file with a password | Save a copy without it |
 | Photos, audio, video | Use another tool. parser reads documents |

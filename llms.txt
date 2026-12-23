@@ -31,6 +31,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/par
 - parser has no OCR, runs no JavaScript and fetches nothing.
 - `.doc`, `.xls`, `.ppt` and files with a password are errors.
 - A Word file is one page unless its author put in page breaks.
+- Tables from a PDF are HTML `<table>` blocks. Other formats give Markdown tables.
 - `chunk_chars` counts characters, not tokens.
 - Python: catch `ParseError` and branch on `error.kind`. TypeScript rejects with an `Error` that has only a message.
 - `parse` blocks its thread. In Node.js servers use worker threads, in browsers a Web Worker, and in async Rust `tokio::task::spawn_blocking`.
@@ -42,6 +43,7 @@ All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/par
 
 - [Quick start](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/quick-start.md): installing, and converting a first document
 - [Pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [The Markdown you get](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/output.md): how tables, lists, notes and images are written
 - [Web pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/web-pages.md): main content, CSS selectors, links, feeds and sitemaps
 - [Chunks for retrieval](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/chunks.md): pieces that name their pages and headings
 - [Scans and JavaScript pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/scans.md): finding what needs OCR or a browser

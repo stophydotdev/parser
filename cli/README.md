@@ -4,10 +4,10 @@ Converts a document to Markdown or JSON on stdout. It is the command-line tool o
 
 ## Quick start
 
-In a checkout of the repository, with Rust 1.100 or later:
+With Rust 1.100 or later:
 
 ```sh
-cargo install --path cli
+cargo install --git https://github.com/stophydotdev/parser --locked parser-cli
 parser report.pdf > report.md
 ```
 

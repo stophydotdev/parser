@@ -11,8 +11,7 @@ For maintainers. Each package has its own version and its own tag. Raise the ver
 1. Run the [checks](../AGENTS.md#checks).
 2. Raise the version, and update `Cargo.lock`. For the crate, add a section to [CHANGELOG.md](../CHANGELOG.md).
 3. If the scores moved, run the [benchmarks](benchmarks.md#run-it-yourself) and update that page, the chart in `assets/`, and the pages that quote it: the README and the Python, TypeScript and crate pages.
-4. If you changed a guide page, run `python3 .github/llms.py`.
-5. Merge, then push the tag:
+4. Merge, then push the tag:
 
 ```sh
 git tag crate-v0.5.0

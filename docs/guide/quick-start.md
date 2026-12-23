@@ -9,7 +9,7 @@ Install the library and convert a document. There is nothing else to download: n
 | Python | `pip install stophy-parser` | Python 3.9 or later |
 | TypeScript | `npm install @stophy/parser` | Node.js 22.12 or later, Bun, or a browser |
 | Rust | `cargo add stophy-parser` | Rust 1.100 or later |
-| Command line | `cargo install --path cli`, in a checkout of the repository | Rust 1.100 or later |
+| Command line | `cargo install --git https://github.com/stophydotdev/parser --locked parser-cli` | Rust 1.100 or later |
 
 ## Convert a document
 

@@ -11,16 +11,20 @@ ROOT = Path(__file__).resolve().parent.parent
 RAW = "https://raw.githubusercontent.com/stophydotdev/parser/main/"
 BLOB = "https://github.com/stophydotdev/parser/blob/main/"
 PAGE = re.compile(rf"\]\({re.escape(RAW)}([^)]+\.md)\)")
-RELATIVE = re.compile(r"\]\((?!https?://|#)([^)]+)\)")
+RELATIVE = re.compile(r"```.*?```|`[^`\n]*`|\]\((?!https?://|#)([^)]+)\)", re.DOTALL)
 
 
 def page(path: str) -> str:
-    """Read one page, with links that work outside the repository."""
+    """Read one page, with links that work outside the repository. Code stays as it is."""
     folder = posixpath.dirname(path)
     text = (ROOT / path).read_text(encoding="utf-8")
-    return RELATIVE.sub(
-        lambda link: f"]({BLOB}{posixpath.normpath(posixpath.join(folder, link[1]))})", text
-    )
+
+    def absolute(found: re.Match[str]) -> str:
+        if found[1] is None:
+            return found[0]
+        return f"]({BLOB}{posixpath.normpath(posixpath.join(folder, found[1]))})"
+
+    return RELATIVE.sub(absolute, text)
 
 
 def full() -> str:
