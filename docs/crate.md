@@ -62,6 +62,6 @@ Limits bound memory, not time. A `Stop` ends a parse at its next check, not at o
 
 ## Quality
 
-On the 200 PDFs of opendataloader-bench parser scores 0.928 overall against 0.907 for the next engine, and on the 181 pages of the article extraction benchmark it scores F1 0.980 against 0.970. Both were run on parser 0.3.0 (commit `9dd4cf7`) on an Intel Core i5-10310U; the tables and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
+On the 200 PDFs of opendataloader-bench parser scores 0.928 overall, against 0.907 for the next engine. On the 181 pages of the article extraction benchmark it scores F1 0.976, against 0.970. Tables, speed and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
 
 The [repository](https://github.com/stophydotdev/parser) also has the TypeScript package `@stophy/parser`, the Python package `stophy-parser` and the command-line tool. MIT licensed.

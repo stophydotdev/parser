@@ -2,6 +2,16 @@
 
 Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow their own releases.
 
+## Unreleased
+
+### Fixed
+
+- Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
+
+### Faster
+
+- Tagged PDFs without replacement text no longer load their structure tree. A 492-page document converts in half the time with a fifth of the memory.
+
 ## 0.5.0
 
 ### Breaking changes
