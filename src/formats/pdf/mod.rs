@@ -5,6 +5,9 @@ mod lines;
 mod page;
 mod scan;
 mod tables;
+mod tags;
+
+use std::sync::Mutex;
 
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
@@ -13,6 +16,8 @@ use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
+    let (pdf, pages_worth_a_copy) = tags::without_unused_tree(pdf);
+    let pdf = &pdf;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
     let pages = super::wanted(pages, total_pages)?;
@@ -32,24 +37,31 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
             .map(|(_, bottom, _, top)| (bottom, top));
         Ok((number, lines::lines(spans), drawing, bounds, ocr))
     };
-    let pages: Vec<Result<_, ParseError>> = if pages.start() == pages.end() {
-        pages.map(|number| read(&document, number)).collect()
-    } else {
-        let pages = *pages.start()..*pages.end() + 1;
-        let per_copy = pages.len().div_ceil(rayon::current_num_threads());
-        pages
-            .into_par_iter()
-            .with_min_len(per_copy)
-            .map_init(
-                || open(pdf),
-                |copy, number| match copy {
-                    Ok(copy) => read(copy, number),
-                    Err(_) => Err(ParseError::PageFailed { page: number }),
-                },
-            )
-            .collect()
-    };
-    let pages = pages.into_iter().collect::<Result<Vec<_>, _>>()?;
+    let numbers: Vec<usize> = pages.collect();
+    let copies = (numbers.len() / pages_worth_a_copy).clamp(1, rayon::current_num_threads());
+    let per_copy = numbers.len().div_ceil(copies).max(1);
+    let metadata = info::metadata(&document);
+    let opened = Mutex::new(Some(document));
+    let pages: Vec<Result<Vec<_>, ParseError>> = numbers
+        .par_chunks(per_copy)
+        .map(|numbers| {
+            let opened = opened.lock().ok().and_then(|mut opened| opened.take());
+            let document = match opened {
+                Some(document) => document,
+                None => open(pdf).map_err(|_| ParseError::PageFailed { page: numbers[0] })?,
+            };
+            numbers
+                .iter()
+                .map(|&number| read(&document, number))
+                .collect()
+        })
+        .collect();
+    let pages = pages
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
     let fonts = headings::Fonts::new(pages.iter().flat_map(|(_, lines, _, _, _)| lines));
     let pages = pages
         .into_par_iter()
@@ -66,7 +78,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
         })
         .collect::<Result<_, ParseError>>()?;
     let mut extracted = Document::new(total_pages, pages);
-    extracted.metadata = info::metadata(&document);
+    extracted.metadata = metadata;
     Ok(extracted)
 }
 
@@ -77,7 +89,8 @@ pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
 /// Every thread reading pages opens its own copy, because pdf_oxide returns different text
 /// from run to run when threads share one document.
 fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
-    let document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
+    let mut document = PdfDocument::from_bytes(pdf.to_vec()).map_err(|error| open_error(&error))?;
+    document.source_bytes = Vec::new();
     if document.is_encrypted()
         && (!matches!(document.authenticate(b""), Ok(true))
             || document
