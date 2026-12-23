@@ -1,5 +1,7 @@
 use stophy_parser::{ParseOptions, Render, parse};
 
+use super::{ARTICLE, markdown};
+
 #[test]
 fn keeps_article_examples_and_drops_sidebars() {
     for (example, expected) in [
@@ -169,4 +171,28 @@ fn page_references_count_toward_the_output_limit() {
         parse(html.as_bytes(), options),
         Err(ParseError::OutputTooLarge { .. })
     ));
+}
+
+#[test]
+fn keeps_content_whose_class_only_starts_like_author() {
+    for class in [
+        "authorization",
+        "authority-info",
+        "authoringSteps",
+        "authoritative",
+        "authorized-users",
+        "author-note",
+        "authors-note",
+    ] {
+        let note = format!(r#"<div class="{class}">Send the token with every request.</div>"#);
+        let html = ARTICLE.replacen("<p>Farmers", &format!("{note}<p>Farmers"), 1);
+        let text = markdown(&html, ParseOptions::default());
+        assert!(text.contains("Send the token"), "{class} was dropped");
+    }
+    for class in ["author", "authors", "author-name", "authorName", "byline"] {
+        let name = format!(r#"<div class="{class}">Bo Lind</div>"#);
+        let html = ARTICLE.replacen("<p>Farmers", &format!("{name}<p>Farmers"), 1);
+        let text = markdown(&html, ParseOptions::default());
+        assert!(!text.contains("Bo Lind"), "{class} was kept");
+    }
 }
