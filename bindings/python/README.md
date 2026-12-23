@@ -1,16 +1,24 @@
 # stophy-parser
 
-[![PyPI](https://img.shields.io/pypi/v/stophy-parser.svg)](https://pypi.org/project/stophy-parser/)
-[![checks](https://github.com/stophydotdev/parser/actions/workflows/checks.yml/badge.svg)](https://github.com/stophydotdev/parser/actions/workflows/checks.yml)
-[![MIT licensed](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
+[![PyPI](https://img.shields.io/pypi/v/stophy-parser)](https://pypi.org/project/stophy-parser/) [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://pypi.org/project/stophy-parser/) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
 
-Documents into page-numbered Markdown an AI tool can cite. It is the Rust [parser](https://github.com/stophydotdev/parser) library built into a Python package, with no models, no network and no Python dependencies.
+Converts documents to Markdown for AI tools, one numbered page at a time. It is a Rust library in a Python package, with no models, no network and no Python dependencies.
 
-```sh
+- **Answers you can cite.** Every page, heading and chunk carries its page number.
+- **First on two public benchmarks.** 0.928 on 200 PDFs, against 0.907 for the next engine. F1 0.976 on 181 web pages, against 0.970.
+- **Uses every core.** `parse` releases the GIL, so threads convert documents side by side.
+- **Says what it could not read.** Scanned pages and JavaScript apps come back marked, so you send only those to OCR or a browser.
+- **Made for files you do not trust.** Memory, nesting and unpacked size are bounded.
+
+![Overall score of 13 engines on 200 PDFs: parser 0.928, opendataloader hybrid 0.907, nutrient 0.885, docling 0.882, marker 0.867](https://raw.githubusercontent.com/stophydotdev/parser/main/assets/pdf-benchmark-light.svg)
+
+[Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md) has every number, how we measured it and where we lose.
+
+## Quick start
+
+```bash
 pip install stophy-parser
 ```
-
-CPython 3.9 or later. Wheels cover Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64; elsewhere pip builds from source and needs a Rust toolchain. The package is typed.
 
 ```python
 from stophy_parser import parse
@@ -20,73 +28,62 @@ for page in document.pages:
     print(page.number, page.markdown)
 ```
 
-`parse` takes a path, or the bytes as `bytes`, `bytearray` or `memoryview`, and finds the format from the bytes: PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. It releases the GIL while it converts, so threads can convert documents at the same time.
+`parse` takes a path, or the document as `bytes`, `bytearray` or `memoryview`, and finds the format from the bytes.
 
-## Read a web page
+**Coming from MarkItDown, Docling, PyMuPDF4LLM or Trafilatura?** [Switching](https://github.com/stophydotdev/parser/blob/main/docs/switching.md) shows the call that replaces yours, and what behaves differently.
 
-Pass HTML as bytes, because `parse` reads a `str` as a path.
+## What it reads
+
+PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) lists what one page is in each.
+
+## Examples
+
+### Reading a web page
+
+Pass the HTML as `bytes`, because a `str` is read as a path:
 
 ```python
 article = parse(
-    html_bytes,
+    html,
     base_url="https://example.org/article",
     exclude_tags=[".newsletter", "aside"],
-    formats=["html"],
 )
 print(article.metadata.title, article.pages[0].markdown)
 ```
 
-## Chunk for retrieval
+### Chunks for retrieval
 
 ```python
 for chunk in parse("handbook.pdf", chunk_chars=1500).chunks:
     print(chunk.first_page, chunk.last_page, chunk.headings)
 ```
 
-## Find the pages that need OCR
+### Finding the pages that need OCR
 
 ```python
-from stophy_parser import Ocr, parse
+from stophy_parser import Ocr
 
 scanned = [page.number for page in parse("scan.pdf").pages if page.ocr == Ocr.NEEDED]
 ```
 
 A web page that is a JavaScript application has `page.render == Render.NEEDED`.
 
-## Price a job first
+### Counting pages without converting them
 
 ```python
 from stophy_parser import page_count
 
-page_count("report.pdf")  # without converting any page
+page_count("report.pdf")
 ```
 
-## Errors
-
-`parse` raises `ParseError`, a subclass of `ValueError`, when it cannot convert a document. Its message says why, and its `kind` is one of these:
-
-| `kind` | Cause |
-|---|---|
-| `invalid_page_range` | `pages` is empty or starts before page 1 |
-| `page_out_of_range` | `pages` starts after the last page |
-| `page_failed` | one PDF page could not be read |
-| `protected` | the PDF or Office file needs a password or forbids text extraction |
-| `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |
-| `too_large` | the document is over the size, nesting or decompression limits |
-| `invalid_selector` | a selector in `include_tags`, `exclude_tags` or `attributes` is not supported |
-| `output_too_large` | the parsed page or the returned text would pass `max_output_bytes` |
-| `unreadable` | the bytes are not a readable document of their format |
+### Converting many documents
 
 ```python
-from stophy_parser import ParseError, parse
+from concurrent.futures import ThreadPoolExecutor
 
-try:
-    parse("slides.pptx", pages=9)
-except ParseError as error:
-    print(error.kind, error)
+with ThreadPoolExecutor() as pool:
+    documents = list(pool.map(parse, ["a.pdf", "b.docx", "c.xlsx"]))
 ```
-
-An unknown format name raises a plain `ValueError`.
 
 ## Options
 
@@ -109,7 +106,40 @@ All options are keyword arguments.
 
 Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
 
-`page_links(data, base_url=None)` lists every link on a web page, not only those in the main content, for following links as a crawler does: resolved, without fragments, each once.
+## Other functions
+
+| Function | Returns |
+|---|---|
+| `page_count(data, input_format=None)` | The number `parse` reports as `total_pages`, reading as little as the format allows |
+| `page_links(data, base_url=None)` | Every link on a web page, not only those in the main content: resolved, without fragments, each once |
+| `page_images(data, base_url=None)` | Every image address on a web page, resolved, each once |
+
+## Errors
+
+`parse` raises `ParseError`, a `ValueError`, when it cannot convert a document:
+
+```python
+from stophy_parser import ParseError
+
+try:
+    parse("slides.pptx", pages=9)
+except ParseError as error:
+    print(error.kind, error)
+```
+
+| `kind` | Cause |
+|---|---|
+| `invalid_page_range` | `pages` is empty or starts before page 1 |
+| `page_out_of_range` | `pages` starts after the last page |
+| `page_failed` | one PDF page could not be read |
+| `protected` | the PDF or Office file needs a password or forbids text extraction |
+| `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |
+| `too_large` | the document is over the size, nesting or decompression limits |
+| `invalid_selector` | a selector in `include_tags`, `exclude_tags` or `attributes` is not supported |
+| `output_too_large` | the parsed page or the returned text would pass `max_output_bytes` |
+| `unreadable` | the bytes are not a readable document of their format |
+
+An unknown format name raises a plain `ValueError`.
 
 ## Types
 
@@ -159,11 +189,23 @@ class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: boo
 
 `Format` is a string enum of the readable formats, such as `Format.CSV`. `OutputFormat` is the type of the names in `formats`.
 
-## Quality
+## Documentation
 
-On 200 PDFs of opendataloader-bench parser scores 0.928 overall, against 0.907 for the next engine, and on the 181 pages of the article extraction benchmark it scores F1 0.980, against 0.970. Both ran on parser 0.3.0 (commit `9dd4cf7`) on an Intel Core i5-10310U; tables and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
+- [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
+- [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
+- [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser
+- [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md): every format, what one page is, archives, CSV
+- [Many documents](https://github.com/stophydotdev/parser/blob/main/docs/guide/many-documents.md): threads, workers, deadlines
+- [Untrusted files](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md): limits, and what they do not cover
+- [Errors](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md): what can fail, and what to do
+- [Switching](https://github.com/stophydotdev/parser/blob/main/docs/switching.md) from another converter
+- [Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md): every number, how we measured it and where we lose
+- [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/parser/main/llms-full.txt): all of it in one file, for AI tools
+- The other packages: [TypeScript](https://github.com/stophydotdev/parser/blob/main/bindings/wasm/README.md), [Rust](https://docs.rs/stophy-parser) and the [command line](https://github.com/stophydotdev/parser/blob/main/cli/README.md)
 
-[Repository](https://github.com/stophydotdev/parser) · [Report a bad conversion](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) · MIT licensed.
+Python 3.9 or later. There are wheels for Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64. Elsewhere pip builds from source, which needs Rust.
+
 ## Build from source
 
 Install Rust and [maturin](https://www.maturin.rs). Then run these commands in a checkout of [the repository](https://github.com/stophydotdev/parser):
@@ -178,4 +220,4 @@ pytest bindings/python/tests
 
 ## License
 
-MIT
+MIT. The Stophy name and logo are covered by [TRADEMARK.md](https://github.com/stophydotdev/parser/blob/main/TRADEMARK.md).

@@ -1,42 +1,29 @@
-<h1 align="center">parser</h1>
+# parser
 
-<p align="center">Documents to Markdown, one numbered page at a time.</p>
+[![crates.io](https://img.shields.io/crates/v/stophy-parser)](https://crates.io/crates/stophy-parser) [![npm](https://img.shields.io/npm/v/@stophy/parser)](https://www.npmjs.com/package/@stophy/parser) [![PyPI](https://img.shields.io/pypi/v/stophy-parser)](https://pypi.org/project/stophy-parser/) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
 
-<p align="center">
-  <a href="https://github.com/stophydotdev/parser/actions/workflows/checks.yml"><img src="https://github.com/stophydotdev/parser/actions/workflows/checks.yml/badge.svg" alt="checks"></a>
-  <a href="https://crates.io/crates/stophy-parser"><img src="https://img.shields.io/crates/v/stophy-parser.svg" alt="crates.io"></a>
-  <a href="https://docs.rs/stophy-parser"><img src="https://img.shields.io/docsrs/stophy-parser" alt="docs.rs"></a>
-  <a href="https://www.npmjs.com/package/@stophy/parser"><img src="https://img.shields.io/npm/v/@stophy/parser.svg" alt="npm"></a>
-  <a href="https://pypi.org/project/stophy-parser/"><img src="https://img.shields.io/pypi/v/stophy-parser.svg" alt="PyPI"></a>
-</p>
+Converts documents to Markdown for AI tools, one numbered page at a time, for Python, TypeScript and Rust. It reads PDF, web pages, Word, PowerPoint, Excel, EPUB and more, on your machine, with no models and no network.
 
-<p align="center">
-  <a href="https://stophy.dev"><strong>Stophy</strong></a> ·
-  <a href="https://docs.rs/stophy-parser">Docs</a> ·
-  <a href="https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml">Report a bad conversion</a>
-</p>
+- **Answers you can cite.** Every page, heading and chunk carries its page number.
+- **First on two public benchmarks.** 0.928 on 200 PDFs, against 0.907 for the next engine. F1 0.976 on 181 web pages, against 0.970.
+- **Fast.** A PDF page takes about 3 ms and a web page 0.3 ms, on a 2.1 GHz server.
+- **Says what it could not read.** Scanned pages and JavaScript apps come back marked, so you send only those to OCR or a browser.
+- **Made for files you do not trust.** Memory, nesting and unpacked size are bounded.
 
-parser converts PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB and archives to Markdown. Each page keeps the number a reader sees, so an AI tool can cite the page it quoted. It detects the format from the bytes and runs locally, with no models and no network.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/pdf-benchmark-dark.svg">
+  <img src="assets/pdf-benchmark-light.svg" alt="Overall score of 13 engines on 200 PDFs: parser 0.928, opendataloader hybrid 0.907, nutrient 0.885, docling 0.882, marker 0.867">
+</picture>
 
-It is a Rust library with TypeScript and Python packages and a command-line tool. [Stophy](https://stophy.dev) uses it to read every page and file its API returns.
+[Benchmarks](docs/benchmarks.md) has every number, how we measured it and where we lose.
 
-## What you get
+## Quick start
 
-- Page numbers for every page, plus an outline with the page of each heading.
-- Chunks for retrieval that name their first and last page.
-- Flags for pages it can't read: `ocr` for scanned PDF pages and `render` for web pages that need a browser.
-- Bounded memory, nesting and decompressed size. A hostile file returns an error instead of crashing or hanging.
+### Python
 
-## Install
-
-| Language | Command |
-|---|---|
-| Rust | `cargo add stophy-parser` |
-| TypeScript (Node.js 22.12+, Bun, browsers) | `npm install @stophy/parser` |
-| Python 3.9+ | `pip install stophy-parser` |
-| Command line | `cargo install --path cli` |
-
-## Use
+```bash
+pip install stophy-parser
+```
 
 ```python
 from stophy_parser import parse
@@ -46,81 +33,95 @@ for page in document.pages:
     print(page.number, page.markdown)
 ```
 
+### TypeScript
+
+```bash
+npm install @stophy/parser
+```
+
 ```ts
 import { readFile } from "node:fs/promises";
 import { parse } from "@stophy/parser";
 
 const document = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
-for (const page of document.pages) console.log(page.number, page.markdown);
+for (const page of document.pages) {
+  console.log(page.number, page.markdown);
+}
+```
+
+### Rust
+
+```bash
+cargo add stophy-parser
 ```
 
 ```rust
 use stophy_parser::{ParseOptions, parse};
 
-let bytes = std::fs::read("report.pdf")?;
-let options = ParseOptions { pages: Some(2..=4), ..ParseOptions::default() };
-for page in &parse(&bytes, options)?.pages {
-    println!("{} {}", page.number, page.markdown);
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read("report.pdf")?;
+    let options = ParseOptions { pages: Some(2..=4), ..ParseOptions::default() };
+    for page in &parse(&bytes, options)?.pages {
+        println!("{} {}", page.number, page.markdown);
+    }
+    Ok(())
 }
 ```
 
-```sh
+### Command line
+
+In a checkout of this repository:
+
+```bash
+cargo install --path cli
 parser --pages 2-4 report.pdf > report.md
 ```
 
-For a web page, pass `base_url` so relative links resolve. Main content is kept by default. `exclude_tags` and `include_tags` take CSS selectors. `chunk_chars` splits the Markdown into chunks of at most that many characters, and `page_count` counts pages without converting them.
+**Coming from MarkItDown, Docling, PyMuPDF4LLM or Trafilatura?** [Switching](docs/switching.md) shows the call that replaces yours, and what behaves differently.
 
-## Formats
+## What it reads
 
 | Format | Files | One page is |
 |---|---|---|
 | PDF | `.pdf` | a page |
-| HTML | `.html`, `.htm`, `.xhtml` | the document |
+| Web pages | `.html`, `.xhtml`, `.mht` | the document |
 | Word | `.docx`, `.docm` | the text up to a page break |
 | PowerPoint | `.pptx`, `.pptm`, `.ppsx` | a slide with its notes |
 | Excel | `.xlsx`, `.xlsm` | a sheet |
-| OpenDocument | `.odt`, `.ods`, `.odp` | a page break, a sheet or a slide |
+| OpenDocument | `.odt`, `.ods`, `.odp` | the text up to a page break, a sheet or a slide |
 | Rich Text | `.rtf` | the text up to a page break |
-| CSV | `.csv`, `.tsv` | 1,000 rows with the header repeated |
+| CSV | `.csv`, `.tsv` | 1,000 rows, with the header repeated |
 | Feeds | RSS, Atom, sitemaps | the document |
 | EPUB | `.epub` | a chapter |
 | Text and data | `.txt`, `.md`, `.json`, `.xml`, `.srt`, `.vtt`, `.ipynb` | the document |
-| Archives | `.zip`, `.tar`, `.tar.gz`, `.gz`, `.warc`, `.mht` | each file inside, under its path |
+| Archives | `.zip`, `.tar`, `.tar.gz`, `.gz`, `.warc` | the pages of each file inside |
 
-Old binary Office files (`.doc`, `.xls`, `.ppt`) and password-protected files return an error.
+It finds the format from the bytes. It has no OCR, and old Office files (`.doc`, `.xls`, `.ppt`) and files with a password return an error.
 
-## Performance
+## Documentation
 
-PDF, 200 documents from [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), scored from 0 to 1 with its evaluator:
+- [Pages](docs/guide/pages.md): page ranges, counting pages, the outline
+- [Web pages](docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
+- [Chunks for retrieval](docs/guide/chunks.md): pieces that name their pages and headings
+- [Scans and JavaScript pages](docs/guide/scans.md): finding what needs OCR or a browser
+- [Formats](docs/guide/formats.md): every format, what one page is, archives, CSV
+- [Many documents](docs/guide/many-documents.md): threads, workers, deadlines
+- [Untrusted files](docs/guide/untrusted-files.md): limits, and what they do not cover
+- [Errors](docs/guide/errors.md): what can fail, and what to do
+- [Switching](docs/switching.md) from another converter
+- [Benchmarks](docs/benchmarks.md): every number, how we measured it and where we lose
+- [llms-full.txt](llms-full.txt): all of it in one file, for AI tools
 
-| Engine | Overall | Reading order | Tables | Headings |
-|---|---:|---:|---:|---:|
-| parser | 0.928 | 0.951 | 0.927 | 0.875 |
-| opendataloader hybrid | 0.907 | 0.934 | 0.928 | 0.821 |
-| docling | 0.882 | 0.898 | 0.887 | 0.824 |
-| marker | 0.861 | 0.890 | 0.808 | 0.796 |
+More about each package: [Python](bindings/python/README.md), [TypeScript](bindings/wasm/README.md), the [command line](cli/README.md), and Rust's [API reference](https://docs.rs/stophy-parser).
 
-Web pages, 181 pages from the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark):
+## Platforms
 
-| Extractor | F1 | Precision | Recall |
-|---|---:|---:|---:|
-| parser | 0.980 | 0.972 | 0.987 |
-| Trafilatura 2.0.0 | 0.958 | 0.938 | 0.978 |
-| Readability.js 0.6.0 | 0.947 | 0.914 | 0.982 |
-
-Measured on 0.4.0. `bench/score.sh` and `bench/articles.sh` reproduce them.
-
-## Docs
-
-- [Rust API](https://docs.rs/stophy-parser)
-- [TypeScript](bindings/wasm/README.md) and [Python](bindings/python/README.md)
-- [Command line](cli/README.md)
-- [llms.txt](docs/llms.txt), the API on one page for coding agents
+Python 3.9 or later, with wheels for Linux, macOS and Windows. Node.js 22.12 or later, Bun and browsers. Rust 1.100 or later.
 
 ## Contributing
 
-Bug reports and bad conversions help most. See [CONTRIBUTING.md](CONTRIBUTING.md). Report a file that crashes or hangs parser privately, as [SECURITY.md](SECURITY.md) describes.
+The best help is a public document that converts badly: send a [conversion report](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml). Read [CONTRIBUTING.md](CONTRIBUTING.md) before a pull request, and report a file that crashes or hangs parser [privately](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). The Stophy name and logo are covered by [TRADEMARK.md](TRADEMARK.md).
+[MIT](LICENSE). The Stophy name and logo are covered by [TRADEMARK.md](TRADEMARK.md). [Stophy](https://stophy.dev) uses parser to read every page and file its API returns.

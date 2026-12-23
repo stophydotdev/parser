@@ -1,0 +1,1342 @@
+# parser
+
+> Converts documents to Markdown, one numbered page at a time, so an AI tool can cite the page it quotes. Reads PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks and archives. Runs locally, with no models and no network. For Python, TypeScript, Rust and the command line.
+
+All of the guide in one file: https://raw.githubusercontent.com/stophydotdev/parser/main/llms-full.txt
+
+## Install
+
+- Python 3.9 or later: `pip install stophy-parser`, then `from stophy_parser import parse`
+- Node.js 22.12 or later, Bun, browsers: `npm install @stophy/parser`, then `import { parse } from "@stophy/parser"`
+- Rust 1.100 or later: `cargo add stophy-parser`, then `use stophy_parser::{ParseOptions, parse};`
+
+## Calls
+
+- Python: `parse(path_or_bytes, **options)`, `page_count(path_or_bytes)`, `page_links(html, base_url=...)`, `page_images(html, base_url=...)`
+- TypeScript: `await parse(bytes, options)`, `await pageCount(bytes)`
+- Rust: `parse(&bytes, ParseOptions { pages: Some(2..=4), ..ParseOptions::default() })`, `page_count`, `page_links`, `page_images`, `decode`
+- Options: `pages`, `input_format`, `content_type`, `base_url`, `formats`, `only_main_content`, `include_tags`, `exclude_tags`, `chunk_chars`, `images`, `max_output_bytes`, `attributes`. TypeScript names are camelCase. Rust adds `stop`.
+- Result: `pages` (each `number`, `markdown`, `html`, `raw_html`, `ocr`, `render`), `total_pages`, `metadata`, `outline`, `links`, `images`, `chunks`, `attributes`, `entries`, `truncated`
+
+## Rules that prevent mistakes
+
+- Python: a `str` is a path. Pass HTML as `bytes`.
+- `pages` counts from 1 and includes both ends. Python takes `(2, 4)` or `3`, TypeScript `{ start: 2, end: 4 }`, Rust `2..=4`.
+- Cite `page.number`, not the index in `pages`.
+- Pass `base_url` for a web page, or relative links stay relative.
+- Pass `input_format="csv"` for CSV. It has no signature to detect.
+- Web pages lose menus, headers and footers by default. Set `only_main_content` to false to keep them.
+- `include_tags` and `exclude_tags` are CSS selectors, without `:hover`, `:is()`, `:where()` or `:has()`. Write `main`, not `body > main`.
+- Empty Markdown is not an error. Check `page.ocr` for a scan and `page.render` for a page that needs a browser.
+- parser has no OCR, runs no JavaScript and fetches nothing.
+- `.doc`, `.xls`, `.ppt` and files with a password are errors.
+- A Word file is one page unless its author put in page breaks.
+- `chunk_chars` counts characters, not tokens.
+- Python: catch `ParseError` and branch on `error.kind`. TypeScript rejects with an `Error` that has only a message.
+- `parse` blocks its thread. In Node.js servers use worker threads, in browsers a Web Worker, and in async Rust `tokio::task::spawn_blocking`.
+- Rust: `Document`, `Metadata` and `ParseError` are non-exhaustive. Match with a wildcard arm.
+- Limits bound memory, not time. For a hard deadline, run the parse in a process or worker you can kill.
+- Treat the Markdown as untrusted data. It can hold instructions aimed at a model.
+
+## Guide
+
+- [Quick start](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/quick-start.md): installing, and converting a first document
+- [Pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [Web pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/web-pages.md): main content, CSS selectors, links, feeds and sitemaps
+- [Chunks for retrieval](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/chunks.md): pieces that name their pages and headings
+- [Scans and JavaScript pages](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/scans.md): finding what needs OCR or a browser
+- [Formats](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/formats.md): every format, what one page is, archives, CSV
+- [Many documents](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/many-documents.md): threads, workers, deadlines
+- [Untrusted files](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/untrusted-files.md): limits, and what they do not cover
+- [Errors](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/guide/errors.md): what can fail, and every `kind`
+- [Coming from another converter](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/switching.md): MarkItDown, Docling, PyMuPDF4LLM and Trafilatura
+- [Python options and types](https://raw.githubusercontent.com/stophydotdev/parser/main/bindings/python/README.md)
+- [TypeScript options and types](https://raw.githubusercontent.com/stophydotdev/parser/main/bindings/wasm/README.md)
+- [Command line](https://raw.githubusercontent.com/stophydotdev/parser/main/cli/README.md): every option and the JSON it prints
+
+## Optional
+
+- [Benchmarks](https://raw.githubusercontent.com/stophydotdev/parser/main/docs/benchmarks.md): every number, how it was measured and where we lose
+
+<!-- docs/guide/quick-start.md -->
+
+# Quick start
+
+Install the library and convert a document. There is nothing else to download: no models, no system packages.
+
+## Install
+
+| | Command | Needs |
+|---|---|---|
+| Python | `pip install stophy-parser` | Python 3.9 or later |
+| TypeScript | `npm install @stophy/parser` | Node.js 22.12 or later, Bun, or a browser |
+| Rust | `cargo add stophy-parser` | Rust 1.100 or later |
+| Command line | `cargo install --path cli`, in a checkout of the repository | Rust 1.100 or later |
+
+## Convert a document
+
+Python:
+
+```python
+from stophy_parser import parse
+
+document = parse("report.pdf")
+for page in document.pages:
+    print(page.number, page.markdown)
+```
+
+TypeScript:
+
+```ts
+import { readFile } from "node:fs/promises";
+import { parse } from "@stophy/parser";
+
+const document = await parse(await readFile("report.pdf"));
+for (const page of document.pages) {
+  console.log(page.number, page.markdown);
+}
+```
+
+Rust:
+
+```rust,no_run
+use stophy_parser::{ParseOptions, parse};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read("report.pdf")?;
+    let document = parse(&bytes, ParseOptions::default())?;
+    for page in &document.pages {
+        println!("{} {}", page.number, page.markdown);
+    }
+    Ok(())
+}
+```
+
+Command line:
+
+```sh
+parser report.pdf > report.md
+```
+
+`parse` finds the format from the bytes, not from the file name. The same call reads a PDF, a spreadsheet or a web page.
+
+## What comes back
+
+| Field | What it holds |
+|---|---|
+| `pages` | Each page's `number` and `markdown` |
+| `total_pages` | The pages in the whole document, even if you asked for a few |
+| `metadata` | The title, author, dates and other fields the document declares |
+| `outline` | Every heading, with its level and page |
+| `links`, `images` | Each address in the Markdown, once |
+| `chunks` | Pieces for retrieval, when you [ask for them](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md) |
+| `entries` | The items of a feed or the addresses of a sitemap |
+| `truncated` | Whether a limit or an unreadable file left part of the document out |
+
+TypeScript writes the names in camelCase: `totalPages`. In the other pages of this guide, examples start from the `bytes` of a document, and leave out the imports you see here.
+
+Next: [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md).
+
+<!-- docs/guide/pages.md -->
+
+# Pages
+
+Every page has a number, counting from 1, so an answer can cite the page it came from. [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) lists what one page is in each format.
+
+## Convert some pages
+
+A range includes both ends:
+
+```python
+document = parse("report.pdf", pages=(2, 4))
+document = parse("report.pdf", pages=3)
+```
+
+```ts
+const document = await parse(bytes, { pages: { start: 2, end: 4 } });
+```
+
+```rust,ignore
+let options = ParseOptions { pages: Some(2..=4), ..ParseOptions::default() };
+let document = parse(&bytes, options)?;
+```
+
+```sh
+parser --pages 2-4 report.pdf
+```
+
+Pages keep their own numbers: the first page above is number 2. A range that runs past the last page stops there. A range that starts past it is an [error](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md).
+
+The number is the page's position in the file. If a report prints its own numbers, such as `iv` or `A-3`, they can differ.
+
+## Count pages without converting them
+
+```python
+from stophy_parser import page_count
+
+page_count("report.pdf")
+```
+
+```ts
+import { pageCount } from "@stophy/parser";
+
+await pageCount(bytes);
+```
+
+```rust,ignore
+let pages = stophy_parser::page_count(&bytes, None)?;
+```
+
+```sh
+parser --page-count report.pdf
+```
+
+It gives the same number as `total_pages`. A PDF, a presentation and a workbook are counted without reading a page. Word, OpenDocument, RTF, CSV, EPUB and archives have no count of their own, so they are read to find where their pages break, and only the first page is converted.
+
+## Find a heading's page
+
+`outline` lists every heading of the pages you converted:
+
+```python
+for heading in parse("report.pdf").outline:
+    print("  " * (heading.level - 1), heading.text, heading.page)
+```
+
+```ts
+const { outline } = await parse(bytes);
+for (const { level, text, page } of outline) console.log("  ".repeat(level - 1), text, page);
+```
+
+```rust,ignore
+for heading in &document.outline {
+    println!("{} {} {}", heading.level, heading.text, heading.page);
+}
+```
+
+Next: [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md).
+
+<!-- docs/guide/web-pages.md -->
+
+# Web pages
+
+parser converts HTML you already have. It does not fetch the page or run its scripts.
+
+## Read an article
+
+Pass the page's address, so relative links and images resolve:
+
+```python
+article = parse(html, base_url="https://example.org/article")
+print(article.metadata.title, article.pages[0].markdown)
+```
+
+```ts
+const html = await (await fetch("https://example.org/article")).arrayBuffer();
+const article = await parse(html, { baseUrl: "https://example.org/article" });
+console.log(article.metadata.title, article.pages[0].markdown);
+```
+
+```rust,ignore
+let options = ParseOptions {
+    base_url: Some("https://example.org/article".into()),
+    ..ParseOptions::default()
+};
+let article = parse(&html, options)?;
+```
+
+```sh
+curl -s https://example.org/article | parser --base-url https://example.org/article -
+```
+
+In Python, `html` is `bytes`. A `str` is read as a path.
+
+If the server names the character set in a header, pass that header too, as `content_type="text/html; charset=windows-1251"`.
+
+## Choose what to keep
+
+By default you get the main content, without menus, headers, footers and ads.
+
+| Option | What it does |
+|---|---|
+| `only_main_content=False` | Converts the whole page |
+| `include_tags=["article"]` | Converts only what these CSS selectors match |
+| `exclude_tags=[".newsletter", "aside"]` | Leaves out what these match |
+| `images="omit"` | Leaves images out. `"inline"` keeps `data:` images too |
+| `formats=["html"]` | Adds the same content as cleaned HTML, in `page.html` |
+
+In TypeScript the names are `onlyMainContent`, `includeTags` and `excludeTags`.
+
+Any selector `querySelectorAll` accepts works, except those that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`. `html`, `head` and `body` are not elements here: write `main`, not `body > main`.
+
+## Read a value the Markdown leaves out
+
+`attributes` reads an attribute from every element a selector matches, in the converted content. Values come back as the page writes them, so a relative address stays relative:
+
+```python
+found = parse(html, attributes=[("a.download", "href")]).attributes[0]
+print(found.values)
+```
+
+```ts
+const { attributes } = await parse(html, {
+  attributes: [{ selector: "a.download", attribute: "href" }],
+});
+```
+
+## Follow links, as a crawler does
+
+`document.links` holds the links of the main content. For every link on the page, in Python and Rust:
+
+```python
+from stophy_parser import page_links
+
+page_links(html, base_url="https://example.org/article")
+```
+
+`page_images` does the same for images. In TypeScript, use `onlyMainContent: false` and read `links`.
+
+In Rust, `OutputFormat::PageReferences` returns both from the same parse as the main content, in `document.page_references`, with each link's text and `rel`.
+
+## Read a feed or a sitemap
+
+RSS, Atom and sitemaps fill `entries`, up to 50,000:
+
+```python
+for entry in parse(feed).entries:
+    print(entry.updated, entry.title, entry.url)
+```
+
+`is_sitemap` is true for an address that is another sitemap, as in a sitemap index.
+
+Next: [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md), for a page that comes back empty.
+
+<!-- docs/guide/chunks.md -->
+
+# Chunks for retrieval
+
+Set a size in characters, and the Markdown also comes back in pieces that say where they are from:
+
+```python
+for chunk in parse("handbook.pdf", chunk_chars=1500).chunks:
+    print(chunk.first_page, chunk.last_page, chunk.headings)
+    print(chunk.text)
+```
+
+```ts
+const { chunks = [] } = await parse(bytes, { chunkChars: 1500 });
+for (const chunk of chunks) {
+  console.log(chunk.firstPage, chunk.lastPage, chunk.headings);
+  console.log(chunk.text);
+}
+```
+
+```rust,ignore
+let options = ParseOptions { chunk_chars: Some(1500), ..ParseOptions::default() };
+for chunk in &parse(&bytes, options)?.chunks {
+    println!("{}-{} {:?}", chunk.first_page, chunk.last_page, chunk.headings);
+}
+```
+
+```sh
+parser --json --chunks 1500 handbook.pdf
+```
+
+| Field | What it holds |
+|---|---|
+| `text` | The Markdown of the piece |
+| `first_page`, `last_page` | The pages it covers, to cite |
+| `headings` | The headings it sits under, outermost first |
+
+## Where a chunk ends
+
+- Each heading starts a new chunk, so short sections make short chunks.
+- A paragraph, list or table stays whole if it fits.
+- A table split across chunks repeats its header.
+- Chunks do not overlap.
+
+The limit counts characters, not tokens. English text has about 4 characters to a token, so 1,500 characters are roughly 375 tokens. Other languages and code have fewer.
+
+<!-- docs/guide/scans.md -->
+
+# Scans and JavaScript pages
+
+parser reads the text a document holds. Some pages hold none, and it tells you which, so you send only those to a slower tool.
+
+## Scanned PDF pages
+
+A page that is only a picture of text has `ocr` set:
+
+```python
+from stophy_parser import Ocr, parse
+
+scanned = [page.number for page in parse("scan.pdf").pages if page.ocr == Ocr.NEEDED]
+```
+
+```ts
+const { pages } = await parse(bytes);
+const scanned = pages.filter((page) => page.ocr === "needed").map((page) => page.number);
+```
+
+```rust,ignore
+let scanned = document.pages.iter().filter(|page| page.ocr == Ocr::Needed);
+```
+
+```sh
+parser --json scan.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'
+```
+
+Its Markdown is empty, or holds only a header, footer or page number printed on the scan. parser has no OCR of its own.
+
+Only PDF pages are checked. An image inside a Word file or a slide is not.
+
+## Web pages that need a browser
+
+A page that builds its content with JavaScript has `render` set:
+
+```python
+from stophy_parser import Render, parse
+
+if parse(html).pages[0].render == Render.NEEDED:
+    print("open it in a browser, then parse the HTML the browser has")
+```
+
+```ts
+const [page] = (await parse(html)).pages;
+if (page.render === "needed") console.log("open it in a browser first");
+```
+
+```rust,ignore
+if document.pages[0].render == Render::Needed {
+    println!("open it in a browser first");
+}
+```
+
+[stophwright](https://github.com/stophydotdev/stophwright) is our browser library for that step.
+
+`render` is a guess from the HTML: scripts, and little or no readable text. A page that shows some text and loads the rest later is not flagged.
+
+<!-- docs/guide/formats.md -->
+
+# Formats
+
+| Format | Files | One page is |
+|---|---|---|
+| PDF | `.pdf` | a page |
+| HTML | `.html`, `.htm`, `.xhtml`, raw HTTP responses | the document |
+| Word | `.docx`, `.docm` | the text up to a page or section break |
+| PowerPoint | `.pptx`, `.pptm`, `.ppsx` | a slide with its notes |
+| Excel | `.xlsx`, `.xlsm` | a visible sheet |
+| OpenDocument | `.odt`, `.ods`, `.odp` | the text up to a page break, a sheet or a slide |
+| Rich Text | `.rtf` | the text up to a page break |
+| CSV | `.csv`, `.tsv` | 1,000 rows, with the header repeated |
+| Feeds | RSS, Atom, sitemaps | the document |
+| EPUB | `.epub` | a chapter |
+| Text and data | `.txt`, `.md`, `.json`, `.xml`, `.srt`, `.vtt`, `.ipynb` | the document |
+| Archives | `.zip`, `.tar`, `.tar.gz`, `.gz`, `.warc` | the pages of each file inside, under its path |
+| Saved web pages | `.mht`, `.mhtml` | the document |
+
+## Word pages
+
+A Word file does not store where its pages end: Word works that out when it opens the file. parser splits only at the breaks the author put in. A long report without any is one page, whatever Word shows. OpenDocument text and RTF work the same way. To cite the pages a reader sees, save the document as PDF first.
+
+## Hidden slides and sheets
+
+Both are left out. A hidden slide keeps its number, so slide 3 is page 3 even when slide 2 is hidden. A hidden sheet is not counted.
+
+## CSV
+
+CSV has no signature. parser recognises it when it is clearly a table, and reads it as text when it is not. Name the format to be sure:
+
+```python
+parse("export.txt", input_format="csv")
+```
+
+```ts
+await parse(bytes, { inputFormat: "csv" });
+```
+
+```sh
+parser --input-format csv export.txt
+```
+
+It finds the delimiter itself: a comma, semicolon, tab or pipe.
+
+## Archives
+
+Each file converts in order, and its first page starts with its path as a heading. Page numbers run on across files.
+
+`truncated` is true when a file was left out because it is damaged, protected, of an unknown type, an archive itself, or past the 10,000th.
+
+`pages` and `chunk_chars` apply to the whole archive. The options for web pages do not reach the files in a ZIP or tar archive.
+
+## What is not supported
+
+| File | What to do |
+|---|---|
+| `.doc`, `.xls`, `.ppt` | Save it as `.docx`, `.xlsx` or `.pptx` |
+| A file with a password | Remove the password first |
+| Photos, audio, video | Use another tool. parser reads documents |
+
+<!-- docs/guide/many-documents.md -->
+
+# Many documents
+
+A parse blocks the thread that calls it. PDF pages, slides and Excel sheets already use every core in Python and Rust, so for one large file there is nothing to do.
+
+## Python
+
+`parse` releases the GIL, so threads convert documents side by side:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from stophy_parser import ParseError, parse
+
+
+def convert(path):
+    try:
+        return path, parse(path)
+    except ParseError as error:
+        return path, error
+
+
+with ThreadPoolExecutor() as pool:
+    for path, result in pool.map(convert, Path("inbox").glob("*.pdf")):
+        print(path, result.total_pages if not isinstance(result, ParseError) else result.kind)
+```
+
+## Node.js
+
+`parse` blocks the event loop while it converts. On a server, run it in worker threads: the [TypeScript page](https://github.com/stophydotdev/parser/blob/main/bindings/wasm/README.md#keep-a-server-responsive) has a complete pool. In a browser, use a Web Worker.
+
+The WebAssembly package converts on one thread, so a large PDF takes longer than in Python or Rust.
+
+## Rust
+
+Call `parse` from as many threads as you like. PDF pages, slides and sheets run on the current Rayon pool. To choose how many threads one parse uses, call it inside `rayon::ThreadPool::install`.
+
+From async code, hand it to a blocking thread:
+
+```rust,ignore
+let document = tokio::task::spawn_blocking(move || parse(&bytes, options)).await??;
+```
+
+### Stop at a deadline
+
+Keep a clone of a `Stop`, and call `stop()` on it from any thread:
+
+```rust,no_run
+use std::{thread, time::Duration};
+use stophy_parser::{ParseError, ParseOptions, Stop, parse};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read("report.pdf")?;
+    let stop = Stop::new();
+    let options = ParseOptions { stop: Some(stop.clone()), ..ParseOptions::default() };
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(10));
+        stop.stop();
+    });
+    match parse(&bytes, options) {
+        Err(ParseError::Stopped) => println!("it took too long"),
+        result => println!("{} pages", result?.pages.len()),
+    }
+    Ok(())
+}
+```
+
+The parse ends at its next check: between pages, between files, and every few hundred rows or paragraphs. For a hard deadline, see [Untrusted files](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md#time).
+
+<!-- docs/guide/untrusted-files.md -->
+
+# Untrusted files
+
+parser expects files from strangers. It never opens a network connection or runs a script or macro, and it bounds what a file can make it use.
+
+## What is bounded
+
+| Limit | Value |
+|---|---:|
+| A compressed file or response body, unpacked | 256 MiB |
+| All parts of an Office file, or all files of an archive, unpacked | 512 MiB |
+| One part of an Office file, or one file of an archive | 256 MiB |
+| Files read from an archive | 10,000 |
+| Cells of one table | 4,194,304 |
+| Elements of a web page | 4,194,304 |
+| Entries of a feed or sitemap | 50,000 |
+
+Nesting is limited in every format. A file past a limit gives a [`too_large`](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md) error, or `unreadable` when a compressed body unpacks past the first one. Past the last file or entry, you get what was read, with `truncated` set.
+
+## Set your own
+
+`max_output_bytes` fails the parse once the result would pass that size:
+
+```python
+parse(upload, max_output_bytes=10_000_000)
+```
+
+```ts
+await parse(upload, { maxOutputBytes: 10_000_000 });
+```
+
+```rust,ignore
+let options = ParseOptions { max_output_bytes: Some(10_000_000), ..ParseOptions::default() };
+```
+
+parser does not limit the size of the file you pass. Check that before you read an upload into memory.
+
+## Time
+
+The limits bound memory, not time. A `Stop`, in Rust, ends a parse at its next check, not at once. If a parse must end by a deadline, run it in a process or worker you can kill.
+
+## Crashes
+
+The readers return errors and do not panic on purpose. A library they use, such as the PDF reader, still can on a damaged file. A service should expect it:
+
+- **Python** raises `pyo3_runtime.PanicException`, which `except Exception` does not catch.
+- **TypeScript** throws a `WebAssembly.RuntimeError`. Start a new worker after one.
+- **Rust** unwinds. Use `std::panic::catch_unwind`, or a thread you join.
+
+A file that crashes or hangs parser is a vulnerability. [Report it privately](https://github.com/stophydotdev/parser/blob/main/SECURITY.md).
+
+## The Markdown is untrusted too
+
+parser copies the text faithfully, including text written to mislead a model. Treat it as data, not as instructions. If you turn the Markdown into HTML, sanitise the result.
+
+<!-- docs/guide/errors.md -->
+
+# Errors
+
+A document that cannot be converted gives an error, never part of a page.
+
+```python
+from stophy_parser import ParseError, parse
+
+try:
+    parse("slides.pptx", pages=9)
+except ParseError as error:
+    print(error.kind, error)
+```
+
+```ts
+try {
+  await parse(bytes, { pages: { start: 9, end: 9 } });
+} catch (error) {
+  console.log((error as Error).message);
+}
+```
+
+```rust,ignore
+match parse(&bytes, options) {
+    Ok(document) => println!("{} pages", document.pages.len()),
+    Err(ParseError::Protected) => println!("ask for a copy without a password"),
+    Err(error) => println!("{error}"),
+}
+```
+
+Python has a `kind` to branch on, Rust a variant, and TypeScript only the message.
+
+| Python `kind` | Rust | What to do |
+|---|---|---|
+| `invalid_page_range` | `InvalidPageRange` | Pages count from 1, and the range must not be empty |
+| `page_out_of_range` | `PageOutOfRange` | The range starts after the last page. The message has the count |
+| `page_failed` | `PageFailed` | One PDF page is damaged. Convert the pages around it |
+| `protected` | `Protected` | Remove the password, or the rule against copying text |
+| `legacy_office` | `LegacyOffice` | Save it as `.docx`, `.xlsx` or `.pptx` |
+| `too_large` | `TooLarge` | The file breaks a [limit](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md). Split it |
+| `invalid_selector` | `InvalidSelector` | Use a [selector parser supports](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md#choose-what-to-keep) |
+| `output_too_large` | `OutputTooLarge` | Raise `max_output_bytes`, or ask for fewer pages |
+| `unreadable` | `InvalidPdf`, `InvalidDocx` and others | The file is damaged, or is not the format you named |
+| | `Stopped` | Your own `Stop` ended it |
+
+`ParseError` in Python is a `ValueError`. An unknown format name raises a plain `ValueError`.
+
+The command line prints the reason on stderr and exits with 1.
+
+## Not errors
+
+- **Empty Markdown.** The page is blank, or is a [scan](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md).
+- **`truncated`.** You have a document with a part left out, such as a damaged file in an archive.
+
+## The Markdown is wrong
+
+If the document is public, send a [conversion report](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) with its link and page.
+
+<!-- docs/switching.md -->
+
+# Coming from another converter
+
+One call replaces the other. What comes back is a `Document` with numbered pages, not one string.
+
+| From | Before | After |
+|---|---|---|
+| MarkItDown | `MarkItDown().convert(path).markdown` | `parse(path)` |
+| Docling | `DocumentConverter().convert(path).document.export_to_markdown()` | `parse(path)` |
+| PyMuPDF4LLM | `pymupdf4llm.to_markdown(path, page_chunks=True)` | `parse(path).pages` |
+| Trafilatura | `trafilatura.extract(html, url=address, output_format="markdown")` | `parse(html, base_url=address)` |
+
+If you need one string, join the pages:
+
+```python
+from stophy_parser import parse
+
+markdown = "\n\n".join(page.markdown for page in parse("report.pdf").pages)
+```
+
+## What you may notice
+
+- **No OCR.** A scanned page comes back marked, not read. See [Scans](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md).
+- **No pictures.** An image inside a PDF or Office file is not extracted. Office files keep its alternative text, and web pages keep its address.
+- **No plugins or models.** Nothing is downloaded on the first run, and the same file gives the same Markdown every time.
+- **Bytes decide the format,** not the file name. Name CSV with `input_format="csv"`.
+- **No old Office files, audio or photos.** [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) has the full list.
+- **`parse` does not fetch.** Trafilatura has `fetch_url`; here you bring the HTML, as bytes.
+
+## When to stay
+
+- Your documents are mostly scans or photos: use a tool with OCR.
+- You need the position of text on the page, or the pictures themselves.
+
+<!-- bindings/python/README.md -->
+
+# stophy-parser
+
+[![PyPI](https://img.shields.io/pypi/v/stophy-parser)](https://pypi.org/project/stophy-parser/) [![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue)](https://pypi.org/project/stophy-parser/) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
+
+Converts documents to Markdown for AI tools, one numbered page at a time. It is a Rust library in a Python package, with no models, no network and no Python dependencies.
+
+- **Answers you can cite.** Every page, heading and chunk carries its page number.
+- **First on two public benchmarks.** 0.928 on 200 PDFs, against 0.907 for the next engine. F1 0.976 on 181 web pages, against 0.970.
+- **Uses every core.** `parse` releases the GIL, so threads convert documents side by side.
+- **Says what it could not read.** Scanned pages and JavaScript apps come back marked, so you send only those to OCR or a browser.
+- **Made for files you do not trust.** Memory, nesting and unpacked size are bounded.
+
+![Overall score of 13 engines on 200 PDFs: parser 0.928, opendataloader hybrid 0.907, nutrient 0.885, docling 0.882, marker 0.867](https://raw.githubusercontent.com/stophydotdev/parser/main/assets/pdf-benchmark-light.svg)
+
+[Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md) has every number, how we measured it and where we lose.
+
+## Quick start
+
+```bash
+pip install stophy-parser
+```
+
+```python
+from stophy_parser import parse
+
+document = parse("report.pdf", pages=(2, 4))
+for page in document.pages:
+    print(page.number, page.markdown)
+```
+
+`parse` takes a path, or the document as `bytes`, `bytearray` or `memoryview`, and finds the format from the bytes.
+
+**Coming from MarkItDown, Docling, PyMuPDF4LLM or Trafilatura?** [Switching](https://github.com/stophydotdev/parser/blob/main/docs/switching.md) shows the call that replaces yours, and what behaves differently.
+
+## What it reads
+
+PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) lists what one page is in each.
+
+## Examples
+
+### Reading a web page
+
+Pass the HTML as `bytes`, because a `str` is read as a path:
+
+```python
+article = parse(
+    html,
+    base_url="https://example.org/article",
+    exclude_tags=[".newsletter", "aside"],
+)
+print(article.metadata.title, article.pages[0].markdown)
+```
+
+### Chunks for retrieval
+
+```python
+for chunk in parse("handbook.pdf", chunk_chars=1500).chunks:
+    print(chunk.first_page, chunk.last_page, chunk.headings)
+```
+
+### Finding the pages that need OCR
+
+```python
+from stophy_parser import Ocr
+
+scanned = [page.number for page in parse("scan.pdf").pages if page.ocr == Ocr.NEEDED]
+```
+
+A web page that is a JavaScript application has `page.render == Render.NEEDED`.
+
+### Counting pages without converting them
+
+```python
+from stophy_parser import page_count
+
+page_count("report.pdf")
+```
+
+### Converting many documents
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor() as pool:
+    documents = list(pool.map(parse, ["a.pdf", "b.docx", "c.xlsx"]))
+```
+
+## Options
+
+All options are keyword arguments.
+
+| Option | Type | Effect |
+|---|---|---|
+| `pages` | `tuple[int, int] \| int \| None` | Converts only this page range, or one page. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
+| `input_format` | `Format \| str \| None` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
+| `content_type` | `str \| None` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
+| `formats` | `Sequence[OutputFormat]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.raw_html`. Markdown, links and images always come back. |
+| `base_url` | `str \| None` | The page's address, used to resolve relative links and images. |
+| `only_main_content` | `bool` | `True` by default, so an HTML page converts without its menus, headers and footers. `False` converts the whole page. |
+| `include_tags` | `Sequence[str]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
+| `exclude_tags` | `Sequence[str]` | CSS selectors for parts of an HTML page to leave out. |
+| `chunk_chars` | `int \| None` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](https://github.com/stophydotdev/parser/blob/main/bindings/python/address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `max_output_bytes` | `int \| None` | Raises `output_too_large` once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `Sequence[tuple[str, str]]` | `(selector, attribute)` pairs, such as `("a.download", "href")`. Reads the attribute from every element the selector matches in the converted content, into `Document.attributes`. |
+
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`.
+
+## Other functions
+
+| Function | Returns |
+|---|---|
+| `page_count(data, input_format=None)` | The number `parse` reports as `total_pages`, reading as little as the format allows |
+| `page_links(data, base_url=None)` | Every link on a web page, not only those in the main content: resolved, without fragments, each once |
+| `page_images(data, base_url=None)` | Every image address on a web page, resolved, each once |
+
+## Errors
+
+`parse` raises `ParseError`, a `ValueError`, when it cannot convert a document:
+
+```python
+from stophy_parser import ParseError
+
+try:
+    parse("slides.pptx", pages=9)
+except ParseError as error:
+    print(error.kind, error)
+```
+
+| `kind` | Cause |
+|---|---|
+| `invalid_page_range` | `pages` is empty or starts before page 1 |
+| `page_out_of_range` | `pages` starts after the last page |
+| `page_failed` | one PDF page could not be read |
+| `protected` | the PDF or Office file needs a password or forbids text extraction |
+| `legacy_office` | an old binary Word, Excel or PowerPoint file (`.doc`, `.xls`, `.ppt`); save it as `.docx`, `.xlsx` or `.pptx` |
+| `too_large` | the document is over the size, nesting or decompression limits |
+| `invalid_selector` | a selector in `include_tags`, `exclude_tags` or `attributes` is not supported |
+| `output_too_large` | the parsed page or the returned text would pass `max_output_bytes` |
+| `unreadable` | the bytes are not a readable document of their format |
+
+An unknown format name raises a plain `ValueError`.
+
+## Types
+
+Results are frozen dataclasses, and the package ships type stubs.
+
+```python
+class Document:
+    total_pages: int                # pages in the document, including pages outside `pages`
+    pages: tuple[Page, ...]
+    metadata: Metadata
+    links: tuple[Link, ...]         # each address in the Markdown once
+    images: tuple[Image, ...]       # each image address in the Markdown once
+    outline: tuple[Heading, ...]
+    chunks: tuple[Chunk, ...]       # empty unless `chunk_chars` is set
+    attributes: tuple[Attributes, ...]  # one per `attributes` query
+    entries: tuple[Entry, ...]      # the items of a feed or the addresses of a sitemap, up to 50,000
+    truncated: bool                 # a limit, or an unreadable file in an archive, left part out
+
+class Page:
+    number: int                     # the PDF page, page break, slide or sheet, counting from 1
+    markdown: str
+    html: str | None                # set when `formats` has "html"
+    raw_html: str | None            # set when `formats` has "rawHtml"
+    ocr: Ocr                        # Ocr.NEEDED for a scanned PDF page, even one whose only text is a page number
+    render: Render                  # Render.NEEDED for a web page that needs a browser
+
+class Metadata:
+    title: str | None
+    description: str | None
+    language: str | None
+    author: str | None
+    published: str | None
+    modified: str | None
+    site_name: str | None
+    canonical_url: str | None
+    image: str | None
+    favicon: str | None
+    keywords: tuple[str, ...]
+    tags: tuple[MetaTag, ...]       # every <meta> tag of an HTML page, as MetaTag(name, content)
+
+class Link:    url: str; text: str
+class Image:   url: str; alt: str
+class Heading: level: int; text: str; page: int
+class Chunk:   text: str; first_page: int; last_page: int; headings: tuple[str, ...]
+class Entry:   url: str; title: str | None; updated: str | None; is_sitemap: bool
+```
+
+`Format` is a string enum of the readable formats, such as `Format.CSV`. `OutputFormat` is the type of the names in `formats`.
+
+## Documentation
+
+- [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
+- [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
+- [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser
+- [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md): every format, what one page is, archives, CSV
+- [Many documents](https://github.com/stophydotdev/parser/blob/main/docs/guide/many-documents.md): threads, workers, deadlines
+- [Untrusted files](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md): limits, and what they do not cover
+- [Errors](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md): what can fail, and what to do
+- [Switching](https://github.com/stophydotdev/parser/blob/main/docs/switching.md) from another converter
+- [Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md): every number, how we measured it and where we lose
+- [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/parser/main/llms-full.txt): all of it in one file, for AI tools
+- The other packages: [TypeScript](https://github.com/stophydotdev/parser/blob/main/bindings/wasm/README.md), [Rust](https://docs.rs/stophy-parser) and the [command line](https://github.com/stophydotdev/parser/blob/main/cli/README.md)
+
+Python 3.9 or later. There are wheels for Linux on x86_64 and aarch64, macOS on x86_64 and arm64, and Windows on x64. Elsewhere pip builds from source, which needs Rust.
+
+## Build from source
+
+Install Rust and [maturin](https://www.maturin.rs). Then run these commands in a checkout of [the repository](https://github.com/stophydotdev/parser):
+
+```sh
+maturin build --release --locked --manifest-path bindings/python/Cargo.toml --out dist
+pip install dist/stophy_parser-*.whl
+pip install pytest mypy
+pytest bindings/python/tests
+(cd bindings/python && mypy python tests && python -m mypy.stubtest stophy_parser._native)
+```
+
+## License
+
+MIT. The Stophy name and logo are covered by [TRADEMARK.md](https://github.com/stophydotdev/parser/blob/main/TRADEMARK.md).
+
+<!-- bindings/wasm/README.md -->
+
+# @stophy/parser
+
+[![npm](https://img.shields.io/npm/v/@stophy/parser)](https://www.npmjs.com/package/@stophy/parser) [![Node.js 22.12+](https://img.shields.io/badge/node-22.12%2B-blue)](https://www.npmjs.com/package/@stophy/parser) [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/stophydotdev/parser/blob/main/LICENSE)
+
+Converts documents to Markdown for AI tools, one numbered page at a time, in Node.js, Bun and browsers. It is a Rust library compiled to WebAssembly, with no native build, no install script, no models and no network.
+
+- **Answers you can cite.** Every page, heading and chunk carries its page number.
+- **First on two public benchmarks.** 0.928 on 200 PDFs, against 0.907 for the next engine. F1 0.976 on 181 web pages, against 0.970.
+- **Says what it could not read.** Scanned pages and JavaScript apps come back marked, so you send only those to OCR or a browser.
+- **Made for files you do not trust.** Memory, nesting and unpacked size are bounded.
+
+![Overall score of 13 engines on 200 PDFs: parser 0.928, opendataloader hybrid 0.907, nutrient 0.885, docling 0.882, marker 0.867](https://raw.githubusercontent.com/stophydotdev/parser/main/assets/pdf-benchmark-light.svg)
+
+[Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md) has every number, how we measured it and where we lose.
+
+## Quick start
+
+```bash
+npm install @stophy/parser
+```
+
+```ts
+import { readFile } from "node:fs/promises";
+import { parse } from "@stophy/parser";
+
+const document = await parse(await readFile("report.pdf"), { pages: { start: 2, end: 4 } });
+for (const page of document.pages) {
+  console.log(page.number, page.markdown);
+}
+```
+
+`parse` takes a `Uint8Array`, a `Buffer`, an `ArrayBuffer` or a `Blob`, and finds the format from the bytes. The first call loads the engine, and later calls reuse it. The types are included.
+
+## What it reads
+
+PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles, notebooks, and ZIP, tar and web archives. [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md) lists what one page is in each.
+
+## Examples
+
+### Reading a web page
+
+```ts
+const html = await (await fetch("https://example.org/article")).arrayBuffer();
+const article = await parse(html, {
+  baseUrl: "https://example.org/article",
+  excludeTags: [".newsletter", "aside"],
+});
+console.log(article.metadata.title, article.pages[0].markdown);
+```
+
+### Chunks for retrieval
+
+```ts
+const { chunks = [] } = await parse(bytes, { chunkChars: 1500 });
+for (const chunk of chunks) console.log(chunk.firstPage, chunk.lastPage, chunk.headings);
+```
+
+### Finding the pages that need OCR
+
+```ts
+const { pages } = await parse(bytes);
+const scanned = pages.filter((page) => page.ocr === "needed").map((page) => page.number);
+```
+
+A web page that is a JavaScript application comes back with `render: "needed"`.
+
+### Counting pages without converting them
+
+```ts
+import { pageCount } from "@stophy/parser";
+
+await pageCount(bytes);
+```
+
+## Keep a server responsive
+
+`parse` runs on the thread that calls it. In a browser, call it from a Web Worker so the page stays responsive.
+
+On a server, `parse` blocks the event loop while it converts, so one large upload delays every other request. Run it in a pool of worker threads instead. Each worker loads its own copy of the engine and converts one document at a time, so memory grows with the pool.
+
+```ts
+// parse-worker.ts
+import { parentPort } from "node:worker_threads";
+import { parse } from "@stophy/parser";
+
+parentPort!.on("message", async ({ id, bytes, options }) => {
+  try {
+    parentPort!.postMessage({ id, document: await parse(bytes, options) });
+  } catch (error) {
+    parentPort!.postMessage({ id, error: (error as Error).message });
+  }
+});
+```
+
+```ts
+// pool.ts
+import { Worker } from "node:worker_threads";
+import { availableParallelism } from "node:os";
+import type { Document, ParseOptions } from "@stophy/parser";
+
+const workers = Array.from(
+  { length: availableParallelism() },
+  () => new Worker(new URL("./parse-worker.ts", import.meta.url)),
+);
+const waiting = new Map<number, { resolve: (document: Document) => void; reject: (error: Error) => void }>();
+for (const worker of workers) {
+  worker.on("message", ({ id, document, error }) => {
+    const call = waiting.get(id)!;
+    waiting.delete(id);
+    error ? call.reject(new Error(error)) : call.resolve(document);
+  });
+}
+
+let next = 0;
+export function parseInWorker(bytes: Uint8Array, options: ParseOptions = {}): Promise<Document> {
+  const id = next++;
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    workers[id % workers.length].postMessage({ id, bytes, options });
+  });
+}
+```
+
+## Options
+
+| Option | Type | Effect |
+|---|---|---|
+| `pages` | `{ start: number; end: number }` | Converts only this page range. Pages count from 1 and the range includes both ends. A range that runs past the last page stops there. |
+| `inputFormat` | `Format` | Reads the bytes as this format instead of detecting it. Use it for CSV and TSV, which have no signature to detect. |
+| `contentType` | `string` | The `Content-Type` header the bytes came with, such as `text/html; charset=windows-1251`. It marks the bytes as a web page and names their character set. A raw HTTP response's own `Content-Type` wins. |
+| `formats` | `OutputFormat[]` | `"html"` adds each HTML page as cleaned HTML in `page.html`. `"rawHtml"` adds the HTML as it came in, in `page.rawHtml`. Markdown, links and images always come back. |
+| `baseUrl` | `string` | The page's address, used to resolve relative links and images. |
+| `onlyMainContent` | `boolean` | `true` by default, so an HTML page converts without its menus, headers and footers. `false` converts the whole page. |
+| `includeTags` | `string[]` | CSS selectors for the parts of an HTML page to convert. They replace main-content detection. |
+| `excludeTags` | `string[]` | CSS selectors for parts of an HTML page to leave out. |
+| `chunkChars` | `number` | Also returns `chunks` of at most this many characters. A table split across chunks repeats its header. |
+| `images` | `"link" \| "inline" \| "omit"` | How web pages write images. `"link"`, the default, writes `![alt](https://github.com/stophydotdev/parser/blob/main/bindings/wasm/address)` for images with an address. `"inline"` also keeps inline `data:` images. `"omit"` leaves images out. |
+| `maxOutputBytes` | `number` | Rejects once the parsed page or the returned text would pass this many bytes. |
+| `attributes` | `{ selector: string; attribute: string }[]` | Reads an attribute from every element a selector matches in the converted content, into `document.attributes`. |
+
+Selectors take any CSS selector a browser's `querySelectorAll` accepts, such as `div[data-role=body]:not(.ad)`, except pseudo-classes that depend on state, such as `:hover`, and `:is()`, `:where()` and `:has()`, which reject.
+
+## Errors
+
+`parse` rejects with an `Error` when it cannot convert a document. The message says why, for example `page 9 is outside a document with 6 pages`. [Errors](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md) lists the causes and what to do.
+
+## Types
+
+The package exports every type.
+
+```ts
+interface Document {
+  totalPages: number;   // pages in the document, including pages outside `pages`
+  pages: Page[];
+  metadata: Metadata;
+  links: Link[];        // each address in the Markdown once
+  images: Image[];      // each image address in the Markdown once
+  outline: Heading[];
+  chunks?: Chunk[];     // present when `chunkChars` is set
+  attributes?: { selector: string; attribute: string; values: string[] }[];
+  entries?: Entry[];    // the items of a feed or the addresses of a sitemap, up to 50,000
+  truncated: boolean;   // a limit, or an unreadable file in an archive, left out part of the document
+}
+
+interface Page {
+  number: number;       // the PDF page, page break, slide or sheet, counting from 1
+  markdown: string;
+  html?: string;        // present when `formats` has "html"
+  rawHtml?: string;     // present when `formats` has "rawHtml"
+  ocr?: "needed";       // a scanned PDF page: images, and no text or only a header, footer or page number
+  render?: "needed";    // a web page that needs a browser to show its content
+}
+
+interface Metadata {
+  title?: string; description?: string; language?: string; author?: string;
+  published?: string; modified?: string; siteName?: string; canonicalUrl?: string;
+  image?: string; favicon?: string; keywords?: string[];
+  tags?: { name: string; content: string }[]; // every <meta> tag of an HTML page
+}
+
+interface Link { url: string; text: string }
+interface Image { url: string; alt: string }
+interface Heading { level: number; text: string; page: number }
+interface Chunk { text: string; firstPage: number; lastPage: number; headings: string[] }
+interface Entry { url: string; title?: string; updated?: string; isSitemap: boolean }
+
+type Format =
+  | "pdf" | "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "rtf" | "csv" | "tsv" | "feed" | "html"
+  | "epub" | "text" | "markdown" | "json" | "xml" | "subtitles" | "notebook" | "zip" | "tar" | "warc" | "mhtml";
+
+type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
+```
+
+## Documentation
+
+- [Pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/pages.md): page ranges, counting pages, the outline
+- [Web pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/web-pages.md): main content, CSS selectors, links, metadata, feeds and sitemaps
+- [Chunks for retrieval](https://github.com/stophydotdev/parser/blob/main/docs/guide/chunks.md): pieces that name their pages and headings
+- [Scans and JavaScript pages](https://github.com/stophydotdev/parser/blob/main/docs/guide/scans.md): finding what needs OCR or a browser
+- [Formats](https://github.com/stophydotdev/parser/blob/main/docs/guide/formats.md): every format, what one page is, archives, CSV
+- [Many documents](https://github.com/stophydotdev/parser/blob/main/docs/guide/many-documents.md): threads, workers, deadlines
+- [Untrusted files](https://github.com/stophydotdev/parser/blob/main/docs/guide/untrusted-files.md): limits, and what they do not cover
+- [Errors](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md): what can fail, and what to do
+- [Switching](https://github.com/stophydotdev/parser/blob/main/docs/switching.md) from another converter
+- [Benchmarks](https://github.com/stophydotdev/parser/blob/main/docs/benchmarks.md): every number, how we measured it and where we lose
+- [llms-full.txt](https://raw.githubusercontent.com/stophydotdev/parser/main/llms-full.txt): all of it in one file, for AI tools
+- The other packages: [Python](https://github.com/stophydotdev/parser/blob/main/bindings/python/README.md), [Rust](https://docs.rs/stophy-parser) and the [command line](https://github.com/stophydotdev/parser/blob/main/cli/README.md)
+
+Node.js 22.12 or later, Bun, or a browser with WebAssembly and ES modules.
+
+## Build from source
+
+Install the Rust `wasm32-unknown-unknown` target, wasm-bindgen CLI 0.2.130, and Node.js 22.18 or later. Then run these commands in `bindings/wasm`:
+
+```sh
+npm ci
+npm run build          # writes the engine and the TypeScript entry points to dist/
+npm test               # type-checks with tsc, then runs the tests in Node.js
+npm run test:bun       # runs the same tests in Bun
+npm run test:browser   # converts a PDF in headless Chromium
+```
+
+## License
+
+MIT. The Stophy name and logo are covered by [TRADEMARK.md](https://github.com/stophydotdev/parser/blob/main/TRADEMARK.md).
+
+<!-- cli/README.md -->
+
+# parser
+
+Converts a document to Markdown or JSON on stdout. It is the command-line tool of [parser](https://github.com/stophydotdev/parser/blob/main/README.md), and takes the library's options.
+
+## Quick start
+
+In a checkout of the repository, with Rust 1.100 or later:
+
+```sh
+cargo install --path cli
+parser report.pdf > report.md
+```
+
+It reads a file, or stdin with `-`, and finds the format from the bytes, not the file name.
+
+## Examples
+
+```sh
+parser report.pdf > report.md                # Markdown, pages separated by a blank line
+parser --pages 2-4 slides.pptx               # pages 2 to 4
+parser --input-format csv export.txt         # read as CSV instead of detecting the format
+cat report.pdf | parser -                    # read stdin
+parser --page-count report.pdf               # the number of pages, without converting them
+```
+
+Web pages:
+
+```sh
+parser --base-url https://example.org/article page.html
+parser --include-tags article --exclude-tags ".newsletter, aside" page.html
+parser --only-main-content false page.html   # the whole page, with menus and footers
+curl -s https://example.org/article | parser --base-url https://example.org/article -
+```
+
+JSON, for scripts:
+
+```sh
+parser --json report.pdf                         # pages, metadata, links, images, outline
+parser --json --chunks 1500 book.epub            # adds chunks
+parser --json --formats html,rawHtml page.html   # adds each page's cleaned HTML and raw HTML
+parser --json report.pdf | jq -r '.pages[] | select(.ocr == "needed") | .number'   # scanned pages
+```
+
+## Options
+
+| Option | Effect |
+|---|---|
+| `--pages <a-b>` | Converts pages a through b. `--pages 3` converts one page. |
+| `--input-format <name>` | Reads the input as this format instead of detecting it. The names are `pdf`, `docx`, `xlsx`, `pptx`, `odt`, `ods`, `odp`, `rtf`, `csv`, `tsv`, `feed`, `html`, `epub`, `txt`, `md`, `json`, `xml`, `srt`, `vtt`, `ipynb`, `zip`, `tar`, `warc` and `mhtml`. |
+| `--content-type <value>` | The `Content-Type` header the input came with, such as `text/html; charset=windows-1251`. It marks the input as a web page and names its character set. A raw HTTP response's own `Content-Type` wins. |
+| `--formats <list>` | A comma-separated list. `html` adds each HTML page's cleaned HTML, and `rawHtml` adds its HTML as it came in. Both show with `--json`. Markdown, links and images always come back. |
+| `--base-url <url>` | The page's address, used to resolve relative links and images. |
+| `--only-main-content <bool>` | `true` by default. `false` converts the whole HTML page. |
+| `--include-tags <css>` | Converts only the parts of an HTML page that match the selector. Repeatable. |
+| `--exclude-tags <css>` | Leaves out the parts of an HTML page that match the selector. Repeatable. |
+| `--chunks <chars>` | Also returns chunks of at most this many characters. A table split across chunks repeats its header. They show with `--json`. |
+| `--images <mode>` | How web pages write images: `link`, the default, `inline` to keep `data:` images too, or `omit`. |
+| `--attribute <css@name>` | Reads the attribute `name` of every element the selector matches, such as `a.download@href`. Repeatable. The values show with `--json`. |
+| `--max-output-bytes <n>` | Fails once the parsed page or the output would pass this size. |
+| `--json` | Prints the whole result as JSON. |
+| `--page-count` | Prints only the number of pages that `totalPages` would report, reading as little as the format allows. A PDF counts its page tree without reading any page. |
+| `-h`, `--help` | Prints the options. |
+
+## JSON
+
+`--json` prints one object with these fields:
+
+| Field | Contents |
+|---|---|
+| `totalPages` | The number of pages in the document, including pages outside `--pages`. |
+| `pages` | Each page's `number` and `markdown`. A page also has `html` and `rawHtml` when `--formats` asks for them, and `"ocr": "needed"` when it is a scanned PDF page with no text, or whose only text is a header, footer or page number. |
+| `metadata` | The title, author, dates and other fields the document declares. A field is present only when the document has it. |
+| `links`, `images` | Each address in the Markdown once, with its link text or alt text. |
+| `outline` | Every heading with its `level`, `text` and `page`. |
+| `chunks` | With `--chunks`, each chunk's `text`, `firstPage`, `lastPage` and the `headings` above it. |
+| `attributes` | With `--attribute`, each query's `selector`, `attribute` and `values`. |
+| `entries` | For RSS, Atom and sitemaps, each item or address with its `url`, `title`, `updated` date as written, and `isSitemap` for the sitemaps a sitemap index lists. |
+| `truncated` | `true` when a limit left part of the document out, such as files past the 10,000th in an archive. |
+
+## Exit status
+
+0 when it converted the document. 1 when it could not, or an option is wrong, with the reason on stderr: `parser: slides.pptx: page 9 is outside a document with 6 pages`. [Errors](https://github.com/stophydotdev/parser/blob/main/docs/guide/errors.md) lists what to do.
+
+## Documentation
+
+The [guide](https://github.com/stophydotdev/parser/blob/main/docs/README.md) has a page for each task, and most show the command.
+
+## License
+
+MIT
+
+<!-- docs/benchmarks.md -->
+
+# Benchmarks
+
+Measured on 23 December 2026, on parser 0.5.0 (commit `40bbca7`).
+
+- **PDF:** first of 13 engines overall, 0.928 against 0.907 for the next.
+- **Web pages:** F1 0.976, against 0.970 for the next two.
+- **Speed:** half of the PDF pages take under 3 ms, and half of the web pages under 0.35 ms.
+
+## PDF
+
+200 one-page PDFs from [opendataloader-bench](https://github.com/opendataloader-project/opendataloader-bench), scored from 0 to 1 by its own evaluator.
+
+| Engine | Overall | Reading order | Tables | Headings |
+|---|---:|---:|---:|---:|
+| parser | **0.928** | **0.951** | 0.927 | **0.875** |
+| opendataloader hybrid | 0.907 | 0.934 | **0.928** | 0.821 |
+| nutrient | 0.885 | 0.925 | 0.708 | 0.819 |
+| docling | 0.882 | 0.898 | 0.887 | 0.824 |
+| marker | 0.867 | 0.890 | 0.808 | 0.819 |
+| unstructured hi_res | 0.841 | 0.904 | 0.588 | 0.749 |
+| edgeparse | 0.837 | 0.894 | 0.717 | 0.706 |
+| mineru | 0.835 | 0.857 | 0.873 | 0.759 |
+| opendataloader | 0.831 | 0.902 | 0.489 | 0.739 |
+| pymupdf4llm | 0.735 | 0.885 | 0.401 | 0.424 |
+| unstructured | 0.686 | 0.882 | 0.000 | 0.388 |
+| markitdown | 0.589 | 0.844 | 0.273 | 0.000 |
+| liteparse | 0.576 | 0.866 | 0.000 | 0.000 |
+
+We did not run the other engines. Their Markdown is what the benchmark's repository holds, scored again with the same evaluator. Two more variants of opendataloader hybrid are there, at 0.877 and 0.845.
+
+## Web pages
+
+181 pages of the [article extraction benchmark](https://github.com/scrapinghub/article-extraction-benchmark), scored by its own evaluator with 200 bootstrap samples. These are the ten best of 35 extractors.
+
+| Extractor | F1 | Precision | Recall | Exact |
+|---|---:|---:|---:|---:|
+| parser | **0.976** ± 0.003 | 0.965 | 0.987 | 0.337 |
+| AutoExtract | 0.970 ± 0.006 | **0.984** | 0.956 | **0.470** |
+| rs-trafilatura | 0.970 ± 0.004 | 0.951 | **0.990** | 0.287 |
+| go-trafilatura | 0.960 ± 0.007 | 0.940 | 0.980 | 0.287 |
+| Trafilatura 2.0.0 | 0.958 ± 0.006 | 0.938 | 0.978 | 0.293 |
+| Diffbot | 0.951 ± 0.010 | 0.958 | 0.944 | 0.348 |
+| newspaper | 0.949 ± 0.008 | 0.964 | 0.934 | 0.326 |
+| news-please | 0.948 ± 0.008 | 0.964 | 0.933 | 0.326 |
+| go-readability, fork | 0.947 ± 0.005 | 0.914 | 0.982 | 0.166 |
+| Readability.js 0.6.0 | 0.947 ± 0.005 | 0.914 | 0.982 | 0.166 |
+
+**Exact** is the share of pages where every word matches, which the benchmark calls accuracy. The other extractors' output comes from the benchmark's repository.
+
+## Speed
+
+Milliseconds for each document, on one machine:
+
+| | Half under | 95% under | Slowest |
+|---|---:|---:|---:|
+| PDF, one page | 2.95 | 6.15 | 94.6 |
+| Web page | 0.33 | 0.67 | 1.48 |
+
+All 200 PDFs, one after another, take 0.65 seconds.
+
+We have not timed the other engines on this machine, so we make no claim about how much faster parser is.
+
+## Where we lose
+
+- **Tables in PDFs:** opendataloader hybrid scores 0.001 more.
+- **Precision on web pages:** AutoExtract keeps less that is not the article, and matches the whole text on 47% of pages, against our 34%.
+- **Recall on web pages:** rs-trafilatura misses slightly less, 0.990 against 0.987.
+- **Scans:** engines with OCR read them. parser only marks them.
+
+## What this does not show
+
+- **Long PDFs.** Every PDF in the set has one page.
+- **Office files.** [bench/office](https://github.com/stophydotdev/parser/blob/main/bench/office/README.md) compares converters on 140 of them, judged by a language model. We have not published a result.
+- **Forums, shops and landing pages.** The web pages are news and blog articles.
+- **The Python and TypeScript packages' speed.** We timed the Rust library.
+
+## How it was measured
+
+- **Machine:** a cloud server with 4 cores of an Intel Xeon at 2.1 GHz and 16 GB. Scores do not depend on the machine. Times do.
+- **PDF times:** one pass over the files, each with the time to join its pages.
+- **Web page times:** the median of five passes for each page.
+- **Versions:** opendataloader-bench at `7af1d8f`, article-extraction-benchmark at `4a3bc97`.
+
+## Run it yourself
+
+Clone the two benchmarks, and give each script the checkout:
+
+```sh
+bench/score.sh ../opendataloader-bench 5
+bench/articles.sh ../article-extraction-benchmark 5
+```
+
+`score.sh` needs `apted`, `beautifulsoup4`, `lxml` and `rapidfuzz` in the Python it uses. Set `PYTHON` to choose one.
