@@ -10,8 +10,8 @@ const REPLACEMENT_TEXT: &[u8] = b"ActualText";
 const OBJECT_STREAM: &[u8] = b"/ObjStm";
 /// The farthest a name is searched for the ends of its object.
 const DICTIONARY_BYTES: usize = 1024;
-/// Reading a kept tree takes about as long as reading this many pages.
-const TREE_PAGES: usize = 50;
+/// Copies worth opening when each reads a kept tree, which can take longer than its pages.
+const TREE_COPIES: usize = 2;
 /// Trees looked at, so a file of nothing but their names stays quick to refuse.
 const MAX_KEYS: usize = 16;
 /// Object streams past this inflated size are not searched, and the tree is kept.
@@ -21,20 +21,20 @@ const SEARCHED_BYTES: usize = 1 << 26;
 /// the whole tree before the first page's text only to find `/ActualText`, which takes longer
 /// than reading the pages. The tree stays whenever a search cannot rule that text out.
 ///
-/// Also returns the fewest pages worth opening another copy for, as every copy reads the tree.
+/// Also returns the most copies worth opening.
 pub(super) fn without_unused_tree(pdf: &[u8]) -> (Cow<'_, [u8]>, usize) {
     let keys = catalog_keys(pdf);
     if keys.is_empty() {
-        return (Cow::Borrowed(pdf), 1);
+        return (Cow::Borrowed(pdf), usize::MAX);
     }
     if may_replace_text(pdf) {
-        return (Cow::Borrowed(pdf), TREE_PAGES);
+        return (Cow::Borrowed(pdf), TREE_COPIES);
     }
     let mut hidden = pdf.to_vec();
     for key in keys {
         hidden[key..key + TREE_KEY.len()].copy_from_slice(HIDDEN_KEY);
     }
-    (Cow::Owned(hidden), 1)
+    (Cow::Owned(hidden), usize::MAX)
 }
 
 /// Where an uncompressed catalog names the structure tree.

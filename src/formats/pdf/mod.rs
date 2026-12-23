@@ -16,7 +16,7 @@ use crate::{Document, Page, ParseError, ParseOptions, render};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
-    let (pdf, pages_worth_a_copy) = tags::without_unused_tree(pdf);
+    let (pdf, most_copies) = tags::without_unused_tree(pdf);
     let pdf = &pdf;
     let document = open(pdf)?;
     let total_pages = document.page_count().map_err(|error| open_error(&error))?;
@@ -38,7 +38,7 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
         Ok((number, lines::lines(spans), drawing, bounds, ocr))
     };
     let numbers: Vec<usize> = pages.collect();
-    let copies = (numbers.len() / pages_worth_a_copy).clamp(1, rayon::current_num_threads());
+    let copies = most_copies.min(rayon::current_num_threads());
     let per_copy = numbers.len().div_ceil(copies).max(1);
     let metadata = info::metadata(&document);
     let opened = Mutex::new(Some(document));
