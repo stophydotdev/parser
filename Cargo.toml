@@ -39,6 +39,9 @@ selectors = "0.43"
 cssparser = "0.38"
 precomputed-hash = "0.1"
 
+[dev-dependencies]
+proptest = { version = "1.7", default-features = false, features = ["std"] }
+
 [[bench]]
 name = "extraction"
 path = "bench/extraction.rs"

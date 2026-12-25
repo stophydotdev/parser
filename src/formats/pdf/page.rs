@@ -1,7 +1,10 @@
+mod initial;
 mod order;
 
 use pdf_oxide::document::ReadingOrder;
 use pdf_oxide::{PdfDocument, Result};
+
+use initial::Drawn;
 
 #[derive(Clone, Debug)]
 pub(super) struct Span {
@@ -35,6 +38,9 @@ pub(super) fn spans(document: &PdfDocument, index: usize) -> Result<Vec<Span>> {
             continue;
         }
         let (leading, trailing) = blank_widths(&span.text, &span.char_widths);
+        let first = (leading == 0.0 && span.char_widths.len() == span.text.chars().count())
+            .then(|| span.char_widths.first().copied())
+            .flatten();
         let length = (span.bbox.width - leading - trailing).max(0.0);
         let font_size = span.font_size.abs();
         let heavy = bold(&span.font_name, span.font_weight.is_bold());
@@ -53,16 +59,22 @@ pub(super) fn spans(document: &PdfDocument, index: usize) -> Result<Vec<Span>> {
                 text,
             });
         } else {
-            spans.push(Span {
-                text,
-                x: span.bbox.x + leading,
-                y: span.bbox.y,
-                width: length,
-                font_size,
-                bold: heavy,
+            spans.push(Drawn {
+                span: Span {
+                    text,
+                    x: span.bbox.x + leading,
+                    y: span.bbox.y,
+                    width: length,
+                    font_size,
+                    bold: heavy,
+                },
+                sequence: span.sequence,
+                first,
             });
         }
     }
+    let body = order::body_font_size(spans.iter().map(|drawn| &drawn.span));
+    let mut spans = initial::restore(spans, body);
     spans.extend(upright(sideways));
     Ok(order::reading_order(spans))
 }

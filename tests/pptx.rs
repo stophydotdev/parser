@@ -702,3 +702,60 @@ fn reads_visible_layout_and_master_text_in_each_slide() {
         ]
     );
 }
+
+mod template_text {
+    use proptest::prelude::*;
+
+    use super::{body, deck_with_template_text, markdown, para, slide, text_box};
+
+    fn boxes(label: &'static str) -> impl Strategy<Value = Vec<(String, i64)>> {
+        prop::collection::vec(("[a-z]{3,8}", 0..6_300_000i64), 0..4).prop_map(move |boxes| {
+            boxes
+                .into_iter()
+                .enumerate()
+                .map(|(index, (word, y))| (format!("{label} {index} {word}"), y))
+                .collect()
+        })
+    }
+
+    fn drawn(boxes: &[(String, i64)]) -> String {
+        boxes
+            .iter()
+            .map(|(text, y)| text_box(0, *y, text))
+            .collect()
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn every_slide_shows_its_layout_text_and_master_text_unless_hidden(
+            layout in boxes("Layout"),
+            master in boxes("Master"),
+            outside in "[a-z]{3,8}",
+            hides in prop::collection::vec(any::<bool>(), 1..5),
+        ) {
+            let slides: Vec<_> = hides
+                .iter()
+                .enumerate()
+                .map(|(index, &hide)| super::Slide {
+                    hide_master_shapes: hide,
+                    ..slide(body(&para(&format!("Slide {index} text"))))
+                })
+                .collect();
+            let master_shapes = drawn(&master) + &text_box(0, 7_000_000, &format!("Outside {outside}"));
+            let pages = markdown(&deck_with_template_text(&slides, &drawn(&layout), &master_shapes));
+            prop_assert_eq!(pages.len(), hides.len());
+            for ((number, page), &hide) in pages.iter().zip(&hides) {
+                prop_assert!(page.contains(&format!("Slide {} text", number - 1)), "{page}");
+                for (text, _) in &layout {
+                    prop_assert!(page.contains(text.as_str()), "{text} missing: {page}");
+                }
+                for (text, _) in &master {
+                    prop_assert_eq!(page.contains(text.as_str()), !hide, "{} on {}", text, page);
+                }
+                prop_assert!(!page.contains("Outside"), "{page}");
+            }
+        }
+    }
+}

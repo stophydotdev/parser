@@ -724,6 +724,9 @@ impl Parser<'_> {
                 attributes.id.map(|(start, end)| &self.src[start..end]),
             );
         let mut flags = attributes.flags(self.src, tag);
+        if self.preformatted > 0 && !tag.is_block() {
+            flags &= HIDDEN;
+        }
         if tag.is_hidden_content()
             && !(tag == Tag::Button && self.in_scope(Tag::is_heading, Tag::is_scope).is_some())
         {

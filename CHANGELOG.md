@@ -2,6 +2,13 @@
 
 Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow their own releases.
 
+## Unreleased
+
+### Fixed
+
+- Web pages: code samples keep their comments and captions, introductions before a story are kept, and a card of links over a name no longer removes its paragraph.
+- PDF: columns under a grouped header stay apart, a drop cap returns to the word it starts, math letters mapped twice are kept, a bold header over two rows of values reads as a table, and a damaged file returns an error instead of panicking.
+
 ## 0.5.0
 
 ### Breaking changes

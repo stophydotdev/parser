@@ -95,7 +95,7 @@ PDF, 200 documents from [opendataloader-bench](https://github.com/opendataloader
 
 | Engine | Overall | Reading order | Tables | Headings |
 |---|---:|---:|---:|---:|
-| parser | 0.928 | 0.951 | 0.927 | 0.875 |
+| parser | 0.931 | 0.951 | 0.930 | 0.884 |
 | opendataloader hybrid | 0.907 | 0.934 | 0.928 | 0.821 |
 | docling | 0.882 | 0.898 | 0.887 | 0.824 |
 | marker | 0.861 | 0.890 | 0.808 | 0.796 |
@@ -104,11 +104,11 @@ Web pages, 181 pages from the [article extraction benchmark](https://github.com/
 
 | Extractor | F1 | Precision | Recall |
 |---|---:|---:|---:|
-| parser | 0.980 | 0.972 | 0.987 |
+| parser | 0.977 | 0.966 | 0.989 |
 | Trafilatura 2.0.0 | 0.958 | 0.938 | 0.978 |
 | Readability.js 0.6.0 | 0.947 | 0.914 | 0.982 |
 
-Measured on 0.4.0. `bench/score.sh` and `bench/articles.sh` reproduce them.
+Measured on the source after 0.5.0. `bench/score.sh` and `bench/articles.sh` reproduce them.
 
 ## Docs
 
