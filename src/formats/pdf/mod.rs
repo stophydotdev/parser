@@ -7,6 +7,7 @@ mod page;
 mod scan;
 mod tables;
 mod tags;
+mod tree;
 mod unicode;
 
 use std::sync::Mutex;
@@ -22,18 +23,28 @@ pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, Par
 }
 
 pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
-    contained(|| counted(&open(pdf)?))
+    contained(|| {
+        let document = open(pdf)?;
+        if !tree::has_count(&document) {
+            tree::recover(&document);
+        }
+        counted(&document)
+    })
 }
 
 fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
     let (pdf, most_copies) = tags::without_unused_tree(unicode::repaired(pdf));
     let pdf = &*pdf;
-    let (document, total_pages, metadata) = contained(|| {
+    let (document, damaged, total_pages, metadata) = contained(|| {
         let document = open(pdf)?;
+        let damaged = !tree::is_whole(&document);
+        if damaged {
+            tree::recover(&document);
+        }
         let total_pages = counted(&document)?;
         let metadata = info::metadata(&document);
-        Ok((document, total_pages, metadata))
+        Ok((document, damaged, total_pages, metadata))
     })?;
     let pages = super::wanted(pages, total_pages)?;
 
@@ -53,7 +64,11 @@ fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
         Ok((number, lines::lines(spans), drawing, bounds, ocr))
     };
     let numbers: Vec<usize> = pages.collect();
-    let copies = most_copies.min(rayon::current_num_threads());
+    let copies = if damaged {
+        1
+    } else {
+        most_copies.min(rayon::current_num_threads())
+    };
     let per_copy = numbers.len().div_ceil(copies).max(1);
     let opened = Mutex::new(Some(document));
     let pages: Vec<Result<Vec<_>, ParseError>> = numbers

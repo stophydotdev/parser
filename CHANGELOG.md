@@ -10,6 +10,7 @@ Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow th
 - PDF: columns under a grouped header stay apart, a drop cap returns to the word it starts, math letters mapped twice are kept, a bold header over two rows of values reads as a table, and a damaged file returns an error instead of panicking.
 - Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
 - PDF: a damaged file can't make later files on the same thread lose pages, and a file of nested font maps can't hang a parse.
+- PDF: a file with a damaged object table keeps its first page and its page numbers. It used to repeat the second page in its place, or to return nothing.
 
 ### Faster
 

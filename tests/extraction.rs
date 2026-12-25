@@ -273,3 +273,44 @@ fn a_damaged_page_of_a_tagged_pdf_returns_and_leaves_later_parses_alone() {
     }
     assert_eq!(texts(&sound, None), expected);
 }
+
+/// Three pages, the first one numbered last, whose page tree sits in an object stream that no
+/// cross-reference table lists.
+#[test]
+fn a_pdf_that_lost_its_object_table_keeps_every_page_and_its_number() {
+    let tree = "20 0 << /Type /Pages /Kids [12 0 R 1 0 R 3 0 R] /Count 3 >>";
+    let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    packed.write_all(tree.as_bytes()).unwrap();
+    let packed = packed.finish().unwrap();
+    let mut pdf = b"%PDF-1.5\n10 0 obj\n<< /Type /Catalog /Pages 20 0 R >>\nendobj\n\
+        9 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+        .to_vec();
+    write!(
+        pdf,
+        "11 0 obj\n<< /Type /ObjStm /N 1 /First 5 /Filter /FlateDecode /Length {} >>\nstream\n",
+        packed.len()
+    )
+    .unwrap();
+    pdf.extend(packed);
+    pdf.extend(b"\nendstream\nendobj\n");
+    for (object, page) in [(1, 2), (3, 3), (12, 1)] {
+        let content = format!("BT /F1 12 Tf 72 700 Td (Page {page}) Tj ET");
+        write!(
+            pdf,
+            "{object} 0 obj\n<< /Type /Page /Parent 20 0 R /MediaBox [0 0 612 792] /Contents {} 0 R /Resources << /Font << /F1 9 0 R >> >> >>\nendobj\n\
+            {} 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n",
+            object + 1,
+            object + 1,
+            content.len()
+        )
+        .unwrap();
+    }
+    pdf.extend(b"startxref\n0\n%%EOF\n");
+    let expected: Vec<(usize, String)> =
+        (1..=3).map(|page| (page, format!("Page {page}"))).collect();
+    assert_eq!(texts(&pdf, None), expected);
+    for page in 1..=3 {
+        assert_eq!(texts(&pdf, Some(page..=page)), expected[page - 1..page]);
+    }
+    assert_eq!(stophy_parser::page_count(&pdf, None), Ok(3));
+}
