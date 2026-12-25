@@ -80,7 +80,7 @@ PDF: the 200 one-page documents of [opendataloader-bench](https://github.com/ope
 
 | Engine | Overall | Reading order | Tables | Headings | Time | CPU |
 |---|---:|---:|---:|---:|---:|---:|
-| parser | 0.928 | 0.951 | 0.927 | 0.875 | 0.8 s | 0.7 s |
+| parser | 0.931 | 0.951 | 0.930 | 0.884 | 0.8 s | 0.7 s |
 | PyMuPDF4LLM 2.3 | 0.863 | 0.902 | 0.773 | 0.779 | 50 s | 154 s |
 | anymd 8.5.19 | 0.775 | 0.877 | 0.588 | 0.572 | 2.0 s | 1.9 s |
 | Kreuzberg 4.10.4 | 0.689 | 0.850 | 0.018 | 0.479 | 4.3 s | 4.1 s |
@@ -90,7 +90,7 @@ Web pages: the 181 pages of the [article extraction benchmark](https://github.co
 
 | Extractor | F1 | Precision | Recall | Time | CPU |
 |---|---:|---:|---:|---:|---:|
-| parser | 0.976 | 0.965 | 0.987 | 0.1 s | 0.1 s |
+| parser | 0.977 | 0.966 | 0.989 | 0.1 s | 0.1 s |
 | Trafilatura 2.4.0 | 0.960 | 0.942 | 0.978 | 2.7 s | 2.7 s |
 
 Every tool ran from Python with its default options and no OCR engine, one at a time, on the same 4-core 2.1 GHz Xeon. Kreuzberg's optional layout model was not used. The next best published scores, not run here, are opendataloader hybrid for PDF (0.907 overall, 0.928 on tables) and rs-trafilatura for web pages (F1 0.970). `bench/score.sh` and `bench/articles.sh` reproduce the parser scores.
