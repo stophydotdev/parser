@@ -1,6 +1,6 @@
 # Golden pages
 
-Public web pages saved on 25 November 2026, gzipped, as the Stophy API fetched them. `tests/html/golden.rs` checks that the
+Public web pages saved on 25 November 2026, gzipped, as they were served. `tests/html/golden.rs` checks that the
 parts a reader needs survive main-content detection: tables, headings, code and listings. Each page keeps its own licence.
 
 | Fixture | Source | Licence |

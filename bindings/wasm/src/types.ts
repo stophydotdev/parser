@@ -25,12 +25,12 @@ export type Format =
   | "tar";
 
 /**
- * A result to return, by the name the Stophy API gives it. Markdown, links and
+ * A result to return. Markdown, links and
  * images always come back; `html` and `rawHtml` add to each web page.
  */
 export type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
 
-/** How to parse a document. The names follow the Stophy API's `parse`. */
+/** How to parse a document. */
 export type ParseOptions = {
   /** A one-based, inclusive page range. */
   pages?: { start: number; end: number };

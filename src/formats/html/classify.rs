@@ -134,8 +134,14 @@ const KEYWORDS: &[Keyword] = &[
     ("element-invisible", Whole, HIDDEN),
     ("offscreen", Whole, HIDDEN),
     ("show-for-sr", Whole, HIDDEN),
-    ("byline", Prefix, META),
-    ("author", Prefix, META),
+    ("byline", Word, META),
+    ("bylines", Word, META),
+    ("author", Word, META),
+    ("authors", Word, META),
+    ("authorbio", Word, META),
+    ("authorbox", Word, META),
+    ("authorinfo", Word, META),
+    ("authorname", Word, META),
     ("dateline", Word, META),
     ("date", Word, META),
     ("timestamp", Word, META),
@@ -192,7 +198,13 @@ static MATCHER: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
         .ok()
 });
 
-const TAXONOMY: &[&[u8]] = &[b"tag-", b"category-", b"postid-"];
+const UNSIGNALLED: &[&[u8]] = &[
+    b"tag-",
+    b"category-",
+    b"postid-",
+    b"author-note",
+    b"authors-note",
+];
 
 /// Classifies an element by the words in its `class` or `id` value.
 pub(super) fn signals(value: &[u8]) -> u32 {
@@ -216,8 +228,8 @@ pub(super) fn signals(value: &[u8]) -> u32 {
             token = Token {
                 start: from,
                 end: to,
-                skipped: TAXONOMY.iter().any(|prefix| {
-                    to - from > prefix.len()
+                skipped: UNSIGNALLED.iter().any(|prefix| {
+                    to - from >= prefix.len()
                         && value[from..from + prefix.len()].eq_ignore_ascii_case(prefix)
                 }),
                 ..Token::default()
