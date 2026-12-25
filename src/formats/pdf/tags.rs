@@ -22,19 +22,19 @@ const SEARCHED_BYTES: usize = 1 << 26;
 /// than reading the pages. The tree stays whenever a search cannot rule that text out.
 ///
 /// Also returns the most copies worth opening.
-pub(super) fn without_unused_tree(pdf: &[u8]) -> (Cow<'_, [u8]>, usize) {
-    let keys = catalog_keys(pdf);
+pub(super) fn without_unused_tree(mut pdf: Cow<'_, [u8]>) -> (Cow<'_, [u8]>, usize) {
+    let keys = catalog_keys(&pdf);
     if keys.is_empty() {
-        return (Cow::Borrowed(pdf), usize::MAX);
+        return (pdf, usize::MAX);
     }
-    if may_replace_text(pdf) {
-        return (Cow::Borrowed(pdf), TREE_COPIES);
+    if may_replace_text(&pdf) {
+        return (pdf, TREE_COPIES);
     }
-    let mut hidden = pdf.to_vec();
+    let hidden = pdf.to_mut();
     for key in keys {
         hidden[key..key + TREE_KEY.len()].copy_from_slice(HIDDEN_KEY);
     }
-    (Cow::Owned(hidden), usize::MAX)
+    (pdf, usize::MAX)
 }
 
 /// Where an uncompressed catalog names the structure tree.
@@ -126,13 +126,13 @@ mod tests {
     }
 
     fn is_hidden(pdf: &[u8]) -> bool {
-        matches!(without_unused_tree(pdf).0, Cow::Owned(_))
+        matches!(without_unused_tree(Cow::Borrowed(pdf)).0, Cow::Owned(_))
     }
 
     #[test]
     fn hides_a_tree_without_replacement_text() {
         let pdf = with_objects("/Type /ObjStm", "<</S /P /K 1>>");
-        let (hidden, _) = without_unused_tree(&pdf);
+        let (hidden, _) = without_unused_tree(Cow::Borrowed(&pdf));
         assert_eq!(hidden.len(), pdf.len());
         assert!(memmem::find(&hidden, b"/StructTreeNone 9 0 R").is_some());
     }
@@ -160,7 +160,7 @@ mod tests {
         let page = "3 0 obj <</Length 40>> stream\n(/Catalog /StructTreeRoot) Tj endstream endobj";
         assert!(!is_hidden(page.as_bytes()));
         let both = format!("{CATALOG}{page}");
-        let (hidden, _) = without_unused_tree(both.as_bytes());
+        let (hidden, _) = without_unused_tree(Cow::Borrowed(both.as_bytes()));
         assert!(hidden.ends_with(page.as_bytes()));
     }
 
@@ -168,7 +168,7 @@ mod tests {
     fn leaves_a_title_that_names_the_keys_alone() {
         let info = "7 0 obj <</Title (Linking /Catalog to /StructTreeRoot)>> endobj";
         let pdf = format!("{CATALOG}{info}");
-        let (hidden, _) = without_unused_tree(pdf.as_bytes());
+        let (hidden, _) = without_unused_tree(Cow::Borrowed(pdf.as_bytes()));
         assert!(matches!(hidden, Cow::Owned(_)));
         assert!(hidden.ends_with(info.as_bytes()));
     }

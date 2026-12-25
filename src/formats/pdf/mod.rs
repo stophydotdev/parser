@@ -1,4 +1,5 @@
 mod blocks;
+mod contain;
 mod headings;
 mod info;
 mod lines;
@@ -8,35 +9,32 @@ mod tables;
 mod tags;
 mod unicode;
 
-use std::panic::{self, AssertUnwindSafe};
 use std::sync::Mutex;
 
 use pdf_oxide::{Error, PdfDocument};
 use rayon::prelude::*;
 
 use crate::{Document, Page, ParseError, ParseOptions, render};
+use contain::{caught, contained};
 
 pub(super) fn extract(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    contained(|| pages(pdf, options))
+    caught(|| pages(pdf, options)).unwrap_or(Err(ParseError::InvalidPdf))
 }
 
 pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
-    contained(|| open(pdf)?.page_count().map_err(|error| open_error(&error)))
-}
-
-/// Runs pdf_oxide, which panics on some damaged files, so that such a file is refused as
-/// unreadable instead of unwinding into the caller.
-fn contained<T>(work: impl FnOnce() -> Result<T, ParseError>) -> Result<T, ParseError> {
-    panic::catch_unwind(AssertUnwindSafe(work)).unwrap_or(Err(ParseError::InvalidPdf))
+    contained(|| counted(&open(pdf)?))
 }
 
 fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
-    let pdf = &*unicode::repaired(pdf);
     let ParseOptions { pages, stop, .. } = options;
-    let (pdf, most_copies) = tags::without_unused_tree(pdf);
-    let pdf = &pdf;
-    let document = open(pdf)?;
-    let total_pages = document.page_count().map_err(|error| open_error(&error))?;
+    let (pdf, most_copies) = tags::without_unused_tree(unicode::repaired(pdf));
+    let pdf = &*pdf;
+    let (document, total_pages, metadata) = contained(|| {
+        let document = open(pdf)?;
+        let total_pages = counted(&document)?;
+        let metadata = info::metadata(&document);
+        Ok((document, total_pages, metadata))
+    })?;
     let pages = super::wanted(pages, total_pages)?;
 
     let read = |document: &PdfDocument, number: usize| {
@@ -57,20 +55,21 @@ fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let numbers: Vec<usize> = pages.collect();
     let copies = most_copies.min(rayon::current_num_threads());
     let per_copy = numbers.len().div_ceil(copies).max(1);
-    let metadata = info::metadata(&document);
     let opened = Mutex::new(Some(document));
     let pages: Vec<Result<Vec<_>, ParseError>> = numbers
         .par_chunks(per_copy)
         .map(|numbers| {
-            let opened = opened.lock().ok().and_then(|mut opened| opened.take());
-            let document = match opened {
-                Some(document) => document,
-                None => open(pdf).map_err(|_| ParseError::PageFailed { page: numbers[0] })?,
-            };
-            numbers
-                .iter()
-                .map(|&number| read(&document, number))
-                .collect()
+            contained(|| {
+                let opened = opened.lock().ok().and_then(|mut opened| opened.take());
+                let document = match opened {
+                    Some(document) => document,
+                    None => open(pdf).map_err(|_| ParseError::PageFailed { page: numbers[0] })?,
+                };
+                numbers
+                    .iter()
+                    .map(|&number| read(&document, number))
+                    .collect()
+            })
         })
         .collect();
     let pages = pages
@@ -113,6 +112,10 @@ fn open(pdf: &[u8]) -> Result<PdfDocument, ParseError> {
         return Err(ParseError::Protected);
     }
     Ok(document)
+}
+
+fn counted(document: &PdfDocument) -> Result<usize, ParseError> {
+    document.page_count().map_err(|error| open_error(&error))
 }
 
 fn open_error(error: &Error) -> ParseError {

@@ -1,3 +1,5 @@
+use std::io::Write;
+
 use stophy_parser::{ParseError, ParseOptions, parse};
 
 #[test]
@@ -114,9 +116,10 @@ fn a_damaged_object_header_is_unreadable_not_a_panic() {
     }
 }
 
-#[test]
-fn a_math_letter_mapped_to_itself_twice_is_kept_once() {
-    use std::io::Write;
+type Object = (String, Vec<u8>);
+
+/// A font whose map writes its first letter, 𝜇, twice, as Word does.
+fn math_font(at: usize) -> [Object; 3] {
     let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
         /CMapName /Adobe-Identity-UCS def /CMapType 2 def\n\
         1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
@@ -125,18 +128,15 @@ fn a_math_letter_mapped_to_itself_twice_is_kept_once() {
     let mut packed = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     packed.write_all(map.as_bytes()).unwrap();
     let packed = packed.finish().unwrap();
-    let content = "BT /F1 12 Tf 72 700 Td (Add 20 ) Tj /F2 12 Tf <00010002> Tj ET";
+    [
+        (format!("<< /Type /Font /Subtype /Type0 /BaseFont /CambriaMath /Encoding /Identity-H /DescendantFonts [{} 0 R] /ToUnicode {} 0 R >>", at + 2, at + 1), Vec::new()),
+        (format!("<< /Filter /FlateDecode /Length {} >>", packed.len()), packed),
+        ("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /CambriaMath /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>".into(), Vec::new()),
+    ]
+}
+
+fn pdf(objects: &[Object]) -> Vec<u8> {
     let mut pdf = b"%PDF-1.4\n".to_vec();
-    let objects: [(String, &[u8]); 8] = [
-        ("<< /Type /Catalog /Pages 2 0 R >>".into(), b""),
-        ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(), b""),
-        ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".into(), b""),
-        (format!("<< /Length {} >>", content.len()), content.as_bytes()),
-        ("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(), b""),
-        ("<< /Type /Font /Subtype /Type0 /BaseFont /CambriaMath /Encoding /Identity-H /DescendantFonts [8 0 R] /ToUnicode 7 0 R >>".into(), b""),
-        (format!("<< /Filter /FlateDecode /Length {} >>", packed.len()), &packed),
-        ("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /CambriaMath /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>".into(), b""),
-    ];
     let mut offsets = Vec::new();
     for (index, (dictionary, data)) in objects.iter().enumerate() {
         offsets.push(pdf.len());
@@ -149,15 +149,127 @@ fn a_math_letter_mapped_to_itself_twice_is_kept_once() {
         pdf.extend_from_slice(b"endobj\n");
     }
     let table = pdf.len();
-    writeln!(pdf, "xref\n0 9\n0000000000 65535 f ").unwrap();
+    let size = objects.len() + 1;
+    writeln!(pdf, "xref\n0 {size}\n0000000000 65535 f ").unwrap();
     for offset in offsets {
         writeln!(pdf, "{offset:010} 00000 n ").unwrap();
     }
     writeln!(
         pdf,
-        "trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n{table}\n%%EOF"
+        "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF"
     )
     .unwrap();
-    let document = parse(&pdf, ParseOptions::default()).unwrap();
-    assert_eq!(document.pages[0].markdown, "Add 20 𝜇L");
+    pdf
+}
+
+/// A tagged PDF whose pages read "Page 1 𝜇L" and so on, with `entry` in the structure element
+/// of the first page.
+fn tagged(pages: usize, entry: &str) -> Vec<u8> {
+    let page = |index: usize| 9 + 2 * index;
+    let kids: Vec<String> = (0..pages)
+        .map(|index| format!("{} 0 R", page(index)))
+        .collect();
+    let mut objects: Vec<Object> = vec![
+        (
+            "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 7 0 R >>"
+                .into(),
+            Vec::new(),
+        ),
+        (
+            format!(
+                "<< /Type /Pages /Kids [{}] /Count {pages} >>",
+                kids.join(" ")
+            ),
+            Vec::new(),
+        ),
+        (
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+            Vec::new(),
+        ),
+    ];
+    objects.extend(math_font(4));
+    objects.extend([
+        ("<< /Type /StructTreeRoot /K [8 0 R] >>".into(), Vec::new()),
+        (
+            format!("<< /Type /StructElem /S /P /P 7 0 R /Pg 9 0 R /K 0 {entry} >>"),
+            Vec::new(),
+        ),
+    ]);
+    for index in 0..pages {
+        let content = format!(
+            "/P << /MCID 0 >> BDC BT /F1 12 Tf 72 700 Td (Page {} ) Tj /F2 12 Tf <00010002> Tj ET EMC",
+            index + 1
+        );
+        objects.extend([
+            (format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> >>", page(index) + 1), Vec::new()),
+            (format!("<< /Length {} >>", content.len()), content.into_bytes()),
+        ]);
+    }
+    pdf(&objects)
+}
+
+fn texts(pdf: &[u8], pages: Option<std::ops::RangeInclusive<usize>>) -> Vec<(usize, String)> {
+    let options = ParseOptions {
+        pages,
+        ..ParseOptions::default()
+    };
+    let document = parse(pdf, options).unwrap();
+    document
+        .pages
+        .into_iter()
+        .map(|page| (page.number, page.markdown))
+        .collect()
+}
+
+#[test]
+fn a_math_letter_mapped_to_itself_twice_is_kept_once() {
+    let content = b"BT /F1 12 Tf 72 700 Td (Add 20 ) Tj /F2 12 Tf <00010002> Tj ET";
+    let mut objects: Vec<Object> = vec![
+        ("<< /Type /Catalog /Pages 2 0 R >>".into(), Vec::new()),
+        ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(), Vec::new()),
+        ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>".into(), Vec::new()),
+        (format!("<< /Length {} >>", content.len()), content.to_vec()),
+        ("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(), Vec::new()),
+    ];
+    objects.extend(math_font(6));
+    assert_eq!(texts(&pdf(&objects), None)[0].1, "Add 20 𝜇L");
+}
+
+#[test]
+fn a_tagged_pdf_keeps_twice_mapped_letters_on_every_page_and_range() {
+    let pdf = tagged(9, "");
+    let expected: Vec<(usize, String)> = (1..=9)
+        .map(|page| (page, format!("Page {page} 𝜇L")))
+        .collect();
+    assert_eq!(texts(&pdf, None), expected);
+    assert_eq!(texts(&pdf, Some(4..=4)), expected[3..4]);
+    assert_eq!(texts(&pdf, Some(6..=20)), expected[5..]);
+}
+
+#[test]
+fn replacement_text_in_a_structure_tree_replaces_its_page_only() {
+    let pdf = tagged(9, "/ActualText (Page one)");
+    let pages = texts(&pdf, None);
+    assert_eq!(pages[0].1, "Page one");
+    assert_eq!(pages[8].1, "Page 9 𝜇L");
+    assert_eq!(texts(&pdf, Some(9..=9)), pages[8..]);
+}
+
+#[test]
+fn a_damaged_page_of_a_tagged_pdf_returns_and_leaves_later_parses_alone() {
+    let sound = tagged(9, "");
+    let expected = texts(&sound, None);
+    for object in 1..=26 {
+        let header = format!("\n{object} 0 obj");
+        let at = sound
+            .windows(header.len())
+            .position(|bytes| bytes == header.as_bytes())
+            .unwrap();
+        for offset in 1..header.len() {
+            let mut damaged = sound.clone();
+            damaged[at + offset] = 0x85;
+            let _ = parse(&damaged, ParseOptions::default());
+        }
+    }
+    assert_eq!(texts(&sound, None), expected);
 }

@@ -5,6 +5,8 @@ use memchr::memmem;
 
 const PROBE_BYTES: usize = 512;
 const MAX_MAP_BYTES: usize = 4 << 20;
+/// Inflated bytes of character maps read from one file. The maps after that stay as they are.
+const SEARCHED_BYTES: usize = 1 << 26;
 const MAX_DICTIONARY_BYTES: usize = 512;
 
 /// Word maps the one glyph of a mathematical letter, such as 𝜇, to that letter twice, and
@@ -13,8 +15,9 @@ const MAX_DICTIONARY_BYTES: usize = 512;
 pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
     let mut pdf = Cow::Borrowed(pdf);
     let mut inflate = Decompress::new(true);
+    let mut left = SEARCHED_BYTES;
     let mut at = 0;
-    while let Some(found) = memmem::find(&pdf[at..], b"stream") {
+    while let Some(found) = memmem::find(&pdf[at..], b"stream").filter(|_| left > 0) {
         let keyword = at + found;
         at = keyword + b"stream".len();
         let Some(start) = map_candidate(&pdf, keyword) else {
@@ -25,6 +28,7 @@ pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
             continue;
         }
         let (map, length, whole) = inflated(&mut inflate, &pdf[start..], MAX_MAP_BYTES);
+        left = left.saturating_sub(map.len());
         if !whole {
             continue;
         }
@@ -149,5 +153,21 @@ mod tests {
         ] {
             assert!(matches!(repaired(pdf), Cow::Borrowed(same) if same == pdf));
         }
+    }
+
+    #[test]
+    fn maps_that_each_run_through_the_rest_of_the_file_are_read_once_over() {
+        let object = b"begincmap 1 0 obj << /Filter /FlateDecode >> stream\n\x78\x01";
+        let length = object.len() as u16;
+        let mut pdf = object.to_vec();
+        for _ in 0..100_000 {
+            pdf.push(0);
+            pdf.extend(length.to_le_bytes());
+            pdf.extend((!length).to_le_bytes());
+            pdf.extend(object);
+        }
+        let start = std::time::Instant::now();
+        assert!(matches!(repaired(&pdf), Cow::Borrowed(_)));
+        assert!(start.elapsed().as_secs() < 20);
     }
 }
