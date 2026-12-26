@@ -2,7 +2,7 @@ name: release-npm
 
 on:
   push:
-    tags: ["npm-v*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -40,9 +40,22 @@ jobs:
       - run: npm run test:bun
       - run: npm run test:browser -- google-chrome
       - run: npm pack --dry-run
-      - if: github.ref_type == 'tag'
-        run: test "npm-v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
-      - if: github.ref_type == 'tag'
+      - name: Tag matches the package version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+      - name: Skip a version already on npm
+        if: github.ref_type == 'tag'
+        id: registry
+        run: |
+          status=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/@stophy%2fparser/${GITHUB_REF_NAME#v}")
+          case "$status" in
+            200) echo "publish=false" >> "$GITHUB_OUTPUT"; echo "::notice::$GITHUB_REF_NAME is already on npm, skipped" ;;
+            404) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "npm answered $status"; exit 1 ;;
+          esac
+      - if: steps.registry.outputs.publish == 'true'
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
