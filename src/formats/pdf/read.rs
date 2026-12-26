@@ -18,7 +18,7 @@ use crate::{Metadata, Ocr, ParseError};
 /// table and the fonts and objects of the pages it read.
 const COPIES: usize = 2;
 /// Pages read before a document is opened afresh, which frees what it kept of them.
-const PAGES_PER_COPY: usize = 32;
+const PAGES_PER_COPY: usize = 64;
 /// Files past this size are read by one document alone, to spare the memory of a second.
 const SHARED_BYTES: usize = 2 << 20;
 /// Pages that may panic before the rest are given up, as each costs a new document.
