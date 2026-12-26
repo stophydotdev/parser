@@ -39,7 +39,6 @@ pub(super) struct Reader<'a> {
     tags: Tags,
     replacements: Replacements,
     damaged: bool,
-    places: Vec<Option<usize>>,
     /// The document already open. Its lock is held while another opens, which takes the memory
     /// of the file twice for a moment.
     first: Mutex<Option<PdfDocument>>,
@@ -59,11 +58,6 @@ impl<'a> Reader<'a> {
                 tree::recover(&document);
             }
             let total_pages = counted(&document)?;
-            let places = if damaged {
-                tree::places(&document, total_pages)
-            } else {
-                Vec::new()
-            };
             let metadata = info::metadata(&document);
             let reopen = || {
                 let document = open(pdf, &tags)?;
@@ -78,7 +72,6 @@ impl<'a> Reader<'a> {
                 tags,
                 replacements,
                 damaged,
-                places,
                 first: Mutex::new(Some(document)),
                 panics: AtomicUsize::new(0),
                 stop,
@@ -169,11 +162,7 @@ impl<'a> Reader<'a> {
             Error::EncryptedPdf => ParseError::Protected,
             _ => ParseError::PageFailed { page: number },
         };
-        let place = self.places.get(number - 1);
-        let index = place
-            .copied()
-            .unwrap_or(Some(number - 1))
-            .ok_or(ParseError::PageFailed { page: number })?;
+        let index = number - 1;
         let spans = page::spans(document, index, &self.replacements).map_err(failed)?;
         let ocr = scan::ocr(document, index, &spans);
         let drawing = tables::drawing(document, index).map_err(failed)?;
@@ -202,8 +191,7 @@ impl<'a> Reader<'a> {
 pub(super) fn open(pdf: &[u8], tags: &Tags) -> Result<PdfDocument, ParseError> {
     let mut copy = pdf.to_vec();
     tags.hide(&mut copy);
-    let mut document = PdfDocument::from_bytes(copy).map_err(|error| open_error(&error))?;
-    document.source_bytes = Vec::new();
+    let document = PdfDocument::from_bytes(copy).map_err(|error| open_error(&error))?;
     if document.is_encrypted()
         && (!matches!(document.authenticate(b""), Ok(true))
             || document
