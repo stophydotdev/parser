@@ -2,7 +2,7 @@ name: release-python
 
 on:
   push:
-    tags: ["python-v*"]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,7 @@ jobs:
           path: dist
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/python-v')
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: [wheels, sdist]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -64,9 +64,11 @@ jobs:
       - name: Tag matches the package version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' bindings/python/Cargo.toml | head -1)
-          test "python-v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1; }
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true

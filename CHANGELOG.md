@@ -1,61 +1,157 @@
 # Changelog
 
-Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow their own releases.
+The Rust crate, the npm package and the Python package share these versions.
 
-## Unreleased
+## v0.5.1
+
+### Faster and lighter
+
+- Long PDFs use far less memory: a 126-page booklet takes 58 MB on 16 threads, down from 2.1 GB.
 
 ### Changed
 
-- Cookie notices are left out of web pages, even when nothing else is on the page.
-- Blocks of other stories, such as "You may also like", are left out of articles.
+- PDFs of several hundred pages can take longer than in v0.5.0: 492 pages take 0.91 s, up from 0.72 s on 4 threads.
+- A PDF page that cannot be read is left out and the result is marked truncated. The other pages keep their numbers.
+- Blocks of other stories, such as You may also like, are left out of articles.
 
 ### Fixed
 
-- Web pages: code samples keep their comments and captions, introductions before a story are kept, and a card of links over a name no longer removes its paragraph.
-- PDF: columns under a grouped header stay apart, a drop cap returns to the word it starts, math letters mapped twice are kept, a bold header over two rows of values reads as a table, and a damaged file returns an error instead of panicking.
-- Web pages keep their title and introduction.
-- Category, search, documentation and home pages keep their lists of links.
-- Product cards on shop pages keep their names and details.
-- Review roundups keep the name of the source under each quote.
-- Short pages no longer come back with their menus, or empty.
-- Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
-- PDF: a damaged file can't make later files on the same thread lose pages, and a file of nested font maps can't hang a parse.
-- PDF: a file with a damaged object table keeps its first page and its page numbers. It used to repeat the second page in its place, or to return nothing.
-- PDF: table rows stay whole where rules part only the header from the rows or box only the amounts, and numbers side by side in one ruled column get a cell each.
-- PDF: text on dense tagged pages no longer lands in another row, and fonts whose character list runs over several lines are decoded.
-- PDF: Arabic and Hebrew lines, columns and tables read from the right.
-- PDF: text at damaged positions can't overflow the stack and end the program.
-- PDF: a page that cannot be read is left out and sets `truncated`. It used to fail the whole document.
+- Table rows in PDFs stay together and in order in many more files.
+- Numbers on most dense PDF pages no longer land in another row.
+- PDF fonts with long character lists give the right letters.
+- Arabic and Hebrew PDFs read from the right, except lines with vowel signs.
+- Damaged PDFs return an error or their readable pages instead of crashing.
+- Web pages keep their title, introduction and lists.
+- Shop product cards keep their names and details.
+- Web pages keep text whose class only looks like an author line, such as authorization.
+- Code samples on web pages keep their comments and captions.
+- Most cookie notices are left out.
 
-### Faster
+### Security
 
-- Tagged PDFs without replacement text no longer load their structure tree. A 492-page document converts in half the time with a fifth of the memory.
-- PDF: peak memory no longer grows with threads and pages. A 126-page tagged booklet on 16 threads takes 1/40 of the memory of 0.5.0. PDFs over 2 MB are read by one thread, which is slower than before for some files of several hundred pages.
+- A PDF with nested font maps can no longer hang a parse.
+- A damaged PDF can no longer crash the program.
 
-## 0.5.0
+## v0.5.0
 
-### Breaking changes
+### New
 
-- `Document` and `Metadata` are now non-exhaustive. Read fields from the result of `parse` and use `..` when destructuring. External struct literals no longer compile. To build metadata, start with `Metadata::default()` and assign fields.
-- `Document::page_references` holds optional whole-page links and images requested with `OutputFormat::PageReferences`. HTML metadata now exposes `canonical_source` and `robots`. Match the non-exhaustive `CanonicalSource` enum with a wildcard arm.
+- One parse can return every link and image of a web page next to its main content, with each link's text and rel value.
+- Web page metadata says where the canonical address came from and what the page allows search robots to do.
 
-### Fixed
+### Changed
 
-- Long base addresses and pages of tiny tags no longer take unbounded memory (#89).
-- Hostile documents stay bounded (#97). A ragged table past 4,194,304 cells is refused with `ParseError::TooLarge` instead of padded (CSV, HTML, EPUB chapters, feed bodies). Link listing scans bracket-heavy lines in linear time with bounded nesting. OpenDocument charges repeated rows and cells against the cell and text budgets before copying them. An archive that leaves a file out (unreadable, unknown type or a nested archive) sets `truncated`, and a file past a safety limit fails the archive.
-- Main content keeps article examples (tables, code and figures inside an article's asides) and section headings, while boilerplate asides, callouts with forms and negative-class sections are still removed (#98).
-- Pages that need a browser are flagged from their visible text before filtering, when they run scripts and carry an app shell (a mount root, a hashed bundle, or a JavaScript-required notice) (#98).
+- An archive that leaves a file out is marked truncated.
+- An archive with a file past a safety limit returns an error instead of leaving that file out.
+- A table that would pass 4,194,304 cells once its short rows are filled returns a "too large" error.
 
-### Added
+### May break your code
 
-- `OutputFormat::PageReferences` returns the whole page's links, each with its anchor text and `rel`, and its images, from the same parse as the main content, within the output budget (#98).
-
-## 0.4.0
-
-### Added
-
-- `Metadata::alternates` lists a web page's translations from its `<link rel="alternate" hreflang>` tags, each with its language and absolute URL (#85). Code that builds `Metadata` with a struct literal must now set it, which is why this is 0.4.0.
+- Rust: `Document` and `Metadata` can gain fields, so code that builds them field by field no longer compiles. Start from `Metadata::default()` and set fields.
+- Rust: taking `Document` or `Metadata` apart in a pattern needs `..` at the end.
+- Rust: a match on `CanonicalSource` needs a wildcard arm.
 
 ### Fixed
 
-- Main content keeps a landing page's hero. When the best-scoring block sits inside the page's `<main>` element and the page has not marked it as the article body, the whole `<main>` is kept, so its title, tagline, call to action and version come through with the sections below. On rust-lang.org main content now starts with `# Rust` and its tagline instead of `### Performance`. A page that is not an article and whose `<main>` scores highest, such as deno.com, keeps its hero too (#84).
+- Articles keep the tables, code and figures in their side notes, and their section headings.
+- Short pages that need a browser to show their text are marked as such.
+
+### Security
+
+- A web page with a very long base address, or with millions of tiny tags, no longer takes unbounded memory.
+- A small CSV file or web page with very uneven table rows can no longer grow into a huge result.
+- A line full of brackets no longer slows down the search for links.
+- An OpenDocument file that repeats rows or cells many times is stopped before they are copied.
+
+## v0.4.0
+
+Released for the Rust crate only. The npm and Python packages got these changes in v0.5.0.
+
+### New
+
+- Web page metadata lists the page's translations, each with its language and address.
+
+### May break your code
+
+- Rust: `Metadata` has a new field, `alternates`. Code that builds it field by field must set it.
+
+### Fixed
+
+- Landing pages keep their title, tagline, main links and version instead of only their best-scoring section.
+- Pages that are not articles keep the introduction in their main element.
+
+## v0.3.1
+
+### New
+
+- A new function lists every image address on a web page, in Rust and Python.
+
+### Fixed
+
+- Web pages keep their data tables.
+- Web pages keep their section headings, as on Wikipedia.
+- Reference pages keep whole sections that were dropped before.
+- Listing pages, such as product grids, keep all their items.
+
+## v0.3.0
+
+### New
+
+- Choose parts of a web page with any CSS selector.
+- Pages that need a browser to show their text are marked.
+- Choose whether images are linked, kept inline or left out.
+- Read chosen attributes from web page elements.
+- Set a limit on the size of the output.
+- Stop a parse partway from Rust.
+- Count a document's pages without converting it.
+- Feeds and sitemaps return a list of their entries.
+- Rust can decode a compressed response body, with a size limit.
+
+### Changed
+
+- A page range that ends past the last page reads up to the last page instead of returning an error.
+- Web page images use the widest version the page offers.
+- A web page without readable text converts from its structured data, when it has some.
+- Scanned PDF pages that hold only a header or page number as text are marked for OCR.
+
+### May break your code
+
+- Rust: `ParseOptions` has new fields. Code that builds it without `..ParseOptions::default()` must set them.
+- Rust: `Document` and `Page` have new fields. Code that builds them, or takes them apart without `..`, must add them.
+
+## v0.2.0
+
+### New
+
+- Pass the content type header of a response, so that a page's character set is read correctly.
+
+### Faster and lighter
+
+- Workbooks with many sheets convert up to 2.6 times faster.
+- Large OpenDocument files convert about 12% faster.
+- PDF and Office files convert 7 to 8% faster.
+
+### Changed
+
+- Old Word, Excel and PowerPoint files, and files locked with a password, each return their own clear error.
+
+### May break your code
+
+- Rust: `ParseOptions` has a new field, `content_type`. Code that builds it without `..ParseOptions::default()` must set it.
+
+### Fixed
+
+- Forum threads keep every post, in order.
+- Product pages keep their details.
+
+## v0.1.0
+
+### New
+
+- First release, for Rust, JavaScript and Python.
+- Converts documents to Markdown and keeps each page's number.
+- Reads PDF, web pages, Word, PowerPoint, Excel, OpenDocument, RTF, CSV, feeds, EPUB, text, JSON, XML, subtitles and notebooks.
+- Reads ZIP and tar archives, web archives and saved web pages.
+- Returns metadata, links, images and an outline of headings.
+- Splits a document into chunks of a chosen size, each with its pages and headings.
+- Marks scanned PDF pages that need OCR.
