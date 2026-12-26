@@ -16,14 +16,14 @@ The Rust crate, the npm package and the Python package share these versions.
 ### Fixed
 
 - Table rows in PDFs stay together and in order in many more files.
-- Numbers on dense PDF pages no longer land in another row.
+- Numbers on most dense PDF pages no longer land in another row.
 - PDF fonts with long character lists give the right letters.
-- Arabic and Hebrew PDFs read from the right.
+- Arabic and Hebrew PDFs read from the right, except lines with vowel signs.
 - Damaged PDFs return an error or their readable pages instead of crashing.
 - Web pages keep their title, introduction and lists.
 - Web pages keep text whose class only looks like an author line, such as authorization.
 - Code samples on web pages keep their comments and captions.
-- Cookie notices are left out.
+- Most cookie notices are left out.
 
 ### Security
 
