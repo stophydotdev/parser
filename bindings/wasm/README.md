@@ -140,7 +140,7 @@ interface Document {
   outline: Heading[];
   chunks?: Chunk[];     // present when `chunkChars` is set
   attributes?: { selector: string; attribute: string; values: string[] }[];
-  truncated: boolean;   // a limit, or an unreadable file in an archive, left out part of the document
+  truncated: boolean;   // a limit, or an unreadable PDF page or archived file, left out part of the document
 }
 
 interface Page {

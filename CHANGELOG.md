@@ -21,10 +21,16 @@ Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow th
 - Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
 - PDF: a damaged file can't make later files on the same thread lose pages, and a file of nested font maps can't hang a parse.
 - PDF: a file with a damaged object table keeps its first page and its page numbers. It used to repeat the second page in its place, or to return nothing.
+- PDF: table rows stay whole where rules part only the header from the rows or box only the amounts, and numbers side by side in one ruled column get a cell each.
+- PDF: text on dense tagged pages no longer lands in another row, and fonts whose character list runs over several lines are decoded.
+- PDF: Arabic and Hebrew lines, columns and tables read from the right.
+- PDF: text at damaged positions can't overflow the stack and end the program.
+- PDF: a page that cannot be read is left out and sets `truncated`. It used to fail the whole document.
 
 ### Faster
 
 - Tagged PDFs without replacement text no longer load their structure tree. A 492-page document converts in half the time with a fifth of the memory.
+- PDF: peak memory no longer grows with threads and pages. A 126-page tagged booklet on 16 threads takes 1/40 of the memory of 0.5.0. PDFs over 2 MB are read by one thread, which is slower than before for some files of several hundred pages.
 
 ## 0.5.0
 

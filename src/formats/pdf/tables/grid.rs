@@ -1,6 +1,10 @@
+use super::bands::{self, Placed};
 use super::paths::{Rule, Shade};
 use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
+
+/// Rows of a ruled grid that text beside them is parted among. Fewer may be a wrapped header.
+const MIN_LINED_ROWS: usize = 6;
 
 pub(super) struct Grid {
     xs: Vec<f32>,
@@ -256,7 +260,9 @@ impl Grid {
                 }
             }
         }
-        table(&mut sets, cells, rows, columns)
+        table(&mut sets, cells, rows, columns, |item| {
+            self.row(item.center_y())
+        })
     }
 }
 
@@ -273,6 +279,7 @@ fn table(
     mut cells: Vec<Vec<Item>>,
     rows: usize,
     columns: usize,
+    row_of: impl Fn(&Item) -> usize,
 ) -> Option<Vec<Vec<Cell>>> {
     let mut regions: Vec<Merged> = Vec::new();
     for members in sets.groups() {
@@ -298,6 +305,16 @@ fn table(
                     )
                 },
             );
+            if let Some(lines) = one_line_a_row(&items, top, bottom, &row_of) {
+                regions.extend(lines.into_iter().zip(top..).map(|(items, row)| Merged {
+                    top: row,
+                    left,
+                    bottom: row,
+                    right,
+                    items,
+                }));
+                continue;
+            }
             regions.push(Merged {
                 top,
                 left,
@@ -316,30 +333,75 @@ fn table(
     if row_index[rows] < 2 || column_index[columns] == 0 {
         return None;
     }
-    let mut table: Vec<Vec<(usize, Cell)>> = vec![Vec::new(); row_index[rows]];
+    let mut table: Vec<Vec<Placed>> = Vec::new();
+    table.resize_with(row_index[rows], Vec::new);
     for region in regions {
         let colspan = column_index[region.right + 1] - column_index[region.left];
         let rowspan = row_index[region.bottom + 1] - row_index[region.top];
         if colspan > 0 && rowspan > 0 {
-            table[row_index[region.top]].push((
-                column_index[region.left],
-                Cell {
-                    text: text(&region.items),
-                    colspan,
-                    rowspan,
-                },
-            ));
+            table[row_index[region.top]].push(Placed {
+                column: column_index[region.left],
+                colspan,
+                rowspan,
+                items: region.items,
+            });
         }
     }
+    for row in &mut table {
+        row.sort_by_key(|cell| cell.column);
+    }
+    let cell = |cell: Placed| Cell {
+        text: text(&cell.items),
+        colspan: cell.colspan,
+        rowspan: cell.rowspan,
+    };
+    let mut table = bands::split(table);
+    bands::part(&mut table);
     Some(
         table
             .into_iter()
-            .map(|mut row| {
-                row.sort_by_key(|(column, _)| *column);
-                row.into_iter().map(|(_, cell)| cell).collect()
-            })
+            .map(|row| row.into_iter().map(cell).collect())
             .collect(),
     )
+}
+
+/// The text of a cell beside several ruled rows, parted among them when most rows have one
+/// long line of it, as where a form rules only its boxes for the amounts.
+fn one_line_a_row<'a>(
+    items: &[Item<'a>],
+    top: usize,
+    bottom: usize,
+    row_of: impl Fn(&Item) -> usize,
+) -> Option<Vec<Vec<Item<'a>>>> {
+    let count = bottom - top + 1;
+    if count < MIN_LINED_ROWS || items.len() < count {
+        return None;
+    }
+    let mut rows = vec![Vec::new(); count];
+    for item in items {
+        rows[row_of(item).clamp(top, bottom) - top].push(*item);
+    }
+    let extent = |items: &[Item]| {
+        let (left, right) = items
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(left, right), item| {
+                (
+                    left.min(item.span.x),
+                    right.max(item.span.x + item.span.width),
+                )
+            });
+        right - left
+    };
+    let whole = extent(items);
+    let long = |row: &Vec<Item>| {
+        let lines = visual_rows(row);
+        lines
+            .iter()
+            .filter(|line| extent(line) * 2.0 > whole)
+            .count()
+    };
+    let single = rows.iter().filter(|row| long(row) == 1).count();
+    (single * 5 >= count * 3).then_some(rows)
 }
 
 fn prefix(used: &[bool]) -> Vec<usize> {
