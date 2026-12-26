@@ -150,10 +150,11 @@ fn widen(row: &mut Vec<Placed>, column: usize, parts: &[(f32, f32)]) {
     for mut cell in row.drain(..) {
         let fits = cell.colspan == 1
             && cell.column == column
+            && cell.rowspan == 1
+            && value(&text(&cell.items))
             && placed(parts, &cell.items)
                 .iter()
-                .all(|part| part.first == part.last)
-            && cell.rowspan == 1;
+                .all(|part| part.first == part.last);
         if cell.column > column {
             cell.column += more;
         } else if fits {

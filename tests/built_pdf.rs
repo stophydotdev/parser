@@ -1,5 +1,8 @@
+mod built;
+
 use std::io::Write;
 
+use built::{Object, pdf};
 use stophy_parser::{ParseError, ParseOptions, parse};
 
 #[test]
@@ -21,8 +24,6 @@ fn a_damaged_object_header_is_unreadable_not_a_panic() {
     }
 }
 
-type Object = (String, Vec<u8>);
-
 /// A font whose map writes its first letter, 𝜇, twice, as Word does.
 fn math_font(at: usize) -> [Object; 3] {
     let map = "/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n\
@@ -38,33 +39,6 @@ fn math_font(at: usize) -> [Object; 3] {
         (format!("<< /Filter /FlateDecode /Length {} >>", packed.len()), packed),
         ("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /CambriaMath /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>".into(), Vec::new()),
     ]
-}
-
-fn pdf(objects: &[Object]) -> Vec<u8> {
-    let mut pdf = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    for (index, (dictionary, data)) in objects.iter().enumerate() {
-        offsets.push(pdf.len());
-        writeln!(pdf, "{} 0 obj\n{dictionary}", index + 1).unwrap();
-        if !data.is_empty() {
-            pdf.extend_from_slice(b"stream\n");
-            pdf.extend_from_slice(data);
-            pdf.extend_from_slice(b"\nendstream\n");
-        }
-        pdf.extend_from_slice(b"endobj\n");
-    }
-    let table = pdf.len();
-    let size = objects.len() + 1;
-    writeln!(pdf, "xref\n0 {size}\n0000000000 65535 f ").unwrap();
-    for offset in offsets {
-        writeln!(pdf, "{offset:010} 00000 n ").unwrap();
-    }
-    writeln!(
-        pdf,
-        "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{table}\n%%EOF"
-    )
-    .unwrap();
-    pdf
 }
 
 /// A tagged PDF whose pages read "Page 1 𝜇L" and so on, with `entry` in the structure element
