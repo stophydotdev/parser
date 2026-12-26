@@ -6,6 +6,9 @@ use super::tag::Tag;
 const MOST: f32 = 0.34;
 /// No heading of such a block is longer than this.
 const HEADING_CHARS: u32 = 40;
+/// No such block has more nodes beside its heading than this, so checking every heading stays
+/// linear.
+const BESIDE: usize = 256;
 
 /// Headings, in lowercase, of blocks that lead a reader to other stories.
 const HEADINGS: &[&str] = &[
@@ -57,13 +60,15 @@ pub(super) fn remove_blocks(
         };
         let mut end = nodes[head as usize].end;
         let mut chars = stats[head as usize].chars;
-        while end < siblings && !outranks(nodes[end as usize].tag, node.tag) {
+        let mut beside = 0;
+        while end < siblings && beside <= BESIDE && !outranks(nodes[end as usize].tag, node.tag) {
+            beside += 1;
             if is_kept(removed, end) {
                 chars += stats[end as usize].chars;
             }
             end = nodes[end as usize].end;
         }
-        if chars as f32 > MOST * stats[root as usize].chars as f32 {
+        if beside > BESIDE || chars as f32 > MOST * stats[root as usize].chars as f32 {
             index = node.end;
             continue;
         }

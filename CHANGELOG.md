@@ -16,6 +16,7 @@ Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow th
 - Web pages keep their title and introduction.
 - Category, search, documentation and home pages keep their lists of links.
 - Product cards on shop pages keep their names and details.
+- Review roundups keep the name of the source under each quote.
 - Short pages no longer come back with their menus, or empty.
 - Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
 - PDF: a damaged file can't make later files on the same thread lose pages, and a file of nested font maps can't hang a parse.

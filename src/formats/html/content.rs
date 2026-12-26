@@ -1051,6 +1051,7 @@ fn clean(
             } else if paragraph {
                 stat.link_density() > LINKED
                     && stat.chars.saturating_sub(stat.links) <= SENTENCE_TEXT
+                    && !is_credit(document, stats, index)
             } else {
                 !is_announced(document, index)
                     && (matches!(
@@ -1115,6 +1116,28 @@ fn is_link_card(document: &Document, stats: &[Stat], index: u32) -> bool {
     let paragraph = stats[around as usize];
     nodes[around as usize].tag == Tag::P
         && paragraph.chars.saturating_sub(paragraph.links) > SENTENCE_TEXT
+}
+
+/// Whether a short paragraph of one link directly follows a quote, so it says whose words
+/// they are.
+fn is_credit(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let nodes = &document.nodes;
+    let parent = nodes[index as usize].parent;
+    let stat = stats[index as usize];
+    let mut before = index - 1;
+    if nodes[index as usize].tag != Tag::P || stat.anchors != 1 || stat.chars > SENTENCE_TEXT {
+        return false;
+    }
+    while before > parent
+        && (nodes[before as usize].flags & SPACE != 0 || nodes[before as usize].parent != parent)
+    {
+        before = if nodes[before as usize].parent == parent {
+            before - 1
+        } else {
+            nodes[before as usize].parent
+        };
+    }
+    before > parent && nodes[before as usize].tag == Tag::Blockquote
 }
 
 /// Whether a list follows a paragraph that ends in a colon.

@@ -54,6 +54,12 @@ fn pages_of_titles_and_notices_convert_in_linear_time() {
         ("<h1>Other</h1>", 20_000),
         ("<h3>Related articles</h3><p>x</p>", 20_000),
         ("<h2>Related articles</h2><h3>Related posts</h3>", 20_000),
+        ("<div><h3>Related articles</h3></div><p>x</p>", 100_000),
+        (
+            "<br><div><div><ul><li><a href=x>x</a></ul></div></div>",
+            20_000,
+        ),
+        ("<blockquote>x</blockquote><p><a href=x>x</a></p>", 20_000),
         ("<div class=cookie>We use cookies", 300),
         ("<div><ul><li><a href=x>x</a></ul>", 300),
     ] {
