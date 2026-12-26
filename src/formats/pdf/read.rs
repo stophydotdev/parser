@@ -23,6 +23,7 @@ const PAGES_PER_COPY: usize = 64;
 const SHARED_BYTES: usize = 2 << 20;
 /// Pages that may panic before the rest are given up, as each costs a new document.
 const MAX_PANICS: usize = 32;
+
 /// What a page's Markdown is written from.
 pub(super) struct Content {
     pub number: usize,

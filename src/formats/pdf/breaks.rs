@@ -1,52 +1,59 @@
-use std::borrow::Cow;
-
 use flate2::Decompress;
 use memchr::memmem;
 
-use super::unicode::{deflated, inflated, stream_data};
+use super::streams::{deflated, inflated};
 
 /// Page streams up to this size are read from start to end, whatever their line breaks.
 const WHOLE_BYTES: usize = 256 << 10;
 /// Streams packed smaller than this are taken to be shorter than that.
 const PACKED_BYTES: usize = 8 << 10;
+/// The longest line whose marked content is taken to start it without a rewrite.
+const LINE_BYTES: usize = 512;
 const MAX_CONTENT_BYTES: usize = 16 << 20;
 /// Inflated bytes of page streams looked at in one file. The streams after that stay as they are.
-const SEARCHED_BYTES: usize = 1 << 28;
+pub(super) const SEARCHED_BYTES: usize = 1 << 28;
 
-/// In long page streams pdf_oxide starts to read at the line that marked content begins on. When
-/// that line begins amid the numbers of an earlier operator, the text lands elsewhere on the
-/// page. This moves such line breaks in front of the marked content, in place, so that no
-/// offset in the file moves.
-pub(super) fn repaired(mut pdf: Cow<[u8]>) -> Cow<[u8]> {
-    let mut inflate = Decompress::new(true);
-    let mut left = SEARCHED_BYTES;
-    let mut at = 0;
-    while let Some(found) = memmem::find(&pdf[at..], b"stream").filter(|_| left > 0) {
-        let keyword = at + found;
-        at = keyword + b"stream".len();
-        let Some(start) = stream_data(&pdf, keyword) else {
-            continue;
-        };
-        let Some(length) = memmem::find(&pdf[start..], b"endstream") else {
-            break;
-        };
-        at = start + length;
-        if length < PACKED_BYTES {
-            continue;
-        }
-        let packed = &pdf[start..start + length];
-        let (mut content, length, whole) = inflated(&mut inflate, packed, MAX_CONTENT_BYTES);
-        left = left.saturating_sub(content.len());
-        if !whole || content.len() <= WHOLE_BYTES || !moved(&mut content) {
-            continue;
-        }
-        if let Some(packed) = deflated(&content, length) {
-            let space = &mut pdf.to_mut()[start..start + length];
-            space[..packed.len()].copy_from_slice(&packed);
-            space[packed.len()..].fill(0);
-        }
+/// The bytes that a page stream takes in the file, and what to write there when pdf_oxide would
+/// misplace its text. It starts to read long page streams at the line that marked content begins
+/// on. When that line begins amid the numbers of an earlier operator, the text lands elsewhere
+/// on the page. This moves such line breaks in front of the marked content.
+pub(super) fn corrected(
+    inflate: &mut Decompress,
+    data: &[u8],
+    left: &mut usize,
+) -> (usize, Option<Vec<u8>>) {
+    if *left == 0 {
+        return (0, None);
     }
-    pdf
+    let Some(length) = memmem::find(data, b"endstream") else {
+        *left = 0;
+        return (0, None);
+    };
+    if length < PACKED_BYTES {
+        return (length, None);
+    }
+    let (mut content, packed, whole) = inflated(inflate, &data[..length], MAX_CONTENT_BYTES);
+    *left = left.saturating_sub(content.len());
+    if !whole || content.len() <= WHOLE_BYTES || starts_lines(&content) || !moved(&mut content) {
+        return (length, None);
+    }
+    (packed, deflated(&content, packed))
+}
+
+/// Whether every marked content operator already has its operands, and nothing before them, on
+/// its line.
+fn starts_lines(content: &[u8]) -> bool {
+    [b"BDC", b"BMC"].iter().all(|operator| {
+        memmem::find_iter(content, operator).all(|at| {
+            let near = &content[at.saturating_sub(LINE_BYTES)..at];
+            let Some(line_break) = memchr::memrchr2(b'\n', b'\r', near) else {
+                return false;
+            };
+            let line = &near[line_break + 1..];
+            let count = |bracket| memchr::memchr_iter(bracket, line).count();
+            line.starts_with(b"/") && count(b'<') == count(b'>')
+        })
+    })
 }
 
 /// Starts a line at the first operand of every marked content operator and nowhere else, up to
@@ -121,7 +128,8 @@ fn ends_token(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{moved, repaired};
+    use super::super::streams::repaired;
+    use super::{moved, starts_lines};
 
     fn after(content: &str) -> String {
         let mut bytes = content.as_bytes().to_vec();
@@ -156,8 +164,25 @@ mod tests {
         let object = b"1 0 obj << /Filter /FlateDecode >> stream\n";
         let pdf = object.repeat(200_000);
         let start = std::time::Instant::now();
-        assert_eq!(repaired(pdf.as_slice().into()), pdf.as_slice());
+        assert_eq!(repaired(pdf.as_slice(), None).unwrap(), pdf.as_slice());
         assert!(start.elapsed().as_secs() < 10);
+    }
+
+    #[test]
+    fn a_stopped_search_of_page_streams_returns_stopped() {
+        let stop = crate::Stop::new();
+        stop.stop();
+        let pdf = b"1 0 obj << /Filter /FlateDecode >> stream\n";
+        let searched = repaired(pdf.as_slice(), Some(&stop));
+        assert_eq!(searched, Err(crate::ParseError::Stopped));
+    }
+
+    #[test]
+    fn only_marked_content_amid_a_line_needs_a_rewrite() {
+        assert!(starts_lines(b"q\n/P <</MCID 0>> BDC\nBT ET\nEMC\n/A BMC\n"));
+        assert!(starts_lines(b"BT (text) Tj ET"));
+        assert!(!starts_lines(b"1 0 0 1\n5 6 cm /P <</MCID 0>> BDC"));
+        assert!(!starts_lines(b"q\n/P <<\n/MCID 0>> BDC"));
     }
 
     #[test]

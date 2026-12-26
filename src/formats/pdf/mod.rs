@@ -9,6 +9,7 @@ mod page;
 mod read;
 mod replacement;
 mod scan;
+mod streams;
 mod tables;
 mod tags;
 mod tree;
@@ -40,7 +41,7 @@ pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
 /// when none of the pages asked for can be read.
 fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
-    let pdf = breaks::repaired(unicode::repaired(pdf));
+    let pdf = streams::repaired(pdf, stop.as_ref())?;
     let reader = Reader::new(&pdf, stop.clone())?;
     let numbers: Vec<usize> = super::wanted(pages, reader.total_pages)?.collect();
     let mut lost = None;
