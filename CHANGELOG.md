@@ -12,6 +12,7 @@ The Rust crate, the npm package and the Python package share these versions.
 
 - PDFs of several hundred pages can take longer than in v0.5.0: 492 pages take 0.91 s, up from 0.72 s on 4 threads.
 - A PDF page that cannot be read is left out and the result is marked truncated. The other pages keep their numbers.
+- Blocks of other stories, such as You may also like, are left out of articles.
 
 ### Fixed
 
@@ -21,6 +22,7 @@ The Rust crate, the npm package and the Python package share these versions.
 - Arabic and Hebrew PDFs read from the right, except lines with vowel signs.
 - Damaged PDFs return an error or their readable pages instead of crashing.
 - Web pages keep their title, introduction and lists.
+- Shop product cards keep their names and details.
 - Web pages keep text whose class only looks like an author line, such as authorization.
 - Code samples on web pages keep their comments and captions.
 - Most cookie notices are left out.
