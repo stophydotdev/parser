@@ -60,7 +60,7 @@ pub(super) struct Stat {
     images: u16,
     pub items: u16,
     inputs: u16,
-    headings: u32,
+    pub headings: u32,
     /// Characters inside `<blockquote>`, such as an embedded post.
     quoted: u32,
     /// Characters inside `<pre>`, such as a code sample.
@@ -992,6 +992,7 @@ fn clean(
                     && (is_caption(document, stats, index)
                         || (node.flags & META != 0
                             && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
+                            && !(pass.is_area() && is_card_field(document, index, kind))
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
                         || (pass.is_strict()
@@ -1116,6 +1117,12 @@ fn is_link_card(document: &Document, stats: &[Stat], index: u32) -> bool {
     let paragraph = stats[around as usize];
     nodes[around as usize].tag == Tag::P
         && paragraph.chars.saturating_sub(paragraph.links) > SENTENCE_TEXT
+}
+
+/// Whether a card's field, such as its time or section, on a page that lists other pages: it
+/// sits inside the card's link, where no author line does.
+fn is_card_field(document: &Document, index: u32, kind: Kind) -> bool {
+    !kind.is_known() && has_ancestor(document, index, Tag::A)
 }
 
 /// Whether a short paragraph of one link directly follows a quote, so it says whose words

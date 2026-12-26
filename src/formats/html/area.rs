@@ -160,7 +160,7 @@ fn is_link_list(document: &Document, stats: &[Stat], removed: &[bool], index: u3
 }
 
 /// Whether the nearest node before `index`, past spaces, line breaks and removed elements, is
-/// text, a heading or a paragraph of prose. A list that comes first in a wrapper is introduced
+/// text, a heading, alone or in a wrapper, or a paragraph of prose. A list that comes first in a wrapper is introduced
 /// by what comes before the wrapper.
 fn is_introduced(document: &Document, stats: &[Stat], removed: &[bool], index: u32) -> bool {
     let nodes = &document.nodes;
@@ -180,6 +180,7 @@ fn is_introduced(document: &Document, stats: &[Stat], removed: &[bool], index: u
             }
             return node.tag == Tag::Text
                 || node.tag.is_heading()
+                || (stat.headings > 0 && stat.headings == stat.chars)
                 || (node.tag == Tag::P && stat.links * 2 < stat.chars);
         }
         if nodes[parent as usize].tag != Tag::Div {
