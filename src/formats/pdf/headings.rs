@@ -92,6 +92,7 @@ pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) ->
         let starts_paragraph = first == 0 || lines[first].breaks || candidates[first - 1];
         if text.chars().count() <= MAX_CHARS
             && !text.starts_with(char::is_lowercase)
+            && !text.contains("://")
             && (larger || starts_paragraph && !text.ends_with('.'))
         {
             headings.push(Heading {

@@ -2,6 +2,20 @@
 
 Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow their own releases.
 
+## Unreleased
+
+### Fixed
+
+- Web pages: code samples keep their comments and captions, introductions before a story are kept, and a card of links over a name no longer removes its paragraph.
+- PDF: columns under a grouped header stay apart, a drop cap returns to the word it starts, math letters mapped twice are kept, a bold header over two rows of values reads as a table, and a damaged file returns an error instead of panicking.
+- Web page text under a class such as `authorization` or `author-note` is no longer dropped as an author line.
+- PDF: a damaged file can't make later files on the same thread lose pages, and a file of nested font maps can't hang a parse.
+- PDF: a file with a damaged object table keeps its first page and its page numbers. It used to repeat the second page in its place, or to return nothing.
+
+### Faster
+
+- Tagged PDFs without replacement text no longer load their structure tree. A 492-page document converts in half the time with a fifth of the memory.
+
 ## 0.5.0
 
 ### Breaking changes

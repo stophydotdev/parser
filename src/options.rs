@@ -1,6 +1,6 @@
 use crate::{Format, Stop};
 
-/// How to parse a document. The names follow the Stophy API's `parse`.
+/// How to parse a document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ParseOptions {
     /// The pages to convert, counting from one. A range that runs past the last page stops
@@ -95,7 +95,7 @@ impl Default for ParseOptions {
     }
 }
 
-/// A result to return, by the name the Stophy API gives it. With the
+/// A result to return. With the
 /// `serialization` feature, it reads from that name: `"markdown"`, `"html"`, `"rawHtml"`,
 /// `"links"`, `"images"` or `"pageReferences"`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

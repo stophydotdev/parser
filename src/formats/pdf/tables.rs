@@ -77,7 +77,7 @@ pub(super) fn detect(lines: &[Line], drawing: &Drawing) -> Vec<Table> {
             |item| region.contains(item),
             |inside| {
                 stream::stream(inside, block.header_split.as_slice()).filter(|rows| {
-                    (rows.len() >= 4 || block.header_split.is_some() && rows.len() == 2)
+                    (rows.len() >= 4 || block.header_split.is_some() && rows.len() >= 2)
                         && !stream::running_text(rows)
                 })
             },

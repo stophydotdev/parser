@@ -173,7 +173,7 @@ type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
 
 ## Quality
 
-On the 181 pages of the article extraction benchmark parser scores F1 0.980, against 0.970 for the next extractor, and on 200 PDFs of opendataloader-bench it scores 0.928 overall, against 0.907. Both ran on parser 0.3.0 (commit `9dd4cf7`) on an Intel Core i5-10310U; tables and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
+On the 200 PDFs of opendataloader-bench parser scores 0.931 overall, against 0.907 for the next engine. On the 181 pages of the article extraction benchmark it scores F1 0.977, against 0.970. Tables, speed and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
 
 [Repository](https://github.com/stophydotdev/parser) · [Report a bad conversion](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) · MIT licensed.
 ## Build from source

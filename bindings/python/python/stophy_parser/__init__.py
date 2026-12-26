@@ -86,7 +86,7 @@ class Format(str, Enum):
 
 
 OutputFormat = Literal["markdown", "html", "rawHtml", "links", "images"]
-"""A result to return, by the name the Stophy API gives it."""
+"""A result to return."""
 
 Images = Literal["link", "inline", "omit"]
 """How web pages write images into the Markdown: `"link"` writes `![alt](address)` for images
@@ -160,7 +160,7 @@ def parse(
       `"text/html; charset=windows-1251"`. It marks the bytes as a web page and names their
       character set. A raw HTTP response's own `Content-Type` wins.
     - `base_url`: the web page's address, used to resolve relative links and images.
-    - `formats`: what to return, by the names the Stophy API uses. Markdown,
+    - `formats`: what to return. Markdown,
       links and images always come back; `"html"` fills each web page's `Page.html` with
       cleaned HTML, and `"rawHtml"` fills `Page.raw_html` with its HTML as it was sent.
     - `only_main_content`: `False` converts the whole web page instead of only its main content.
