@@ -1,4 +1,5 @@
 mod initial;
+mod leftward;
 mod order;
 
 use pdf_oxide::document::ReadingOrder;
@@ -7,6 +8,7 @@ use pdf_oxide::{PdfDocument, Result};
 use super::replacement::Replacements;
 
 use initial::Drawn;
+pub(super) use leftward::leftward;
 
 #[derive(Clone, Debug)]
 pub(super) struct Span {
@@ -84,6 +86,9 @@ pub(super) fn spans(
     }
     let body = order::body_font_size(spans.iter().map(|drawn| &drawn.span));
     let mut spans = initial::restore(spans, body);
+    if spans.iter().any(|span| leftward([span.text.as_str()])) {
+        spans = leftward::joined(spans, document.extract_chars(index)?);
+    }
     spans.extend(upright(sideways));
     Ok(order::reading_order(spans))
 }

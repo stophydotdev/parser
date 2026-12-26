@@ -1,4 +1,4 @@
-use super::page::Span;
+use super::page::{Span, leftward};
 
 #[derive(Debug)]
 pub(super) struct Line {
@@ -114,7 +114,11 @@ enum Separator {
 
 fn separator(last: &Span, next: &Span) -> Separator {
     let font_size = last.font_size.max(next.font_size).max(1.0);
-    let gap = next.x - (last.x + last.width);
+    let gap = if next.x < last.x && leftward([last.text.as_str(), next.text.as_str()]) {
+        last.x - (next.x + next.width)
+    } else {
+        next.x - (last.x + last.width)
+    };
     let vertical = (last.y - next.y).abs();
     if vertical > font_size * 1.6 || (vertical > font_size * 0.35 && gap > font_size * 2.0) {
         Separator::Paragraph

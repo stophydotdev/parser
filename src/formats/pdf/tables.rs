@@ -9,7 +9,7 @@ mod stream;
 pub(super) use paths::{Drawing, drawing};
 
 use super::lines::Line;
-use super::page::Span;
+use super::page::{Span, leftward};
 use crate::model::Cell;
 
 #[derive(Debug)]
@@ -128,9 +128,12 @@ impl Found<'_> {
             .copied()
             .filter(|item| owned.binary_search(&item.line).is_ok() && inside(item))
             .collect();
-        let Some(rows) = layout(&items).filter(|rows| !contents(rows)) else {
+        let Some(mut rows) = layout(&items).filter(|rows| !contents(rows)) else {
             return;
         };
+        if leftward(items.iter().map(|item| item.span.text.as_str())) {
+            rows.iter_mut().for_each(|row| row.reverse());
+        }
         for &line in &owned {
             self.claimed[line] = true;
         }

@@ -1,4 +1,4 @@
-use super::Span;
+use super::{Span, leftward};
 
 const GUTTER_EMS: f32 = 0.9;
 
@@ -27,7 +27,14 @@ fn region(spans: &[Span], ids: Vec<usize>, order: &mut Vec<usize>) {
                 region(spans, part, order);
             }
         }
-        None => order.extend(rows(spans, ids).into_iter().flatten()),
+        None => {
+            for mut row in rows(spans, ids) {
+                if leftward(texts(spans, &row)) {
+                    row.reverse();
+                }
+                order.extend(row);
+            }
+        }
     }
 }
 
@@ -55,6 +62,10 @@ fn parts(spans: &[Span], ids: &[usize]) -> Option<Vec<Vec<usize>>> {
                 .unwrap_or_else(|| sides.sections(spans)),
         )
     })
+}
+
+fn texts<'a>(spans: &'a [Span], ids: &'a [usize]) -> impl Iterator<Item = &'a str> {
+    ids.iter().map(|&id| spans[id].text.as_str())
 }
 
 fn bottom(spans: &[Span], ids: &[usize]) -> f32 {
@@ -222,7 +233,9 @@ impl Sides {
             let band = bands.iter().position(|band| middle >= band.0).unwrap_or(0);
             sections[band * 3 + 2].push(id);
         }
-        for (side, ids) in [(0, &self.left), (1, &self.right)] {
+        let first =
+            usize::from(leftward(texts(spans, &self.left)) && leftward(texts(spans, &self.right)));
+        for (side, ids) in [(first, &self.left), (1 - first, &self.right)] {
             for &id in ids {
                 let middle = spans[id].middle();
                 let above = bands.iter().take_while(|band| band.0 > middle).count();
@@ -451,7 +464,7 @@ mod tests {
         }
     }
 
-    fn texts(spans: Vec<Span>) -> Vec<String> {
+    fn all(spans: Vec<Span>) -> Vec<String> {
         spans.into_iter().map(|span| span.text).collect()
     }
 
@@ -467,7 +480,7 @@ mod tests {
             .chain((0..8).map(|line| format!("left {line}")))
             .chain((0..8).map(|line| format!("right {line}")))
             .collect();
-        assert_eq!(texts(reading_order(spans)), expected);
+        assert_eq!(all(reading_order(spans)), expected);
     }
 
     #[test]
@@ -482,7 +495,7 @@ mod tests {
             spans.push(span(name, 50.0, y, 30.0, 10.0));
         }
         assert_eq!(
-            texts(reading_order(spans)),
+            all(reading_order(spans)),
             ["Fruit", "Colour", "Apple", "Red", "Lime", "Green"]
         );
     }
@@ -499,7 +512,7 @@ mod tests {
             }
         }
         assert_eq!(
-            texts(reading_order(spans)),
+            all(reading_order(spans)),
             [
                 "Knowledge",
                 "Knowledge line 0",
@@ -539,7 +552,7 @@ mod tests {
             .chain((0..2).map(|note| format!("right note {note}")))
             .collect();
         assert_eq!(
-            texts(reading_order(page_with_notes(&["left", "right"]))),
+            all(reading_order(page_with_notes(&["left", "right"]))),
             expected
         );
         let expected: Vec<String> = (0..6)
@@ -547,6 +560,6 @@ mod tests {
             .chain((0..6).map(|line| format!("right {line}")))
             .chain((0..2).map(|note| format!("left note {note}")))
             .collect();
-        assert_eq!(texts(reading_order(page_with_notes(&["left"]))), expected);
+        assert_eq!(all(reading_order(page_with_notes(&["left"]))), expected);
     }
 }
