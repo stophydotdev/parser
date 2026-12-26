@@ -3,6 +3,9 @@ use super::paths::{Rule, Shade};
 use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
 
+/// Rows of a ruled grid that text beside them is parted among. Fewer may be a wrapped header.
+const MIN_LINED_ROWS: usize = 6;
+
 pub(super) struct Grid {
     xs: Vec<f32>,
     ys: Vec<f32>,
@@ -257,7 +260,9 @@ impl Grid {
                 }
             }
         }
-        table(&mut sets, cells, rows, columns)
+        table(&mut sets, cells, rows, columns, |item| {
+            self.row(item.center_y())
+        })
     }
 }
 
@@ -274,6 +279,7 @@ fn table(
     mut cells: Vec<Vec<Item>>,
     rows: usize,
     columns: usize,
+    row_of: impl Fn(&Item) -> usize,
 ) -> Option<Vec<Vec<Cell>>> {
     let mut regions: Vec<Merged> = Vec::new();
     for members in sets.groups() {
@@ -299,6 +305,16 @@ fn table(
                     )
                 },
             );
+            if let Some(lines) = one_line_a_row(&items, top, bottom, &row_of) {
+                regions.extend(lines.into_iter().zip(top..).map(|(items, row)| Merged {
+                    top: row,
+                    left,
+                    bottom: row,
+                    right,
+                    items,
+                }));
+                continue;
+            }
             regions.push(Merged {
                 top,
                 left,
@@ -345,6 +361,45 @@ fn table(
             .map(|row| row.into_iter().map(cell).collect())
             .collect(),
     )
+}
+
+/// The text of a cell beside several ruled rows, parted among them when most rows have one
+/// long line of it, as where a form rules only its boxes for the amounts.
+fn one_line_a_row<'a>(
+    items: &[Item<'a>],
+    top: usize,
+    bottom: usize,
+    row_of: impl Fn(&Item) -> usize,
+) -> Option<Vec<Vec<Item<'a>>>> {
+    let count = bottom - top + 1;
+    if count < MIN_LINED_ROWS || items.len() < count {
+        return None;
+    }
+    let mut rows = vec![Vec::new(); count];
+    for item in items {
+        rows[row_of(item).clamp(top, bottom) - top].push(*item);
+    }
+    let extent = |items: &[Item]| {
+        let (left, right) = items
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(left, right), item| {
+                (
+                    left.min(item.span.x),
+                    right.max(item.span.x + item.span.width),
+                )
+            });
+        right - left
+    };
+    let whole = extent(items);
+    let long = |row: &Vec<Item>| {
+        let lines = visual_rows(row);
+        lines
+            .iter()
+            .filter(|line| extent(line) * 2.0 > whole)
+            .count()
+    };
+    let single = rows.iter().filter(|row| long(row) == 1).count();
+    (single * 5 >= count * 3).then_some(rows)
 }
 
 fn prefix(used: &[bool]) -> Vec<usize> {
