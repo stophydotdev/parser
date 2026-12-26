@@ -64,8 +64,8 @@ impl Replacements {
                 let Ok(Object::Dictionary(element)) = reader.document.load_object(object) else {
                     continue;
                 };
-                if let Some(page) = reader.inherited(&element, 0) {
-                    reader.element(&element, page, None, 0);
+                if let Some(above) = reader.inherited(&element, 0) {
+                    reader.element(&element, above.page, None, 0);
                 }
             }
         }
@@ -136,11 +136,17 @@ struct Active {
     first_page: Option<u32>,
 }
 
+/// What an element of the tree takes from those above it.
+#[derive(Clone, Copy)]
+struct Above {
+    page: Option<u32>,
+}
+
 struct Reader {
     document: PdfDocument,
     pages: HashMap<ObjectRef, u32>,
-    /// The page each element above others gives them, or nothing outside the tree.
-    parents: HashMap<ObjectRef, Option<Option<u32>>>,
+    /// What each element above others gives them, or nothing outside the tree.
+    parents: HashMap<ObjectRef, Option<Above>>,
     left: usize,
     elements: usize,
     found: Replacements,
@@ -153,7 +159,7 @@ impl Reader {
     }
 
     /// The page an element takes from those above it, or nothing when it is not in the tree.
-    fn inherited(&mut self, element: &Dictionary, depth: usize) -> Option<Option<u32>> {
+    fn inherited(&mut self, element: &Dictionary, depth: usize) -> Option<Above> {
         let above = element.get("P")?.as_reference()?;
         if let Some(&known) = self.parents.get(&above) {
             return known;
@@ -163,10 +169,12 @@ impl Reader {
         let parent = parent.as_dict()?;
         let named = |name: &str| parent.get("Type").and_then(Object::as_name) == Some(name);
         let known = if named("StructTreeRoot") {
-            Some(None)
+            Some(Above { page: None })
         } else if depth < MAX_DEPTH {
             self.inherited(parent, depth + 1)
-                .map(|page| self.page(parent).or(page))
+                .map(|above| Above {
+                    page: self.page(parent).or(above.page),
+                })
         } else {
             None
         };

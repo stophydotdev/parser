@@ -1,4 +1,5 @@
 mod aligned;
+mod bands;
 mod boxes;
 mod grid;
 mod paths;

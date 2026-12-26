@@ -1,3 +1,4 @@
+use super::bands::{self, Placed};
 use super::paths::{Rule, Shade};
 use super::{Item, Region, SNAP, largest_font, segments, text, visual_rows};
 use crate::model::Cell;
@@ -316,28 +317,32 @@ fn table(
     if row_index[rows] < 2 || column_index[columns] == 0 {
         return None;
     }
-    let mut table: Vec<Vec<(usize, Cell)>> = vec![Vec::new(); row_index[rows]];
+    let mut table: Vec<Vec<Placed>> = Vec::new();
+    table.resize_with(row_index[rows], Vec::new);
     for region in regions {
         let colspan = column_index[region.right + 1] - column_index[region.left];
         let rowspan = row_index[region.bottom + 1] - row_index[region.top];
         if colspan > 0 && rowspan > 0 {
-            table[row_index[region.top]].push((
-                column_index[region.left],
-                Cell {
-                    text: text(&region.items),
-                    colspan,
-                    rowspan,
-                },
-            ));
+            table[row_index[region.top]].push(Placed {
+                column: column_index[region.left],
+                colspan,
+                rowspan,
+                items: region.items,
+            });
         }
     }
+    for row in &mut table {
+        row.sort_by_key(|cell| cell.column);
+    }
+    let cell = |cell: Placed| Cell {
+        text: text(&cell.items),
+        colspan: cell.colspan,
+        rowspan: cell.rowspan,
+    };
     Some(
-        table
+        bands::split(table)
             .into_iter()
-            .map(|mut row| {
-                row.sort_by_key(|(column, _)| *column);
-                row.into_iter().map(|(_, cell)| cell).collect()
-            })
+            .map(|row| row.into_iter().map(cell).collect())
             .collect(),
     )
 }

@@ -50,15 +50,20 @@ def reference_rows(layout):
     return rows
 
 
-def rows_kept(rows, markdown):
-    """Rows whose words stand together, in order and with nothing between, on one line."""
+def output_lines(markdown):
+    """The words of each line, with a row of an HTML table as one line."""
     markdown = re.sub(
         r"<table.*?</table>",
         lambda table: table[0].replace("\n", " ").replace("</tr>", "\n"),
         markdown,
         flags=re.DOTALL,
     )
-    text = "\n".join(f" {' '.join(words(line))} " for line in markdown.splitlines())
+    return "\n".join(f" {' '.join(words(line))} " for line in markdown.splitlines())
+
+
+def rows_kept(rows, markdown):
+    """Rows whose words stand together, in order and with nothing between, on one line."""
+    text = output_lines(markdown)
     return sum(f" {' '.join(row)} " in text for row in rows)
 
 

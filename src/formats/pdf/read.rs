@@ -98,6 +98,9 @@ impl<'a> Reader<'a> {
             numbers.len().div_ceil(copies).min(PAGES_PER_COPY)
         };
         let batches: Vec<&[usize]> = numbers.chunks(length.max(1)).collect();
+        if let [batch] = batches[..] {
+            return self.batch(batch);
+        }
         let next = AtomicUsize::new(0);
         let read: Vec<Vec<(usize, Vec<_>)>> = (0..copies)
             .into_par_iter()
