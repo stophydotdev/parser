@@ -107,11 +107,12 @@ fn rows(markdown: &str) -> Vec<String> {
         .lines()
         .filter(|line| line.starts_with("<tr>"))
         .map(|line| {
-            let cells = line.split("</td>").filter_map(|cell| cell.split_once('>'));
-            let cells = cells
-                .filter_map(|(_, cell)| Some(cell.rsplit_once('>').map_or(cell, |cell| cell.1)));
-            let cells: Vec<&str> = cells.map(str::trim).collect();
-            cells[..cells.len() - 1].join("|")
+            let cells = line.split("<td").skip(1);
+            let cells = cells.filter_map(|cell| cell.split_once('>')?.1.split_once("</td>"));
+            cells
+                .map(|(text, _)| text.trim())
+                .collect::<Vec<_>>()
+                .join("|")
         })
         .collect()
 }

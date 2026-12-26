@@ -9,9 +9,9 @@ use super::unicode::{deflated, inflated, stream_data};
 const WHOLE_BYTES: usize = 256 << 10;
 /// Streams packed smaller than this are taken to be shorter than that.
 const PACKED_BYTES: usize = 8 << 10;
-const MAX_CONTENT_BYTES: usize = 64 << 20;
+const MAX_CONTENT_BYTES: usize = 16 << 20;
 /// Inflated bytes of page streams looked at in one file. The streams after that stay as they are.
-const SEARCHED_BYTES: usize = 1 << 30;
+const SEARCHED_BYTES: usize = 1 << 28;
 
 /// In long page streams pdf_oxide starts to read at the line that marked content begins on. When
 /// that line begins amid the numbers of an earlier operator, the text lands elsewhere on the
@@ -27,7 +27,9 @@ pub(super) fn repaired(mut pdf: Cow<[u8]>) -> Cow<[u8]> {
         let Some(start) = stream_data(&pdf, keyword) else {
             continue;
         };
-        let length = memmem::find(&pdf[start..], b"endstream").unwrap_or(0);
+        let Some(length) = memmem::find(&pdf[start..], b"endstream") else {
+            break;
+        };
         at = start + length;
         if length < PACKED_BYTES {
             continue;
@@ -119,7 +121,7 @@ fn ends_token(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::moved;
+    use super::{moved, repaired};
 
     fn after(content: &str) -> String {
         let mut bytes = content.as_bytes().to_vec();
@@ -147,6 +149,15 @@ mod tests {
         ] {
             assert_eq!(after(content), expected);
         }
+    }
+
+    #[test]
+    fn many_streams_without_an_end_are_not_each_searched_to_the_end_of_the_file() {
+        let object = b"1 0 obj << /Filter /FlateDecode >> stream\n";
+        let pdf = object.repeat(200_000);
+        let start = std::time::Instant::now();
+        assert_eq!(repaired(pdf.as_slice().into()), pdf.as_slice());
+        assert!(start.elapsed().as_secs() < 10);
     }
 
     #[test]

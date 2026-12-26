@@ -1,5 +1,9 @@
 """Compares PDF readers with pdftotext: words, order, table rows, time and peak memory.
 
+`order` is against its plain text, which reads many tables column by column, and `lines` against
+its text laid out by line, which reads across the columns of a page. A reader that keeps both
+rows and columns together lies between the two.
+
 Usage: compare.py <pdf folder> <manifest> <runs> <name=binary>...
 Each binary takes a PDF path and prints its Markdown.
 """
@@ -67,6 +71,10 @@ def rows_kept(rows, markdown):
     return sum(f" {' '.join(row)} " in text for row in rows)
 
 
+def pairs(words):
+    return Counter(zip(words, words[1:]))
+
+
 def share(found, wanted):
     total = sum(wanted.values())
     return sum((found & wanted).values()) / total if total else 1.0
@@ -87,8 +95,8 @@ def reference(pdf):
         command = ["pdftotext", *options, pdf, "-"]
         return subprocess.run(command, capture_output=True, check=True).stdout.decode("utf-8", "replace")
 
-    plain = words(text())
-    return Counter(plain), Counter(zip(plain, plain[1:])), reference_rows(text("-layout"))
+    plain, layout = words(text()), text("-layout")
+    return Counter(plain), pairs(plain), pairs(words(layout)), reference_rows(layout)
 
 
 def main():
@@ -99,9 +107,9 @@ def main():
     with ThreadPoolExecutor() as pool:
         references = list(pool.map(reference, pdfs))
     for reader, binary in readers:
-        print(f"\n{reader}\n{'file':24}{'words':>7}{'order':>7}{'rows':>12}{'time':>8}{'peak':>8}")
-        totals = [0.0, 0.0, 0, 0, 0.0, 0.0]
-        for name, pdf, (found, pairs, rows) in zip(names, pdfs, references):
+        print(f"\n{reader}\n{'file':24}{'words':>7}{'order':>7}{'lines':>7}{'rows':>12}{'time':>8}{'peak':>8}")
+        totals = [0.0, 0.0, 0.0, 0, 0, 0.0, 0.0]
+        for name, pdf, (found, order, across, rows) in zip(names, pdfs, references):
             results = [run(binary, pdf) for _ in range(runs)]
             markdown = results[0][0]
             seconds = sorted(result[1] for result in results)[runs // 2]
@@ -109,17 +117,21 @@ def main():
             ours = words(markdown)
             measured = (
                 share(Counter(ours), found),
-                share(Counter(zip(ours, ours[1:])), pairs),
+                share(pairs(ours), order),
+                share(pairs(ours), across),
                 rows_kept(rows, markdown),
                 len(rows),
             )
-            totals = [a + b for a, b in zip(totals[:4], measured)] + [max(totals[4], seconds), max(totals[5], peak)]
-            print(f"{name:24}{measured[0]:7.1%}{measured[1]:7.1%}{measured[2]:6}/{len(rows):<5}{seconds:7.2f}s{peak:6.0f}MB")
-        count = len(names)
-        print(
-            f"{'mean, sum or most':24}{totals[0] / count:7.1%}{totals[1] / count:7.1%}"
-            f"{totals[2]:6}/{totals[3]:<5}{totals[4]:7.2f}s{totals[5]:6.0f}MB"
-        )
+            summed = [a + b for a, b in zip(totals[:5], measured)]
+            totals = [*summed, max(totals[5], seconds), max(totals[6], peak)]
+            show(name, measured, seconds, peak)
+        means = [total / len(names) for total in totals[:3]]
+        show("mean, sum or most", [*means, *totals[3:5]], *totals[5:])
+
+
+def show(name, measured, seconds, peak):
+    found, order, across, kept, rows = measured
+    print(f"{name:24}{found:7.1%}{order:7.1%}{across:7.1%}{kept:6}/{rows:<5}{seconds:7.2f}s{peak:6.0f}MB")
 
 
 main()

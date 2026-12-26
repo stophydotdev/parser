@@ -98,8 +98,8 @@ pub struct Document {
         serde(skip_serializing_if = "Vec::is_empty")
     )]
     pub attributes: Vec<Attributes>,
-    /// Whether a limit left out part of the document, or an archive left out a file it could
-    /// not read, so the pages hold less than it says. Pages outside [`ParseOptions::pages`] do
+    /// Whether a limit left out part of the document, or an unreadable page of a PDF or file of
+    /// an archive was left out, so the pages hold less than it says. Pages outside [`ParseOptions::pages`] do
     /// not count.
     pub truncated: bool,
     /// The items of a feed, or the addresses of a sitemap or sitemap index, up to 50,000.

@@ -8,6 +8,8 @@ const GAP_EMS: f32 = 0.9;
 const WORD_EMS: f32 = 0.15;
 /// Ligatures of one word that are told from two letters, each doubling the readings to try.
 const MAX_LIGATURES: usize = 4;
+/// Bytes of a line past which it is left as it is.
+const MAX_LINE_BYTES: usize = 8 << 10;
 
 /// Whether most letters of a text belong to a script written from right to left.
 pub(in crate::formats::pdf) fn leftward<'a>(texts: impl IntoIterator<Item = &'a str>) -> bool {
@@ -46,15 +48,33 @@ pub(super) fn joined(mut spans: Vec<Span>, mut glyphs: Vec<TextChar>) -> Vec<Spa
     let mut out = Vec::new();
     for mut line in lines {
         line.sort_by(|a, b| a.x.total_cmp(&b.x));
+        let drawn = drawn(&line, &glyphs);
         let near = |a: &Span, b: &Span| b.x - a.right() < GAP_EMS * a.font_size.max(b.font_size);
         for piece in line.chunk_by(near) {
-            match piece_text(piece, &glyphs) {
+            match piece_text(piece, &drawn) {
                 Some(text) => out.push(whole(piece, text)),
                 None => out.extend_from_slice(piece),
             }
         }
     }
     out
+}
+
+/// The glyphs of a line from left to right, or none when nothing in it is read leftward.
+fn drawn<'a>(line: &[Span], glyphs: &'a [TextChar]) -> Vec<&'a TextChar> {
+    if !line.iter().any(|span| span.text.chars().any(right_to_left)) {
+        return Vec::new();
+    }
+    let margin = 0.05 * line[0].font_size;
+    let top = line.iter().map(|span| span.y).fold(f32::MIN, f32::max) + margin;
+    let bottom = line.iter().map(|span| span.y).fold(f32::MAX, f32::min) - margin;
+    let from = glyphs.partition_point(|glyph| glyph.origin_y > top);
+    let mut drawn: Vec<&TextChar> = glyphs[from..]
+        .iter()
+        .take_while(|glyph| glyph.origin_y >= bottom)
+        .collect();
+    drawn.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+    drawn
 }
 
 fn whole(piece: &[Span], text: String) -> Span {
@@ -69,22 +89,19 @@ fn whole(piece: &[Span], text: String) -> Span {
     }
 }
 
-fn piece_text(piece: &[Span], glyphs: &[TextChar]) -> Option<String> {
-    if !leftward(piece.iter().map(|span| span.text.as_str())) {
+fn piece_text(piece: &[Span], line: &[&TextChar]) -> Option<String> {
+    let texts = || piece.iter().map(|span| span.text.as_str());
+    if !leftward(texts()) || texts().map(str::len).sum::<usize>() > MAX_LINE_BYTES {
         return None;
     }
     let margin = GAP_EMS / 2.0 * piece[0].font_size;
     let left = piece[0].x - margin;
     let right = piece.iter().map(Span::right).fold(f32::MIN, f32::max) + margin;
-    let top = piece.iter().map(|span| span.y).fold(f32::MIN, f32::max) + 0.5;
-    let bottom = piece.iter().map(|span| span.y).fold(f32::MAX, f32::min) - 0.5;
-    let from = glyphs.partition_point(|glyph| glyph.origin_y > top);
-    let mut line: Vec<&TextChar> = glyphs[from..]
-        .iter()
-        .take_while(|glyph| glyph.origin_y >= bottom)
-        .filter(|glyph| (left..=right).contains(&middle(glyph)))
-        .collect();
-    line.sort_by(|a, b| middle(a).total_cmp(&middle(b)));
+    let line = &line[line.partition_point(|glyph| middle(glyph) < left)..];
+    let line = &line[..line.partition_point(|glyph| middle(glyph) <= right)];
+    if line.len() > MAX_LINE_BYTES {
+        return None;
+    }
     let mut drawn: Vec<(char, f32)> = Vec::with_capacity(line.len());
     let mut end = f32::MAX;
     for glyph in line {
