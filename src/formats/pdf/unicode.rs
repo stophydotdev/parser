@@ -9,9 +9,10 @@ const MAX_MAP_BYTES: usize = 4 << 20;
 const SEARCHED_BYTES: usize = 1 << 26;
 const MAX_DICTIONARY_BYTES: usize = 512;
 
-/// Word maps the one glyph of a mathematical letter, such as 𝜇, to that letter twice, and
-/// pdf_oxide then drops the letter. This halves such entries in the character maps, in place,
-/// so that no other offset in the file moves.
+/// Corrects the character maps that pdf_oxide misreads, in place, so that no other offset in
+/// the file moves. Word maps the one glyph of a mathematical letter, such as 𝜇, to that letter
+/// twice, and pdf_oxide then drops the letter. Of a list that runs over several lines, it takes
+/// every line for ranges of their own.
 pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
     let mut pdf = Cow::Borrowed(pdf);
     let mut inflate = Decompress::new(true);
@@ -32,7 +33,7 @@ pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
         if !whole {
             continue;
         }
-        if let Some(packed) = halved(&map).and_then(|map| deflated(&map, length)) {
+        if let Some(packed) = mended(&map).and_then(|map| deflated(&map, length)) {
             let space = &mut pdf.to_mut()[start..start + length];
             space[..packed.len()].copy_from_slice(&packed);
             space[packed.len()..].fill(0);
@@ -101,6 +102,25 @@ pub(super) fn deflated(map: &[u8], room: usize) -> Option<Vec<u8>> {
     (status == Status::StreamEnd).then_some(packed)
 }
 
+fn mended(map: &[u8]) -> Option<Vec<u8>> {
+    let halved = halved(map);
+    joined(halved.as_deref().unwrap_or(map)).or(halved)
+}
+
+/// The map with every list on one line, or nothing when they already are.
+fn joined(map: &[u8]) -> Option<Vec<u8>> {
+    let mut listed = false;
+    let out: Vec<u8> = map
+        .iter()
+        .copied()
+        .filter(|byte| {
+            listed = *byte == b'[' || listed && *byte != b']';
+            !(listed && matches!(byte, b'\n' | b'\r'))
+        })
+        .collect();
+    (out.len() < map.len()).then_some(out)
+}
+
 /// The map with every `<D835DF07D835DF07>` written as `<D835DF07>`, or nothing when it has none.
 fn halved(map: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(map.len());
@@ -146,6 +166,16 @@ mod tests {
         );
         assert_eq!(halved(b"<01> <2212>"), None);
         assert_eq!(halved(b"<01> <D835DF07D835DF07"), None);
+    }
+
+    #[test]
+    fn joins_the_lines_of_a_list_and_no_others() {
+        let map = b"1 beginbfrange\n<01><04>[<0061>\n<0062><0063>\r\n<0064>]\n<05><06><0065>\nend";
+        assert_eq!(
+            mended(map).unwrap(),
+            b"1 beginbfrange\n<01><04>[<0061><0062><0063><0064>]\n<05><06><0065>\nend"
+        );
+        assert_eq!(mended(b"<01><02>[<0061><0062>]\n<03><03><0063>"), None);
     }
 
     #[test]
