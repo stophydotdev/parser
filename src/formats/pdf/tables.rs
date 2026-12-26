@@ -1,4 +1,5 @@
 mod aligned;
+mod bands;
 mod boxes;
 mod grid;
 mod paths;
@@ -8,7 +9,7 @@ mod stream;
 pub(super) use paths::{Drawing, drawing};
 
 use super::lines::Line;
-use super::page::Span;
+use super::page::{Span, leftward};
 use crate::model::Cell;
 
 #[derive(Debug)]
@@ -127,9 +128,12 @@ impl Found<'_> {
             .copied()
             .filter(|item| owned.binary_search(&item.line).is_ok() && inside(item))
             .collect();
-        let Some(rows) = layout(&items).filter(|rows| !contents(rows)) else {
+        let Some(mut rows) = layout(&items).filter(|rows| !contents(rows)) else {
             return;
         };
+        if from_right(&rows) {
+            rows.iter_mut().for_each(|row| row.reverse());
+        }
         for &line in &owned {
             self.claimed[line] = true;
         }
@@ -143,6 +147,17 @@ impl Found<'_> {
             rows,
         });
     }
+}
+
+/// Whether at least four in five rows with letters are written from right to left.
+fn from_right(rows: &[Vec<Cell>]) -> bool {
+    let texts = |row: &Vec<Cell>| leftward(row.iter().map(|cell| cell.text.as_str()));
+    let lettered = |row: &&Vec<Cell>| {
+        let mut chars = row.iter().flat_map(|cell| cell.text.chars());
+        chars.any(char::is_alphabetic)
+    };
+    let from_right = rows.iter().filter(|row| texts(row)).count();
+    from_right > 0 && from_right * 5 >= rows.iter().filter(lettered).count() * 4
 }
 
 #[derive(Clone, Copy)]

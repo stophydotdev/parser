@@ -1,10 +1,40 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
-use super::lines::{Line, half_point};
+use super::lines::{Line, TextLine, half_point};
 
 const LARGER: f32 = 1.15;
 const MAX_LINES: usize = 3;
 const MAX_CHARS: usize = 150;
+
+/// How much text of each style a page has, and the sizes of its lines, in half points.
+#[derive(Debug, Default)]
+pub(super) struct Styles {
+    chars: HashMap<(u32, bool), usize>,
+    sizes: BTreeSet<u32>,
+}
+
+impl Styles {
+    pub fn new(lines: &[Line]) -> Self {
+        let mut styles = Self::default();
+        for span in lines.iter().flat_map(|line| &line.spans) {
+            let style = (half_points(span.font_size), span.bold);
+            *styles.chars.entry(style).or_default() += span.text.chars().count();
+        }
+        styles
+    }
+
+    pub fn add_sizes(&mut self, lines: &[TextLine]) {
+        let worded = lines
+            .iter()
+            .filter(|line| line.text.chars().any(char::is_alphabetic));
+        self.sizes
+            .extend(worded.map(|line| half_points(line.font_size)));
+    }
+}
+
+fn half_points(size: f32) -> u32 {
+    (half_point(size) * 2.0) as u32
+}
 
 #[derive(Debug)]
 pub(super) struct Fonts {
@@ -14,28 +44,25 @@ pub(super) struct Fonts {
 }
 
 impl Fonts {
-    pub fn new<'a>(lines: impl Iterator<Item = &'a Line> + Clone) -> Self {
-        let mut styles: HashMap<(u32, bool), usize> = HashMap::new();
-        for span in lines.clone().flat_map(|line| &line.spans) {
-            let size = (half_point(span.font_size) * 2.0) as u32;
-            *styles.entry((size, span.bold)).or_default() += span.text.chars().count();
+    pub fn new<'a>(pages: impl Iterator<Item = &'a Styles>) -> Self {
+        let mut all = Styles::default();
+        for page in pages {
+            for (&style, chars) in &page.chars {
+                *all.chars.entry(style).or_default() += chars;
+            }
+            all.sizes.extend(&page.sizes);
         }
-        let ((size, body_bold), _) = styles
+        let ((size, body_bold), _) = all
+            .chars
             .into_iter()
             .max_by_key(|&(style, chars)| (chars, style))
             .unwrap_or_default();
         let body = size as f32 / 2.0;
-        let mut tiers: Vec<f32> = lines
-            .filter(|line| line.text.chars().any(char::is_alphabetic))
-            .map(Line::font_size)
-            .filter(|&size| size >= body * LARGER)
-            .collect();
-        tiers.sort_unstable_by(|a, b| b.total_cmp(a));
-        tiers.dedup();
+        let sizes = all.sizes.iter().rev().map(|&size| size as f32 / 2.0);
         Self {
             body,
             body_bold,
-            tiers,
+            tiers: sizes.filter(|&size| size >= body * LARGER).collect(),
         }
     }
 
@@ -52,7 +79,7 @@ pub(super) struct Heading {
     pub level: u8,
 }
 
-pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) -> Vec<Heading> {
+pub(super) fn detect(lines: &[TextLine], fonts: &Fonts, page: Option<(f32, f32)>) -> Vec<Heading> {
     if fonts.body <= 0.0 {
         return Vec::new();
     }
@@ -67,11 +94,11 @@ pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) ->
             first += 1;
             continue;
         }
-        let size = lines[first].font_size();
+        let size = lines[first].font_size;
         let run = lines[first..]
             .iter()
             .zip(&candidates[first..])
-            .take_while(|&(line, &candidate)| candidate && line.font_size() == size)
+            .take_while(|&(line, &candidate)| candidate && line.font_size == size)
             .count();
         if run > MAX_LINES {
             first += run;
@@ -109,7 +136,7 @@ pub(super) fn detect(lines: &[Line], fonts: &Fonts, page: Option<(f32, f32)>) ->
     headings
 }
 
-fn candidate(line: &Line, fonts: &Fonts, page: Option<(f32, f32)>) -> bool {
+fn candidate(line: &TextLine, fonts: &Fonts, page: Option<(f32, f32)>) -> bool {
     let text = line.text.as_str();
     if !text.chars().any(char::is_alphabetic)
         || caption(text)
@@ -117,27 +144,20 @@ fn candidate(line: &Line, fonts: &Fonts, page: Option<(f32, f32)>) -> bool {
             '•', '●', '▪', '◦', '■', '□', '➢', '⮚', '✓', '✔', '►', '▶', '-', '–', '—', '*', '·',
         ])
         || page.is_some_and(|page| in_margin(line, page))
-        || spread(line)
+        || line.spread
     {
         return false;
     }
-    let size = line.font_size();
+    let size = line.font_size;
     label(text)
         || size >= fonts.body * LARGER
-        || size >= fonts.body * 0.95 && !fonts.body_bold && line.is_bold()
+        || size >= fonts.body * 0.95 && !fonts.body_bold && line.bold
 }
 
-fn in_margin(line: &Line, (bottom, top): (f32, f32)) -> bool {
+fn in_margin(line: &TextLine, (bottom, top): (f32, f32)) -> bool {
     let height = top - bottom;
-    let from_top = (top - line.spans[0].y) / height;
+    let from_top = (top - line.y) / height;
     height > 0.0 && !(0.085..=0.88).contains(&from_top)
-}
-
-fn spread(line: &Line) -> bool {
-    let size = line.font_size().max(1.0);
-    line.spans
-        .windows(2)
-        .any(|pair| pair[1].x - (pair[0].x + pair[0].width) >= size * 3.0)
 }
 
 fn caption(text: &str) -> bool {
@@ -212,8 +232,11 @@ mod tests {
     const PARAGRAPH: &str =
         "Body text runs across the page in a regular weight, long enough to dominate";
 
-    fn headings(lines: &[Line]) -> Vec<(usize, usize, u8)> {
-        detect(lines, &Fonts::new(lines.iter()), PAGE)
+    fn headings(lines: Vec<Line>) -> Vec<(usize, usize, u8)> {
+        let mut styles = Styles::new(&lines);
+        let lines: Vec<TextLine> = lines.into_iter().map(TextLine::from).collect();
+        styles.add_sizes(&lines);
+        detect(&lines, &Fonts::new([styles].iter()), PAGE)
             .into_iter()
             .map(|heading| (heading.first, heading.last, heading.level))
             .collect()
@@ -221,7 +244,7 @@ mod tests {
 
     #[test]
     fn ranks_larger_fonts_above_bold_body_text() {
-        let lines = [
+        let lines = vec![
             line("Chapter Title", 700.0, 20.0, true, false),
             body(PARAGRAPH, 670.0),
             line("1.1 Section", 640.0, 14.0, true, true),
@@ -229,22 +252,22 @@ mod tests {
             line("Run-in topic", 600.0, 10.0, true, true),
             body(PARAGRAPH, 588.0),
         ];
-        assert_eq!(headings(&lines), [(0, 0, 1), (2, 2, 2), (4, 4, 3)]);
+        assert_eq!(headings(lines), [(0, 0, 1), (2, 2, 2), (4, 4, 3)]);
     }
 
     #[test]
     fn joins_wrapped_heading_lines() {
-        let lines = [
+        let lines = vec![
             line("Restrictions on Land Ownership", 700.0, 20.0, true, false),
             line("in Selected Jurisdictions", 680.0, 20.0, true, false),
             body(PARAGRAPH, 650.0),
         ];
-        assert_eq!(headings(&lines), [(0, 1, 1)]);
+        assert_eq!(headings(lines), [(0, 1, 1)]);
     }
 
     #[test]
     fn skips_captions_margins_bullets_and_bold_sentences() {
-        let lines = [
+        let lines = vec![
             line("Running Header", 760.0, 10.0, true, false),
             body(PARAGRAPH, 700.0),
             line("Figure 3.1: Status of operations", 680.0, 10.0, true, true),
@@ -262,7 +285,7 @@ mod tests {
             line("42", 400.0, 30.0, true, true),
             line("ASEAN Migration Outlook", 40.0, 10.0, true, true),
         ];
-        assert_eq!(headings(&lines), []);
+        assert_eq!(headings(lines), []);
     }
 
     #[test]
@@ -281,17 +304,17 @@ mod tests {
                 .map(|(text, y)| line(text, y, 10.0, true, true)),
         );
         lines.push(body(PARAGRAPH, 520.0));
-        assert_eq!(headings(&lines), []);
+        assert_eq!(headings(lines), []);
     }
 
     #[test]
     fn stops_after_a_table_of_contents_title() {
-        let lines = [
+        let lines = vec![
             line("Contents", 700.0, 10.0, false, false),
             line("Introduction", 680.0, 12.0, false, true),
             line("Part I: Methods", 660.0, 12.0, false, true),
             body(PARAGRAPH, 640.0),
         ];
-        assert_eq!(headings(&lines), [(0, 0, 2)]);
+        assert_eq!(headings(lines), [(0, 0, 2)]);
     }
 }

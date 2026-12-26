@@ -1,4 +1,4 @@
-use super::page::Span;
+use super::page::{Span, leftward};
 
 #[derive(Debug)]
 pub(super) struct Line {
@@ -7,8 +7,38 @@ pub(super) struct Line {
     pub breaks: bool,
 }
 
+/// What a line's Markdown is written from, once its tables are found.
+#[derive(Debug)]
+pub(super) struct TextLine {
+    pub text: String,
+    pub breaks: bool,
+    /// The size of most of its characters, to half a point.
+    pub font_size: f32,
+    pub bold: bool,
+    pub y: f32,
+    /// Whether a wide gap parts its text.
+    pub spread: bool,
+}
+
+impl From<Line> for TextLine {
+    fn from(mut line: Line) -> Self {
+        let font_size = line.font_size();
+        let gap = font_size.max(1.0) * 3.0;
+        let apart = |pair: &[Span]| pair[1].x - (pair[0].x + pair[0].width) >= gap;
+        line.text.shrink_to_fit();
+        Self {
+            breaks: line.breaks,
+            font_size,
+            bold: line.is_bold(),
+            y: line.spans.first().map_or(0.0, |span| span.y),
+            spread: line.spans.windows(2).any(apart),
+            text: line.text,
+        }
+    }
+}
+
 impl Line {
-    pub fn font_size(&self) -> f32 {
+    fn font_size(&self) -> f32 {
         let mut sizes: Vec<(f32, usize)> = Vec::new();
         for span in &self.spans {
             let size = half_point(span.font_size);
@@ -24,7 +54,7 @@ impl Line {
             .map_or(0.0, |(size, _)| size)
     }
 
-    pub fn is_bold(&self) -> bool {
+    fn is_bold(&self) -> bool {
         let (bold, total) = self.spans.iter().fold((0, 0), |(bold, total), span| {
             let chars = span.text.chars().count();
             (bold + if span.bold { chars } else { 0 }, total + chars)
@@ -84,7 +114,11 @@ enum Separator {
 
 fn separator(last: &Span, next: &Span) -> Separator {
     let font_size = last.font_size.max(next.font_size).max(1.0);
-    let gap = next.x - (last.x + last.width);
+    let gap = if next.x < last.x && leftward([last.text.as_str(), next.text.as_str()]) {
+        last.x - (next.x + next.width)
+    } else {
+        next.x - (last.x + last.width)
+    };
     let vertical = (last.y - next.y).abs();
     if vertical > font_size * 1.6 || (vertical > font_size * 0.35 && gap > font_size * 2.0) {
         Separator::Paragraph

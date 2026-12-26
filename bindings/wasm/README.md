@@ -140,7 +140,7 @@ interface Document {
   outline: Heading[];
   chunks?: Chunk[];     // present when `chunkChars` is set
   attributes?: { selector: string; attribute: string; values: string[] }[];
-  truncated: boolean;   // a limit, or an unreadable file in an archive, left out part of the document
+  truncated: boolean;   // a limit, or an unreadable PDF page or archived file, left out part of the document
 }
 
 interface Page {
@@ -173,7 +173,7 @@ type OutputFormat = "markdown" | "html" | "rawHtml" | "links" | "images";
 
 ## Quality
 
-On the 200 PDFs of opendataloader-bench parser scores 0.931 overall, against 0.907 for the next engine. On the 181 pages of the article extraction benchmark it scores F1 0.977, against 0.970. Tables, speed and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
+On the 200 PDFs of opendataloader-bench parser scores 0.931 overall, against 0.907 for the next engine. On the 181 pages of the article extraction benchmark it scores F1 0.979, against 0.970. Tables, speed and commands are in the [repository README](https://github.com/stophydotdev/parser#performance).
 
 [Repository](https://github.com/stophydotdev/parser) · [Report a bad conversion](https://github.com/stophydotdev/parser/issues/new?template=conversion_report.yml) · MIT licensed.
 ## Build from source

@@ -28,6 +28,7 @@ The Rust crate, the npm package and the Python package share these versions.
 ### Security
 
 - A PDF with nested font maps can no longer hang a parse.
+- A damaged PDF can no longer crash the program.
 
 ## v0.5.0
 

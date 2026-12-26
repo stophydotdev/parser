@@ -6,15 +6,18 @@ mod content;
 mod css;
 mod forum;
 mod kind;
+mod lead;
 mod line_start;
 mod links;
 mod listing;
 mod markdown;
 mod metadata;
+mod notice;
 mod parse;
 mod product;
 mod recovered;
 mod references;
+mod related;
 mod section;
 mod selector;
 mod shell;
@@ -91,7 +94,11 @@ pub(super) fn extract(
     let html = decode::html_text(bytes, content_type);
     budget.check(html.len())?;
     let record = !include.is_empty() || !exclude.is_empty() || !queries.is_empty();
-    let document = parse::parse(&html, record)?;
+    let mut document = parse::parse(&html, record)?;
+    if only_main_content && include.is_empty() {
+        notice::drop_all(&mut document);
+    }
+    let document = document;
     crate::stop::check(stop)?;
     budget.check(tree_bytes(&document))?;
     let family = record.then(|| css::Family::of(&document));
