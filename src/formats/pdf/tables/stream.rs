@@ -6,7 +6,7 @@ const MAX_GROUP_ROWS: usize = 2;
 pub(super) struct Placed<'a> {
     pub first: usize,
     pub last: usize,
-    items: Vec<Item<'a>>,
+    pub items: Vec<Item<'a>>,
 }
 
 impl Placed<'_> {

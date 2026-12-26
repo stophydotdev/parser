@@ -1,4 +1,10 @@
+use super::stream::{columns, place as placed};
 use super::{Item, text, visual_rows};
+
+/// Lines of numbers below one that is not, from which they are taken for rows.
+const MIN_HEADED: usize = 4;
+/// Lines of numbers from which their columns are told.
+const MIN_PARTED: usize = 3;
 
 /// One cell of a ruled table with its text still in pieces.
 pub(super) struct Placed<'a> {
@@ -69,12 +75,7 @@ fn rows(band: &[Placed]) -> Vec<f32> {
         .collect();
     let numbers: Vec<&Vec<Vec<Item>>> = lines
         .iter()
-        .filter(|lines| lines.len() >= 2 && lines.iter().all(|line| value(&text(line))))
-        .filter(|lines| {
-            lines
-                .iter()
-                .any(|line| text(line).contains(|char: char| char.is_ascii_digit()))
-        })
+        .filter(|lines| numeric(lines) || lines.len() > MIN_HEADED && numeric(&lines[1..]))
         .collect();
     let Some(longest) = numbers.iter().max_by_key(|lines| lines.len()) else {
         return Vec::new();
@@ -98,6 +99,86 @@ fn rows(band: &[Placed]) -> Vec<f32> {
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
     all.dedup_by(|next, kept| kept.0 - next.0 < kept.1.min(next.1));
     all.into_iter().map(|(y, _)| y).collect()
+}
+
+fn numeric(lines: &[Vec<Item>]) -> bool {
+    let digits = |line: &Vec<Item>| text(line).contains(|char: char| char.is_ascii_digit());
+    lines.len() >= 2 && lines.iter().all(|line| value(&text(line))) && lines.iter().any(digits)
+}
+
+/// Parts every column that holds several numbers side by side in all its lines of numbers.
+pub(super) fn part(table: &mut [Vec<Placed>]) {
+    let count = table
+        .iter()
+        .flatten()
+        .map(|cell| cell.column + cell.colspan)
+        .max()
+        .unwrap_or(0);
+    for column in (0..count).rev() {
+        let alone = |cell: &&Placed| cell.column == column && cell.colspan == 1;
+        let lines: Vec<&Vec<Item>> = table
+            .iter()
+            .flatten()
+            .filter(alone)
+            .map(|cell| &cell.items)
+            .filter(|items| {
+                items.len() >= 2 && visual_rows(items).len() == 1 && value(&text(items))
+            })
+            .collect();
+        if lines.len() < MIN_PARTED {
+            continue;
+        }
+        let parts = columns(&lines);
+        let whole = |line: &&Vec<Item>| {
+            let cells = placed(&parts, line);
+            cells.len() * 2 > parts.len() && cells.iter().all(|cell| cell.first == cell.last)
+        };
+        if parts.len() < 2 || !lines.iter().all(whole) {
+            continue;
+        }
+        for row in table.iter_mut() {
+            widen(row, column, &parts);
+        }
+    }
+}
+
+/// Makes room for the parts of a column in one row, whose cell is parted when it is a line of
+/// numbers and spans them all otherwise.
+fn widen(row: &mut Vec<Placed>, column: usize, parts: &[(f32, f32)]) {
+    let more = parts.len() - 1;
+    let mut cells = Vec::with_capacity(row.len() + more);
+    for mut cell in row.drain(..) {
+        let fits = cell.colspan == 1
+            && cell.column == column
+            && placed(parts, &cell.items)
+                .iter()
+                .all(|part| part.first == part.last)
+            && cell.rowspan == 1;
+        if cell.column > column {
+            cell.column += more;
+        } else if fits {
+            let mut items = vec![Vec::new(); parts.len()];
+            for part in placed(parts, &cell.items) {
+                items[part.first].extend(part.items);
+            }
+            cells.extend(
+                items
+                    .into_iter()
+                    .zip(column..)
+                    .map(|(items, column)| Placed {
+                        column,
+                        colspan: 1,
+                        rowspan: 1,
+                        items,
+                    }),
+            );
+            continue;
+        } else if cell.column + cell.colspan > column {
+            cell.colspan += more;
+        }
+        cells.push(cell);
+    }
+    *row = cells;
 }
 
 fn reach(line: &[Item]) -> f32 {

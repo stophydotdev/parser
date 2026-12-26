@@ -355,8 +355,10 @@ fn table(
         colspan: cell.colspan,
         rowspan: cell.rowspan,
     };
+    let mut table = bands::split(table);
+    bands::part(&mut table);
     Some(
-        bands::split(table)
+        table
             .into_iter()
             .map(|row| row.into_iter().map(cell).collect())
             .collect(),
