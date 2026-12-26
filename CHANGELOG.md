@@ -14,6 +14,7 @@ Changes to the `stophy-parser` crate. The CLI, npm and Python packages follow th
 - PDF: table rows stay whole where rules part only the header from the rows or box only the amounts, and numbers side by side in one ruled column get a cell each.
 - PDF: text on dense tagged pages no longer lands in another row, and fonts whose character list runs over several lines are decoded.
 - PDF: Arabic and Hebrew lines, columns and tables read from the right.
+- PDF: text at damaged positions can't overflow the stack and end the program.
 - PDF: a page that cannot be read is left out and sets `truncated`. It used to fail the whole document.
 
 ### Faster
