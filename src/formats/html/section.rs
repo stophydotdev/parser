@@ -48,7 +48,8 @@ pub(super) fn heading_controls(document: &Document, stats: &[Stat], wrapper: u32
         if matches!(
             document.nodes[child as usize].tag,
             Tag::Ul | Tag::Ol | Tag::Dl
-        ) || links > 2
+        ) || stat.items > 0
+            || links > 2
             || stat.links == 0
             || stat.chars > CONTROL_CHARS * links
             || stat.chars - stat.links > links + 1
@@ -90,6 +91,37 @@ pub(super) fn permalinks(document: &Document, heading: u32) -> Vec<u32> {
         }
     }
     found
+}
+
+/// Readability's test for a heading that repeats the page title, which is metadata rather than
+/// article text: most of the heading's words appear in the `<title>`.
+pub(super) fn repeats_title(document: &Document, index: u32) -> bool {
+    let title = words(document.str(document.title));
+    if title.is_empty() {
+        return false;
+    }
+    let mut heading = String::new();
+    for node in &document.nodes[index as usize + 1..document.nodes[index as usize].end as usize] {
+        if node.tag == Tag::Text {
+            heading.push_str(document.str(node.value));
+            heading.push(' ');
+        }
+    }
+    let heading = words(&heading);
+    let length = |words: &[String]| words.iter().map(|word| word.len() + 1).sum::<usize>();
+    let unique: Vec<String> = heading
+        .iter()
+        .filter(|word| !title.contains(word))
+        .cloned()
+        .collect();
+    !heading.is_empty() && (length(&unique) as f32) < 0.25 * length(&heading) as f32
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_lowercase)
+        .collect()
 }
 
 #[cfg(test)]

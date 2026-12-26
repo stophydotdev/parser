@@ -19,6 +19,10 @@ pub(super) const POSITIVE: u32 = 1 << 11;
 pub(super) const NEGATIVE: u32 = 1 << 12;
 pub(super) const BODY: u32 = 1 << 13;
 pub(super) const EXAMPLE: u32 = 1 << 26;
+/// A cookie or consent notice, by its name.
+pub(super) const CONSENT: u32 = 1 << 27;
+/// The header of something: a page, a section or a card.
+pub(super) const HEADER: u32 = 1 << 28;
 const SUBJECT: u32 = 1 << 14;
 const PART: u32 = 1 << 15;
 
@@ -105,7 +109,7 @@ const KEYWORDS: &[Keyword] = &[
     ("skip", Word, NAV),
     ("skiplink", Word, NAV),
     ("topbar", Word, NAV),
-    ("header", Word, CHROME),
+    ("header", Word, CHROME | HEADER),
     ("masthead", Word, CHROME),
     ("footer", Prefix, CHROME),
     ("sidebar", Prefix, CHROME),
@@ -116,10 +120,10 @@ const KEYWORDS: &[Keyword] = &[
     ("popup", Prefix, MODAL),
     ("pop-up", Anywhere, MODAL),
     ("overlay", Word, MODAL),
-    ("cookie", Prefix, MODAL),
-    ("consent", Word, MODAL),
-    ("gdpr", Anywhere, MODAL),
-    ("onetrust", Anywhere, MODAL),
+    ("cookie", Prefix, MODAL | CONSENT),
+    ("consent", Word, MODAL | CONSENT),
+    ("gdpr", Anywhere, MODAL | CONSENT),
+    ("onetrust", Anywhere, MODAL | CONSENT),
     ("interstitial", Anywhere, MODAL),
     ("hidden", Whole, HIDDEN),
     ("hide", Whole, HIDDEN),
