@@ -1,9 +1,9 @@
 use super::headings::Heading;
-use super::lines::Line;
+use super::lines::TextLine;
 use super::tables::Table;
 use crate::model::Block;
 
-pub(super) fn blocks(lines: &[Line], tables: &[Table], headings: &[Heading]) -> Vec<Block> {
+pub(super) fn blocks(lines: &[TextLine], tables: &[Table], headings: &[Heading]) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();
     let mut in_table = vec![false; lines.len()];

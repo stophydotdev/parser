@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::io::Read;
 
 use flate2::read::ZlibDecoder;
@@ -6,35 +5,55 @@ use memchr::memmem;
 
 const TREE_KEY: &[u8] = b"/StructTreeRoot";
 const HIDDEN_KEY: &[u8] = b"/StructTreeNone";
-const REPLACEMENT_TEXT: &[u8] = b"ActualText";
+const REPLACEMENT_TEXT: &[u8] = b"/ActualText";
 const OBJECT_STREAM: &[u8] = b"/ObjStm";
 /// The farthest a name is searched for the ends of its object.
 const DICTIONARY_BYTES: usize = 1024;
-/// Copies worth opening when each reads a kept tree, which can take longer than its pages.
-const TREE_COPIES: usize = 2;
 /// Trees looked at, so a file of nothing but their names stays quick to refuse.
 const MAX_KEYS: usize = 16;
 /// Object streams past this inflated size are not searched, and the tree is kept.
-const SEARCHED_BYTES: usize = 1 << 26;
+const SEARCHED_BYTES: usize = 1 << 28;
+/// One object stream larger than this is not searched, and the tree is kept.
+const STREAM_BYTES: usize = 1 << 25;
 
-/// Hides a tagged PDF's structure tree when the tree holds no replacement text. pdf_oxide reads
-/// the whole tree before the first page's text only to find `/ActualText`, which takes longer
-/// than reading the pages. The tree stays whenever a search cannot rule that text out.
+/// Where a tagged PDF names its structure tree, and the objects that may hold `/ActualText`.
 ///
-/// Also returns the most copies worth opening.
-pub(super) fn without_unused_tree(mut pdf: Cow<'_, [u8]>) -> (Cow<'_, [u8]>, usize) {
-    let keys = catalog_keys(&pdf);
-    if keys.is_empty() {
-        return (pdf, usize::MAX);
+/// pdf_oxide reads the whole tree before the first page's text only to find that text, which
+/// takes more memory and time than all the pages. So the tree is hidden from it, and the text
+/// is read from these objects alone.
+#[derive(Default)]
+pub(super) struct Tags {
+    keys: Vec<usize>,
+    pub holders: Vec<u32>,
+    /// Whether the tree stays, because its objects cannot be searched.
+    pub kept: bool,
+}
+
+impl Tags {
+    pub(super) fn find(pdf: &[u8]) -> Self {
+        let keys = catalog_keys(pdf);
+        if keys.is_empty() {
+            return Self::default();
+        }
+        match holders(pdf) {
+            Some(holders) => Self {
+                keys,
+                holders,
+                kept: false,
+            },
+            None => Self {
+                kept: true,
+                ..Self::default()
+            },
+        }
     }
-    if may_replace_text(&pdf) {
-        return (pdf, TREE_COPIES);
+
+    /// Makes pdf_oxide see a copy of the file as untagged.
+    pub(super) fn hide(&self, pdf: &mut [u8]) {
+        for &key in &self.keys {
+            pdf[key..key + TREE_KEY.len()].copy_from_slice(HIDDEN_KEY);
+        }
     }
-    let hidden = pdf.to_mut();
-    for key in keys {
-        hidden[key..key + TREE_KEY.len()].copy_from_slice(HIDDEN_KEY);
-    }
-    (pdf, usize::MAX)
 }
 
 /// Where an uncompressed catalog names the structure tree.
@@ -55,12 +74,7 @@ fn is_root(pdf: &[u8], key: usize, object: &[u8]) -> bool {
     let Some(start) = memmem::rfind(&pdf[from..key], b" obj") else {
         return false;
     };
-    let before = &pdf[from..from + start];
-    let number = before
-        .iter()
-        .rposition(|byte| !byte.is_ascii_digit() && *byte != b' ')
-        .map_or(before, |end| &before[end + 1..])
-        .trim_ascii();
+    let number = heading(&pdf[from..from + start]);
     let root = [b"/Root ", number, b" R"].concat();
     !number.is_empty()
         && memmem::find(object, b"/Catalog").is_some()
@@ -76,33 +90,95 @@ fn dictionary<'a>(pdf: &'a [u8], at: usize, end: &[u8]) -> Option<(&'a [u8], usi
     Some((&pdf[start..stop], stop))
 }
 
+/// The object and generation number that end `before`, which stops where `obj` starts.
+fn heading(before: &[u8]) -> &[u8] {
+    let from = before
+        .iter()
+        .rposition(|byte| !byte.is_ascii_digit() && *byte != b' ')
+        .map_or(0, |end| end + 1);
+    before[from..].trim_ascii()
+}
+
+/// The first number in `text`.
+fn number(text: &[u8]) -> Option<usize> {
+    let text = text.trim_ascii_start();
+    let end = text.iter().position(|byte| !byte.is_ascii_digit());
+    let digits = &text[..end.unwrap_or(text.len())];
+    std::str::from_utf8(digits).ok()?.parse().ok()
+}
+
+fn object_number(text: &[u8]) -> Option<u32> {
+    number(text).and_then(|number| number.try_into().ok())
+}
+
+/// The objects that name replacement text, or nothing when a part cannot be searched.
 /// Reads each object stream once, continuing after its data, so the time stays linear.
-fn may_replace_text(pdf: &[u8]) -> bool {
-    if memmem::find(pdf, REPLACEMENT_TEXT).is_some() || memmem::find(pdf, b"/Encrypt").is_some() {
-        return true;
-    }
+fn holders(pdf: &[u8]) -> Option<Vec<u32>> {
+    let mut holders = plain_holders(pdf);
     let mut left = SEARCHED_BYTES;
     let mut objects = Vec::new();
     let mut from = 0;
     while let Some(found) = memmem::find(&pdf[from..], OBJECT_STREAM) {
-        let Some((entries, stop)) = dictionary(pdf, from + found, b"stream") else {
-            return true;
-        };
+        let (entries, stop) = dictionary(pdf, from + found, b"stream")?;
         let data = pdf[stop + b"stream".len()..].trim_ascii_start();
         objects.clear();
         let mut decoder = ZlibDecoder::new(data);
-        let read = decoder.by_ref().take(left as u64).read_to_end(&mut objects);
-        left -= objects.len();
+        let most = left.min(STREAM_BYTES);
+        let read = decoder.by_ref().take(most as u64).read_to_end(&mut objects);
         if read.is_err()
-            || left == 0
+            || objects.len() == most
             || memmem::find(entries, b"/DecodeParms").is_some()
-            || memmem::find(&objects, REPLACEMENT_TEXT).is_some()
         {
-            return true;
+            return None;
         }
+        left -= objects.len();
+        packed_holders(entries, &objects, &mut holders)?;
         from = pdf.len() - data.len() + decoder.total_in() as usize;
     }
-    false
+    holders.sort_unstable();
+    holders.dedup();
+    Some(holders)
+}
+
+/// Objects outside object streams that name replacement text.
+fn plain_holders(pdf: &[u8]) -> Vec<u32> {
+    let mut starts = memmem::find_iter(pdf, b" obj").peekable();
+    let mut last = None;
+    memmem::find_iter(pdf, REPLACEMENT_TEXT)
+        .filter_map(|at| {
+            while let Some(start) = starts.next_if(|&start| start < at) {
+                last = Some(start);
+            }
+            let start = last?;
+            object_number(heading(&pdf[start.saturating_sub(24)..start]))
+        })
+        .collect()
+}
+
+/// Objects of one object stream that name replacement text. The stream starts with pairs of an
+/// object's number and where it starts after `/First`.
+fn packed_holders(entries: &[u8], objects: &[u8], holders: &mut Vec<u32>) -> Option<()> {
+    let mut found = memmem::find_iter(objects, REPLACEMENT_TEXT).peekable();
+    if found.peek().is_none() {
+        return Some(());
+    }
+    let key = memmem::find(entries, b"/First")?;
+    let first = number(&entries[key + b"/First".len()..])?;
+    let mut header = objects
+        .get(..first)?
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty())
+        .map(object_number);
+    let mut starts = Vec::new();
+    while let (Some(object), Some(start)) = (header.next(), header.next()) {
+        starts.push((first + start? as usize, object?));
+    }
+    starts.sort_unstable();
+    for at in found {
+        let after = starts.partition_point(|&(start, _)| start <= at);
+        holders.push(starts.get(after.checked_sub(1)?)?.1);
+    }
+    Some(())
 }
 
 #[cfg(test)]
@@ -125,52 +201,54 @@ mod tests {
         pdf
     }
 
-    fn is_hidden(pdf: &[u8]) -> bool {
-        matches!(without_unused_tree(Cow::Borrowed(pdf)).0, Cow::Owned(_))
+    /// The file with its tree hidden, and its holders, or nothing when the tree is kept.
+    fn hidden(pdf: &[u8]) -> Option<(Vec<u8>, Vec<u32>)> {
+        let tags = Tags::find(pdf);
+        let mut hidden = pdf.to_vec();
+        tags.hide(&mut hidden);
+        (hidden != pdf).then_some((hidden, tags.holders))
     }
 
     #[test]
-    fn hides_a_tree_without_replacement_text() {
-        let pdf = with_objects("/Type /ObjStm", "<</S /P /K 1>>");
-        let (hidden, _) = without_unused_tree(Cow::Borrowed(&pdf));
-        assert_eq!(hidden.len(), pdf.len());
-        assert!(memmem::find(&hidden, b"/StructTreeNone 9 0 R").is_some());
+    fn hides_a_tree_and_names_the_objects_with_replacement_text() {
+        let pdf = with_objects("/Type /ObjStm", "7 0 <</S /P /K 1>>");
+        let (copy, holders) = hidden(&pdf).unwrap();
+        assert!(memmem::find(&copy, b"/StructTreeNone 9 0 R").is_some());
+        assert!(holders.is_empty());
+        let first = "<</S /P /K 1>> ";
+        let packed = format!("7 0 8 {} {first}<</S /Span /ActualText (fi)>>", first.len());
+        let mut pdf = with_objects("/Type /ObjStm /N 2 /First 9", &packed);
+        pdf.extend(b"\n30 0 obj <</S /Span /ActualText (fl)>> endobj");
+        assert_eq!(hidden(&pdf).unwrap().1, [8, 30]);
     }
 
     #[test]
-    fn keeps_a_tree_that_may_hold_replacement_text() {
+    fn keeps_a_tree_whose_objects_cannot_be_searched() {
         let text = "<</S /Span /ActualText (fi)>>";
-        assert!(!is_hidden(&with_objects("/Type /ObjStm", text)));
-        assert!(!is_hidden(
-            format!("{CATALOG}2 0 obj {text} endobj").as_bytes()
-        ));
-        assert!(!is_hidden(&with_objects(
-            "/DecodeParms 3 0 R /Type /ObjStm",
-            ""
-        )));
-        assert!(!is_hidden(
-            format!("{CATALOG}trailer <</Encrypt 4 0 R>>").as_bytes()
-        ));
+        assert!(hidden(&with_objects("/Type /ObjStm", text)).is_none());
+        assert!(hidden(&with_objects("/DecodeParms 3 0 R /Type /ObjStm", "")).is_none());
         let unreadable = "2 0 obj <</Type /ObjStm>> stream\nplain endstream";
-        assert!(!is_hidden(format!("{CATALOG}{unreadable}").as_bytes()));
+        assert!(hidden(format!("{CATALOG}{unreadable}").as_bytes()).is_none());
     }
 
     #[test]
     fn leaves_the_same_words_in_page_text_alone() {
         let page = "3 0 obj <</Length 40>> stream\n(/Catalog /StructTreeRoot) Tj endstream endobj";
-        assert!(!is_hidden(page.as_bytes()));
+        assert!(hidden(page.as_bytes()).is_none());
         let both = format!("{CATALOG}{page}");
-        let (hidden, _) = without_unused_tree(Cow::Borrowed(both.as_bytes()));
-        assert!(hidden.ends_with(page.as_bytes()));
+        assert!(
+            hidden(both.as_bytes())
+                .unwrap()
+                .0
+                .ends_with(page.as_bytes())
+        );
     }
 
     #[test]
     fn leaves_a_title_that_names_the_keys_alone() {
         let info = "7 0 obj <</Title (Linking /Catalog to /StructTreeRoot)>> endobj";
         let pdf = format!("{CATALOG}{info}");
-        let (hidden, _) = without_unused_tree(Cow::Borrowed(pdf.as_bytes()));
-        assert!(matches!(hidden, Cow::Owned(_)));
-        assert!(hidden.ends_with(info.as_bytes()));
+        assert!(hidden(pdf.as_bytes()).unwrap().0.ends_with(info.as_bytes()));
     }
 
     #[test]
@@ -180,8 +258,6 @@ mod tests {
         for _ in 0..3 {
             pdf.extend_from_within(..);
         }
-        assert!(is_hidden(&pdf));
-        pdf.extend(with_objects("/Type /ObjStm", "/ActualText (fi)"));
-        assert!(!is_hidden(&pdf));
+        assert!(hidden(&pdf).is_some());
     }
 }

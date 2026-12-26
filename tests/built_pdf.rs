@@ -219,3 +219,70 @@ fn a_pdf_that_lost_its_object_table_keeps_every_page_and_its_number() {
     }
     assert_eq!(stophy_parser::page_count(&pdf, None), Ok(3));
 }
+
+/// The second pair is an element inside another, whose blank text would remove its letters.
+#[test]
+fn equal_replacement_texts_side_by_side_are_both_kept() {
+    let mut objects: Vec<Object> = vec![
+        ("<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 6 0 R >>".into(), Vec::new()),
+        ("<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(), Vec::new()),
+        ("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 4 0 R >> >> >>".into(), Vec::new()),
+        ("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(), Vec::new()),
+    ];
+    let words = ["ab", "cd", "ef", "gh"].iter().zip([700, 600, 500, 400]);
+    let content: String = words
+        .enumerate()
+        .map(|(mcid, (word, y))| {
+            format!("/P << /MCID {mcid} >> BDC BT /F1 12 Tf 72 {y} Td ({word}) Tj ET EMC\n")
+        })
+        .collect();
+    objects.extend([
+        (
+            format!("<< /Length {} >>", content.len()),
+            content.into_bytes(),
+        ),
+        ("<< /Type /StructTreeRoot /K [7 0 R] >>".into(), Vec::new()),
+        (
+            "<< /S /Sect /P 6 0 R /Pg 3 0 R /K [8 0 R 9 0 R 10 0 R] >>".into(),
+            Vec::new(),
+        ),
+        (
+            "<< /S /P /P 7 0 R /K 0 /ActualText (16%) >>".into(),
+            Vec::new(),
+        ),
+        (
+            "<< /S /P /P 7 0 R /K 1 /ActualText (16%) >>".into(),
+            Vec::new(),
+        ),
+        (
+            "<< /S /P /P 7 0 R /K [2 << /S /Span /ActualText ( ) /K 3 >>] /ActualText (outer) >>"
+                .into(),
+            Vec::new(),
+        ),
+    ]);
+    assert_eq!(
+        texts(&pdf(&objects), None)[0].1,
+        "16%\n\n16%\n\nouter\n\ngh"
+    );
+}
+
+#[test]
+fn an_unreadable_page_is_left_out_and_the_others_keep_their_numbers() {
+    let mut pdf = tagged(3, "");
+    let header = b"\n11 0 obj\n<< ";
+    let at = pdf.windows(13).position(|bytes| bytes == header).unwrap();
+    pdf[at + 10..at + 12].copy_from_slice(b"17");
+    let document = parse(&pdf, ParseOptions::default()).unwrap();
+    let numbers: Vec<usize> = document.pages.iter().map(|page| page.number).collect();
+    assert_eq!((numbers, document.total_pages), (vec![1, 3], 3));
+    assert_eq!(document.pages[1].markdown, "Page 3 𝜇L");
+    assert!(document.truncated);
+    let options = ParseOptions {
+        pages: Some(2..=2),
+        ..ParseOptions::default()
+    };
+    assert_eq!(
+        parse(&pdf, options),
+        Err(ParseError::PageFailed { page: 2 })
+    );
+}

@@ -1,0 +1,15 @@
+llama2	https://arxiv.org/pdf/2307.09288v2
+resnet	https://arxiv.org/pdf/1512.03385v1
+t5	https://arxiv.org/pdf/1910.10683v4
+instructgpt	https://arxiv.org/pdf/2203.02155v1
+fed-g17	https://www.federalreserve.gov/releases/g17/20241217/g17.pdf
+fed-g19	https://www.federalreserve.gov/releases/g19/20241206/g19.pdf
+fed-z1	https://www.federalreserve.gov/releases/z1/20241212/z1.pdf
+irs-p596	https://www.irs.gov/pub/irs-prior/p596--2024.pdf
+irs-p17	https://www.irs.gov/pub/irs-prior/p17--2024.pdf
+irs-p17-chinese	https://www.irs.gov/pub/irs-pdf/p17zhs.pdf
+slides-manual	https://mirrors.ctan.org/macros/latex/contrib/beamer/doc/beameruserguide.pdf
+fips197	https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf
+nist-csf	https://nvlpubs.nist.gov/nistpubs/CSWP/NIST.CSWP.29.pdf
+arabic-who	https://apps.who.int/gb/ebwha/pdf_files/WHA76/A76_4-ar.pdf
+chinese-who	https://apps.who.int/gb/ebwha/pdf_files/WHA76/A76_4-ch.pdf

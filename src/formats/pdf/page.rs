@@ -4,6 +4,8 @@ mod order;
 use pdf_oxide::document::ReadingOrder;
 use pdf_oxide::{PdfDocument, Result};
 
+use super::replacement::Replacements;
+
 use initial::Drawn;
 
 #[derive(Clone, Debug)]
@@ -30,10 +32,17 @@ impl Span {
     }
 }
 
-pub(super) fn spans(document: &PdfDocument, index: usize) -> Result<Vec<Span>> {
+pub(super) fn spans(
+    document: &PdfDocument,
+    index: usize,
+    replacements: &Replacements,
+) -> Result<Vec<Span>> {
+    let order = ReadingOrder::TopToBottom;
+    let mut drawn = document.extract_spans_with_reading_order(index, order)?;
+    replacements.apply(document, index, &mut drawn);
     let mut spans = Vec::new();
     let mut sideways = Vec::new();
-    for span in document.extract_spans_with_reading_order(index, ReadingOrder::TopToBottom)? {
+    for span in drawn {
         if span.text.chars().all(blank) {
             continue;
         }
