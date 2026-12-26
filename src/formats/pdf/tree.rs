@@ -74,33 +74,3 @@ fn pages(document: &PdfDocument, root: ObjectRef) -> Option<Vec<ObjectRef>> {
     }
     Some(pages)
 }
-
-/// Where pdf_oxide finds each page of a damaged tree. It passes over a page it cannot read and
-/// gives that page's number to the next one, so such a page is nothing here and the others keep
-/// their numbers. Empty when the tree does not lead to as many pages as it says there are.
-pub(super) fn places(document: &PdfDocument, total: usize) -> Vec<Option<usize>> {
-    let mut left: Vec<ObjectRef> = root(document).into_iter().collect();
-    let mut seen = HashSet::new();
-    let mut places = Vec::new();
-    let mut readable = 0;
-    while let Some(next) = left.pop() {
-        let node = node(document, next).filter(|_| seen.insert(next));
-        let kind = node.as_ref().and_then(|node| node.get("Type")?.as_name());
-        let kids = node.as_ref().and_then(|node| node.get("Kids")?.as_array());
-        match (kind, kids) {
-            (Some("Page"), _) => {
-                places.push(Some(readable));
-                readable += 1;
-            }
-            (Some("Pages"), Some(kids)) => {
-                left.extend(kids.iter().rev().filter_map(Object::as_reference));
-            }
-            _ => places.push(None),
-        }
-    }
-    if places.len() == total {
-        places
-    } else {
-        Vec::new()
-    }
-}

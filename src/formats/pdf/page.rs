@@ -1,6 +1,7 @@
 mod initial;
 mod leftward;
 mod order;
+mod raised;
 
 use pdf_oxide::document::ReadingOrder;
 use pdf_oxide::{PdfDocument, Result};
@@ -86,6 +87,7 @@ pub(super) fn spans(
     }
     let body = order::body_font_size(spans.iter().map(|drawn| &drawn.span));
     let mut spans = initial::restore(spans, body);
+    raised::lower(&mut spans);
     if spans.iter().any(|span| leftward([span.text.as_str()])) {
         spans = leftward::joined(spans, document.extract_chars(index)?);
     }
