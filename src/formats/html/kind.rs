@@ -6,9 +6,11 @@ use super::{forum, product, url};
 
 const FORUM_TYPES: &[&str] = &["DiscussionForumPosting"];
 const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup", "IndividualProduct"];
+/// The type that encyclopedias and reference pages give themselves too.
+const PLAIN_ARTICLE: &str = "Article";
 /// News and blog types. A reference page's `TechArticle` is left out: its heading is content.
 const ARTICLE_TYPES: &[&str] = &[
-    "Article",
+    PLAIN_ARTICLE,
     "NewsArticle",
     "AnalysisNewsArticle",
     "OpinionNewsArticle",
@@ -34,10 +36,16 @@ pub(super) struct Kind {
 }
 
 impl Kind {
+    /// Whether the page is a forum thread, a product or an article.
+    pub(super) fn is_known(self) -> bool {
+        self.forum || self.product || self.article
+    }
+
     /// Reads the kind from the page's addresses, such as its URL and canonical URL, and from
     /// the types of its top-level JSON-LD `items` and microdata. A JSON-LD product counts only
     /// when it is for sale, since review articles describe the product they review too. An
-    /// article declares itself by `og:type`, JSON-LD or microdata.
+    /// article declares itself by `og:type`, JSON-LD or microdata, except that a plain JSON-LD
+    /// `Article` whose `og:type` is `website` is a page like any other.
     pub(super) fn of(document: &Document, items: &[Value], addresses: &[Option<&str>]) -> Self {
         let addresses: Vec<(String, String)> = addresses
             .iter()
@@ -50,6 +58,13 @@ impl Kind {
                 .iter()
                 .any(|&span| document.str(span).contains(wanted))
         };
+        let open_graph = |kind: &str| {
+            document.meta.iter().any(|&(name, content)| {
+                document.str(name).trim().eq_ignore_ascii_case("og:type")
+                    && document.str(content).trim().eq_ignore_ascii_case(kind)
+            })
+        };
+        let website = open_graph("website");
         Self {
             forum: addresses
                 .iter()
@@ -64,10 +79,10 @@ impl Kind {
                         && (item.get("offers").is_some() || item.get("hasVariant").is_some())
                 })
                 || item_type("schema.org/Product"),
-            article: document.meta.iter().any(|&(name, content)| {
-                document.str(name).trim().eq_ignore_ascii_case("og:type")
-                    && document.str(content).trim().eq_ignore_ascii_case("article")
-            }) || items.iter().any(|item| is_a(item, ARTICLE_TYPES))
+            article: open_graph("article")
+                || items.iter().any(|item| {
+                    is_a(item, ARTICLE_TYPES) && !(website && is_a(item, &[PLAIN_ARTICLE]))
+                })
                 || document.item_types.iter().any(|&span| {
                     document
                         .str(span)
@@ -135,6 +150,10 @@ mod tests {
         assert_eq!(kind(property, None, None), article);
         let declared = r#"<meta property="og:type" content="article">"#;
         assert!(kind(declared, None, None).article);
+        let plain = r#"<script type="application/ld+json">{"@type": "Article"}</script>"#;
+        assert!(kind(plain, None, None).article);
+        let website = format!(r#"<meta property="og:type" content="website">{plain}"#);
+        assert_eq!(kind(&website, None, None), article);
         let posting = r#"<script type="application/ld+json">{"@type": "BlogPosting"}</script>"#;
         assert!(kind(posting, None, None).article);
         let body = r#"<body itemscope itemtype="https://schema.org/NewsArticle"><p>x</p></body>"#;

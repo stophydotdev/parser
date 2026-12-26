@@ -4,6 +4,7 @@ mod golden;
 mod inventory;
 mod limits;
 mod options;
+mod page_types;
 mod selection;
 mod shells;
 mod web_apps;
@@ -53,7 +54,8 @@ fn keeps_the_article_and_drops_page_furniture() {
     };
     assert_eq!(
         markdown(ARTICLE, options),
-        "After a dry winter, steady rain fell across the valley on Tuesday, filling reservoirs \
+        "# Rain returns to the valley\n\n\
+         After a dry winter, steady rain fell across the valley on Tuesday, filling reservoirs \
          that had dropped to record lows.\n\n\
          Farmers welcomed the change, although forecasters warned that the soil, baked hard for \
          months, would shed much of the water.\n\n\

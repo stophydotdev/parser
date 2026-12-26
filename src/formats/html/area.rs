@@ -1,8 +1,6 @@
 use super::classify::CHROME;
 use super::content::{Stat, remove};
-use super::forum::POST_CHROME;
 use super::parse::{DROPPED, Document, HIDDEN, ROLE_CHROME, SPACE};
-use super::product::PRODUCT_CHROME;
 use super::tag::Tag;
 
 /// A link list holds at least this many links.
@@ -54,33 +52,6 @@ pub(super) fn page_text(document: &Document, stats: &[Stat], area: u32) -> u32 {
         index += 1;
     }
     text
-}
-
-/// What to render for `area`: the page's first visible `<h1>` outside navigation, headers,
-/// footers, sidebars and forum or product furniture, when it comes before the area and
-/// outside it, then the area.
-pub(super) fn with_title(document: &Document, stats: &[Stat], area: u32) -> Vec<u32> {
-    let nodes = &document.nodes;
-    let mut index = 1;
-    while index < area {
-        let node = nodes[index as usize];
-        if is_excluded(node.flags)
-            || matches!(node.tag, Tag::Nav | Tag::Aside | Tag::Header | Tag::Footer)
-            || node.flags & (ROLE_CHROME | POST_CHROME | PRODUCT_CHROME) != 0
-        {
-            index = node.end;
-            continue;
-        }
-        if node.tag == Tag::H1 && stats[index as usize].chars > 0 {
-            return if node.end <= area {
-                vec![index, area]
-            } else {
-                vec![area]
-            };
-        }
-        index += 1;
-    }
-    vec![area]
 }
 
 /// Removes link lists and post controls, such as a lone "Reply" link, the way Stophy's
@@ -188,26 +159,34 @@ fn is_link_list(document: &Document, stats: &[Stat], removed: &[bool], index: u3
         && !is_introduced(document, stats, removed, index)
 }
 
-/// Whether the nearest node before `index` under the same parent, past spaces, line breaks and
-/// removed elements, is text, a heading or a paragraph of prose.
+/// Whether the nearest node before `index`, past spaces, line breaks and removed elements, is
+/// text, a heading, alone or in a wrapper, or a paragraph of prose. A list that comes first in a wrapper is introduced
+/// by what comes before the wrapper.
 fn is_introduced(document: &Document, stats: &[Stat], removed: &[bool], index: u32) -> bool {
     let nodes = &document.nodes;
-    let parent = nodes[index as usize].parent;
+    let mut parent = nodes[index as usize].parent;
     let mut next = index;
-    while next > parent + 1 {
-        let mut sibling = next - 1;
-        while nodes[sibling as usize].parent != parent {
-            sibling = nodes[sibling as usize].parent;
+    loop {
+        while next > parent + 1 {
+            let mut sibling = next - 1;
+            while nodes[sibling as usize].parent != parent {
+                sibling = nodes[sibling as usize].parent;
+            }
+            next = sibling;
+            let node = nodes[sibling as usize];
+            let stat = stats[sibling as usize];
+            if removed[sibling as usize] || node.tag == Tag::Br || node.flags & SPACE != 0 {
+                continue;
+            }
+            return node.tag == Tag::Text
+                || node.tag.is_heading()
+                || (stat.headings > 0 && stat.headings == stat.chars)
+                || (node.tag == Tag::P && stat.links * 2 < stat.chars);
         }
-        next = sibling;
-        let node = nodes[sibling as usize];
-        let stat = stats[sibling as usize];
-        if removed[sibling as usize] || node.tag == Tag::Br || node.flags & SPACE != 0 {
-            continue;
+        if nodes[parent as usize].tag != Tag::Div {
+            return false;
         }
-        return node.tag == Tag::Text
-            || node.tag.is_heading()
-            || (node.tag == Tag::P && stat.links * 2 < stat.chars);
+        next = parent;
+        parent = nodes[parent as usize].parent;
     }
-    false
 }

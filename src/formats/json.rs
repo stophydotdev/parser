@@ -97,13 +97,25 @@ fn layout(text: &str, indent: bool) -> Option<String> {
             _ => {}
         }
     }
-    stack.is_empty().then(|| out.trim().to_owned())
+    (stack.is_empty() && out.len() <= budget).then(|| out.trim().to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::render;
+
+    #[test]
+    fn the_last_bracket_counts_towards_the_growth_limit() {
+        let depth = 27;
+        let json = format!(
+            r#"{}{{"aaaa":"a 0  A A0Aa","aaaaaaaa":1000000000,"aaaaa":100000000}}{}"#,
+            "[".repeat(depth),
+            "]".repeat(depth)
+        );
+        let laid_out = layout(&json, true).unwrap_or_else(|| json.clone());
+        assert!(laid_out.len() <= LAYOUT_GROWTH * json.len());
+    }
 
     #[test]
     fn detects_json_values_and_json_lines() {

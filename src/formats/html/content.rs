@@ -1,16 +1,17 @@
 use super::classify::{
-    BODY, CAPTION, COMMENTS, EXAMPLE, JUNK, META, NEGATIVE, POSITIVE, PROMO, RELATED, SHARE,
+    BODY, CAPTION, CHROME, COMMENTS, CONSENT, EXAMPLE, HEADER, JUNK, META, MODAL, NEGATIVE,
+    POSITIVE, PROMO, RELATED, SHARE,
 };
 use super::forum::POST_CHROME;
 use super::kind::Kind;
-use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN};
+use super::parse::{ARTICLE_BODY, DROPPED, Document, HIDDEN, Node, ROLE_CHROME, ROLE_MAIN, SPACE};
 use super::product::PRODUCT_CHROME;
 use super::section::{
-    PROSE_LINKED, heading_controls, is_titled, is_titled_prose, permalinks, title,
+    PROSE_LINKED, heading_controls, is_titled, is_titled_prose, permalinks, repeats_title, title,
 };
 use super::table::is_data_table;
 use super::tag::Tag;
-use super::{area, forum, listing, product};
+use super::{area, forum, lead, listing, notice, product, related};
 
 /// A pass that finds less text than this is retried with fewer removals.
 const ENOUGH_TEXT: u32 = 500;
@@ -20,6 +21,10 @@ const SHORT_TEXT: u32 = 140;
 const PARAGRAPH_TEXT: u32 = 25;
 /// A list or paragraph with more of its text in links than this is navigation.
 const LINKED: f32 = 0.7;
+/// A page with more of its text in links than this is an index of other pages.
+const INDEX_LINKED: f32 = 0.3;
+/// Class names that leave less than one part in this many of an area do not name furniture.
+const MISNAMED: u32 = 4;
 /// Unlinked text longer than this reads as a sentence.
 const SENTENCE_TEXT: u32 = 80;
 /// A list of at least this many links is a card, when a picture comes with them.
@@ -53,9 +58,9 @@ pub(super) struct Stat {
     inline: u32,
     pub paragraphs: u16,
     images: u16,
-    items: u16,
+    pub items: u16,
     inputs: u16,
-    headings: u32,
+    pub headings: u32,
     /// Characters inside `<blockquote>`, such as an embedded post.
     quoted: u32,
     /// Characters inside `<pre>`, such as a code sample.
@@ -249,7 +254,7 @@ fn tag_weight(tag: Tag) -> f32 {
     }
 }
 
-fn is_chrome_tag(tag: Tag) -> bool {
+pub(super) fn is_chrome_tag(tag: Tag) -> bool {
     matches!(
         tag,
         Tag::Nav | Tag::Aside | Tag::Footer | Tag::Header | Tag::Dialog | Tag::Menu | Tag::Form
@@ -329,10 +334,21 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
         return selection;
     }
     let listing = listing::find(document, stats);
-    let as_listing = |listing| area_selection(document, stats, listing, Pass::Listing, kind);
+    let as_listing = |listing| {
+        let area = main_holding(document, listing).unwrap_or(listing);
+        area_selection(document, stats, area, Pass::Listing, kind)
+    };
     let mut best: Option<(u32, Selection)> = None;
     let mut working = Vec::with_capacity(stats.len());
     for pass in [Pass::Strict, Pass::Loose, Pass::Bare] {
+        if pass == Pass::Bare
+            && !kind.article
+            && let Some(selection) = listing
+                .and_then(as_listing)
+                .or_else(|| short_page(document, stats, kind))
+        {
+            return selection;
+        }
         working.clear();
         working.extend_from_slice(stats);
         let selection = select_with(document, &mut working, pass, kind);
@@ -341,8 +357,10 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
             .iter()
             .map(|&root| working[root as usize].chars)
             .sum();
-        if length >= ENOUGH_TEXT || (length >= SHORT_TEXT && marks_body(document, &selection.roots))
-        {
+        let marked = length >= SHORT_TEXT
+            && (kind.article || length * MISNAMED > stats[0].chars)
+            && marks_body(document, &selection.roots);
+        if length >= ENOUGH_TEXT || marked {
             let holds_listing = listing.filter(|&listing| {
                 working[listing as usize].chars * 2 > length
                     && selection
@@ -362,7 +380,22 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
     best.map_or_else(|| Selection::whole(document), |(_, selection)| selection)
 }
 
+/// What a page with little text shows without its menus and footers: its main element, or else
+/// the whole page when it has a title. Class names that would take most of the text away say
+/// nothing about it, so then only landmarks and comments go.
+fn short_page(document: &Document, stats: &[Stat], kind: Kind) -> Option<Selection> {
+    let main = product::main(document, stats);
+    let area = main.unwrap_or(0);
+    [Pass::Area, Pass::Loose].into_iter().find_map(|names| {
+        let (selection, chars) = cleaned_area(document, stats, area, (names, Pass::Area), kind);
+        let titled = main.is_some() || holds_kept_title(document, &selection.removed, 0);
+        (titled && chars * 2 > stats[area as usize].chars).then_some(selection)
+    })
+}
+
 /// Selects `area` with the page's title, cleaned as an area, when any of its text survives.
+/// When class names take nearly all of it away, such as a front page of `promo` cards, only
+/// landmarks and comments go.
 fn area_selection(
     document: &Document,
     stats: &[Stat],
@@ -370,15 +403,36 @@ fn area_selection(
     pass: Pass,
     kind: Kind,
 ) -> Option<Selection> {
+    let (selection, chars) = cleaned_area(document, stats, area, (pass, pass), kind);
+    if !kind.is_known() && chars * MISNAMED < stats[area as usize].chars {
+        let (named, most) = cleaned_area(document, stats, area, (Pass::Loose, pass), kind);
+        if chars * MISNAMED < most {
+            return Some(named);
+        }
+    }
+    (chars > 0).then_some(selection)
+}
+
+/// Selects `area` with the page's title, and counts the text that survives: the first pass
+/// says what is furniture, the second how the rest is cleaned.
+fn cleaned_area(
+    document: &Document,
+    stats: &[Stat],
+    area: u32,
+    (names, pass): (Pass, Pass),
+    kind: Kind,
+) -> (Selection, u32) {
     let mut working = stats.to_vec();
-    let roots = area::with_title(document, &working, area);
-    let junk = junk(document, &working, pass, kind, &roots);
+    let mut roots = lead::before(document, &working, area, kind);
+    roots.push(area);
+    let junk = junk(document, &working, names, kind, &roots);
     let selection = clean(document, &mut working, &junk, roots, pass, kind);
-    selection
+    let chars = selection
         .roots
         .iter()
-        .any(|&root| working[root as usize].chars > 0)
-        .then_some(selection)
+        .map(|&root| working[root as usize].chars)
+        .sum();
+    (selection, chars)
 }
 
 fn marks_body(document: &Document, roots: &[u32]) -> bool {
@@ -402,7 +456,7 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
     let scores = scores(document, stats, &junk);
     let top = top_candidate(document, stats, &junk, &scores);
     if let Some(selection) = top
-        .and_then(|top| main_around(document, &junk, top, kind))
+        .and_then(|top| main_around(document, stats, &junk, top, kind))
         .and_then(|main| area_selection(document, stats, main, Pass::Area, kind))
     {
         return selection;
@@ -410,7 +464,17 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
     let roots = match top {
         Some(top) => {
             let top = sectioned(document, stats, &junk, top);
-            with_siblings(document, stats, &junk, &scores, top)
+            let joined = with_siblings(document, stats, &junk, &scores, top);
+            let titled = kind.article
+                || joined
+                    .iter()
+                    .any(|&root| holds_kept_title(document, &junk, root));
+            let mut roots = match joined.first() {
+                Some(&first) if !titled => lead::before(document, stats, first, kind),
+                _ => Vec::new(),
+            };
+            roots.extend(joined);
+            roots
         }
         None => vec![0],
     };
@@ -419,26 +483,53 @@ fn select_with(document: &Document, stats: &mut [Stat], pass: Pass, kind: Kind) 
 
 /// The `<main>` element, or `role="main"`, around a top candidate that the page did not mark
 /// as its body: the page says that element holds its content, so its title and introduction
-/// come with the scored block. On a page that is not an article, such as a landing page,
-/// that may be the top candidate itself.
-fn main_around(document: &Document, junk: &[bool], top: u32, kind: Kind) -> Option<u32> {
+/// come with the scored block. It may be the top candidate itself. A page that declares itself
+/// an article needs it only when the top candidate holds less than half of the element's prose,
+/// since what an article's main element adds to its story is other stories. A marked body that
+/// is largely links is an index, whose lists cleaning for an article would take away.
+fn main_around(
+    document: &Document,
+    stats: &[Stat],
+    junk: &[bool],
+    top: u32,
+    kind: Kind,
+) -> Option<u32> {
     let nodes = &document.nodes;
-    if is_marked_body(&nodes[top as usize]) {
+    let indexes = !kind.article && stats[top as usize].link_density() > INDEX_LINKED;
+    if is_marked_body(&nodes[top as usize]) && !indexes {
         return None;
     }
-    let mut ancestor = if kind.article {
-        nodes[top as usize].parent
-    } else {
-        top
-    };
-    while ancestor != 0 {
-        let node = nodes[ancestor as usize];
-        if (node.tag == Tag::Main || node.flags & ROLE_MAIN != 0) && !junk[ancestor as usize] {
-            return Some(ancestor);
+    let main = main_holding(document, top).filter(|&main| !junk[main as usize])?;
+    let prose = |index: u32| stats[index as usize].chars - stats[index as usize].links;
+    (!kind.article || prose(top) * 2 < prose(main)).then_some(main)
+}
+
+/// The main element around `area`, or `area` itself when it is one.
+fn main_holding(document: &Document, mut area: u32) -> Option<u32> {
+    while area != 0 {
+        let node = document.nodes[area as usize];
+        if node.tag == Tag::Main || node.flags & ROLE_MAIN != 0 {
+            return Some(area);
         }
-        ancestor = node.parent;
+        area = node.parent;
     }
     None
+}
+
+/// Whether `root` holds an `<h1>`, itself included, that is not in a removed subtree.
+fn holds_kept_title(document: &Document, removed: &[bool], root: u32) -> bool {
+    let nodes = &document.nodes;
+    let mut index = root;
+    while index < nodes[root as usize].end {
+        if removed[index as usize] {
+            index = nodes[index as usize].end;
+        } else if nodes[index as usize].tag == Tag::H1 {
+            return true;
+        } else {
+            index += 1;
+        }
+    }
+    false
 }
 
 /// The article that the top candidate is one titled section of, so the article's title,
@@ -480,6 +571,7 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
     let area = kept
         .last()
         .map_or(total, |&area| stats[area as usize].chars as f32);
+    let about_cookies = notice::is_subject(document);
     let mut holds_body = vec![false; nodes.len()];
     let mut holds_title = vec![false; nodes.len()];
     let mut titled = vec![false; nodes.len()];
@@ -532,7 +624,20 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
         let by_page = node.flags & page_chrome != 0
             && !holds_title[index]
             && stats[index].chars as f32 <= KEEP_SHARE * area;
-        let by_class = (node.flags & classes != 0
+        let mut marks = node.flags & classes;
+        if about_cookies && node.flags & CONSENT != 0 {
+            marks &= !MODAL;
+        }
+        let calls_to_action =
+            pass.is_area() && marks == PROMO && node.tag == Tag::A && !kind.article;
+        let heads_content = marks == CHROME
+            && !kind.article
+            && (holds_title[index]
+                && (pass.is_area() || belongs_to_section(document, index as u32, true))
+                || pass.is_area() && node.flags & HEADER != 0 && stats[index].headings > 0);
+        let by_class = (marks != 0
+            && !heads_content
+            && !calls_to_action
             && !in_heading[index]
             && node.tag != Tag::Th
             && !stats[index].is_quote()
@@ -541,7 +646,9 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
                     || is_titled_prose(document, stats, index as u32)
                     || (holds_title[index] && is_prose(&stats[index])))))
             || by_page;
-        let holds_prose = pass.is_area() && node.tag == Tag::Form && stats[index].paragraphs > 0;
+        let holds_prose = pass.is_area()
+            && node.tag == Tag::Form
+            && (stats[index].paragraphs > 0 || holds_title[index]);
         let embedded = match node.tag {
             Tag::Header => belongs_to_section(document, index as u32, true),
             Tag::Aside => {
@@ -839,9 +946,13 @@ pub(super) fn element_children(document: &Document, parent: u32) -> impl Iterato
     })
 }
 
-/// Removes a subtree and takes its text out of every ancestor's measurements.
+/// Removes a subtree and takes its text out of every ancestor's measurements, which never
+/// counted hidden content.
 pub(super) fn remove(document: &Document, stats: &mut [Stat], removed: &mut [bool], index: u32) {
     removed[index as usize] = true;
+    if is_excluded(document.nodes[index as usize].flags) {
+        return;
+    }
     let stat = stats[index as usize];
     let mut ancestor = document.nodes[index as usize].parent;
     loop {
@@ -878,11 +989,10 @@ fn clean(
             let drop = junk[index as usize]
                 || (pass != Pass::Bare
                     && !stats[index as usize].is_sample()
-                    && (((node.tag == Tag::Figcaption
-                        || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT))
-                        && !captions_example(document, stats, index))
+                    && (is_caption(document, stats, index)
                         || (node.flags & META != 0
                             && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
+                            && !(pass.is_area() && is_card_field(document, index, kind))
                             && node.flags & (BODY | ARTICLE_BODY) == 0
                             && chars < BYLINE_TEXT)
                         || (pass.is_strict()
@@ -913,6 +1023,9 @@ fn clean(
         if pass == Pass::Bare {
             continue;
         }
+        if kind.article || !pass.is_area() {
+            related::remove_blocks(document, stats, &mut removed, root);
+        }
         if pass.is_area() {
             area::tidy(document, stats, &mut removed, root);
             continue;
@@ -939,18 +1052,20 @@ fn clean(
             } else if paragraph {
                 stat.link_density() > LINKED
                     && stat.chars.saturating_sub(stat.links) <= SENTENCE_TEXT
+                    && !is_credit(document, stats, index)
             } else {
-                (matches!(
-                    node.tag,
-                    Tag::Div
-                        | Tag::Section
-                        | Tag::Ul
-                        | Tag::Ol
-                        | Tag::Table
-                        | Tag::Form
-                        | Tag::Fieldset
-                        | Tag::Figure
-                ) || (node.tag == Tag::Other && stat.has_blocks))
+                !is_announced(document, index)
+                    && (matches!(
+                        node.tag,
+                        Tag::Div
+                            | Tag::Section
+                            | Tag::Ul
+                            | Tag::Ol
+                            | Tag::Table
+                            | Tag::Form
+                            | Tag::Fieldset
+                            | Tag::Figure
+                    ) || (node.tag == Tag::Other && stat.has_blocks))
                     && conditionally_removed(document, stats, index)
             };
             if drop {
@@ -1002,6 +1117,61 @@ fn is_link_card(document: &Document, stats: &[Stat], index: u32) -> bool {
     let paragraph = stats[around as usize];
     nodes[around as usize].tag == Tag::P
         && paragraph.chars.saturating_sub(paragraph.links) > SENTENCE_TEXT
+}
+
+/// Whether a card's field, such as its time or section, on a page that lists other pages: it
+/// sits inside the card's link, where no author line does.
+fn is_card_field(document: &Document, index: u32, kind: Kind) -> bool {
+    !kind.is_known() && has_ancestor(document, index, Tag::A)
+}
+
+/// Whether a short paragraph of one link directly follows a quote, so it says whose words
+/// they are.
+fn is_credit(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let nodes = &document.nodes;
+    let parent = nodes[index as usize].parent;
+    let stat = stats[index as usize];
+    let mut before = index - 1;
+    if nodes[index as usize].tag != Tag::P || stat.anchors != 1 || stat.chars > SENTENCE_TEXT {
+        return false;
+    }
+    while before > parent
+        && (nodes[before as usize].flags & SPACE != 0 || nodes[before as usize].parent != parent)
+    {
+        before = if nodes[before as usize].parent == parent {
+            before - 1
+        } else {
+            nodes[before as usize].parent
+        };
+    }
+    before > parent && nodes[before as usize].tag == Tag::Blockquote
+}
+
+/// Whether a list follows a paragraph that ends in a colon.
+fn is_announced(document: &Document, index: u32) -> bool {
+    let nodes = &document.nodes;
+    let node = nodes[index as usize];
+    let mut before = index - 1;
+    if !matches!(node.tag, Tag::Ul | Tag::Ol) || before <= node.parent {
+        return false;
+    }
+    while before > node.parent && nodes[before as usize].flags & SPACE != 0 {
+        before -= 1;
+    }
+    let text = nodes[before as usize];
+    text.tag == Tag::Text
+        && nodes[text.parent as usize].tag == Tag::P
+        && nodes[text.parent as usize].parent == node.parent
+        && document.str(text.value).trim_end().ends_with(':')
+}
+
+/// Whether an element captions something other than a code sample or a table of data. An
+/// element with a heading of its own, such as a product's details under its picture, is none.
+fn is_caption(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let node = document.nodes[index as usize];
+    let stat = stats[index as usize];
+    let named = node.flags & CAPTION != 0 && stat.chars < CAPTION_TEXT && stat.headings == 0;
+    (node.tag == Tag::Figcaption || named) && !captions_example(document, stats, index)
 }
 
 /// Whether a caption belongs to a figure that shows code or a table of data.
@@ -1066,35 +1236,4 @@ fn has_ancestor(document: &Document, mut index: u32, tag: Tag) -> bool {
         }
     }
     false
-}
-
-/// Readability's test for a heading that repeats the page title, which is metadata rather than
-/// article text: most of the heading's words appear in the `<title>`.
-fn repeats_title(document: &Document, index: u32) -> bool {
-    let title = words(document.str(document.title));
-    if title.is_empty() {
-        return false;
-    }
-    let mut heading = String::new();
-    for node in &document.nodes[index as usize + 1..document.nodes[index as usize].end as usize] {
-        if node.tag == Tag::Text {
-            heading.push_str(document.str(node.value));
-            heading.push(' ');
-        }
-    }
-    let heading = words(&heading);
-    let length = |words: &[String]| words.iter().map(|word| word.len() + 1).sum::<usize>();
-    let unique: Vec<String> = heading
-        .iter()
-        .filter(|word| !title.contains(word))
-        .cloned()
-        .collect();
-    !heading.is_empty() && (length(&unique) as f32) < 0.25 * length(&heading) as f32
-}
-
-fn words(text: &str) -> Vec<String> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-        .map(str::to_lowercase)
-        .collect()
 }
