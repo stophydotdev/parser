@@ -82,7 +82,8 @@ pub(super) fn drop_all(document: &mut Document) {
         if node.flags & (HIDDEN | DROPPED) != 0 || own_content {
             index = node.end as usize;
         } else if is_candidate(node.tag, node.flags)
-            && (node.flags & CONSENT != 0 || node.end - index as u32 <= UNNAMED_NODES)
+            && (node.flags & CONSENT != 0
+                || (node.end - index as u32 <= UNNAMED_NODES && names_cookies(document, index)))
         {
             drop_inside(document, index);
             index = node.end as usize;
@@ -97,6 +98,16 @@ fn is_candidate(tag: Tag, flags: u32) -> bool {
         tag,
         Tag::Text | Tag::Html | Tag::Body | Tag::Main | Tag::Article
     ) && (tag == Tag::Dialog || flags & (CONSENT | MODAL | CHROME | ROLE_CHROME) != 0)
+}
+
+/// Whether any text inside the element holds "cookie", in either case of its first letter.
+fn names_cookies(document: &Document, index: usize) -> bool {
+    let inside = &document.nodes[index..document.nodes[index].end as usize];
+    inside.iter().any(|node| {
+        node.tag == Tag::Text
+            && node.value.end - node.value.start >= 6
+            && memchr::memmem::find(document.str(node.value).as_bytes(), b"ookie").is_some()
+    })
 }
 
 /// Drops the notices in the subtree at `root`, itself included, in one pass from its last node
