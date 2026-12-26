@@ -29,9 +29,15 @@ fn right_to_left(char: char) -> bool {
         && char.is_alphabetic()
 }
 
+/// Whether a character is a vowel or other sign drawn on the letter before it.
+fn mark(char: char) -> bool {
+    matches!(char, '\u{591}'..='\u{5bd}' | '\u{5bf}'..='\u{5c7}' | '\u{610}'..='\u{61a}' | '\u{64b}'..='\u{65f}' | '\u{670}' | '\u{6d6}'..='\u{6ed}')
+}
+
 /// Joins the pieces of every line written from right to left into its text in reading order.
 /// pdf_oxide leaves their words, and the letters of some, in the order of the page from left to
-/// right. A line stays as it is when its glyphs are not the letters of its text.
+/// right. A line stays as it is when it has vowel signs, whose letters the glyphs do not tell,
+/// or when its glyphs are not the letters of its text.
 pub(super) fn joined(mut spans: Vec<Span>, mut glyphs: Vec<TextChar>) -> Vec<Span> {
     glyphs.retain(|glyph| glyph.rotation_degrees.abs() < 1.0);
     glyphs.sort_by(|a, b| b.origin_y.total_cmp(&a.origin_y));
@@ -91,7 +97,10 @@ fn whole(piece: &[Span], text: String) -> Span {
 
 fn piece_text(piece: &[Span], line: &[&TextChar]) -> Option<String> {
     let texts = || piece.iter().map(|span| span.text.as_str());
-    if !leftward(texts()) || texts().map(str::len).sum::<usize>() > MAX_LINE_BYTES {
+    if !leftward(texts())
+        || texts().flat_map(str::chars).any(mark)
+        || texts().map(str::len).sum::<usize>() > MAX_LINE_BYTES
+    {
         return None;
     }
     let margin = GAP_EMS / 2.0 * piece[0].font_size;
