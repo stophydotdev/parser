@@ -150,6 +150,10 @@ mod tests {
         assert_eq!(kind(property, None, None), article);
         let declared = r#"<meta property="og:type" content="article">"#;
         assert!(kind(declared, None, None).article);
+        let plain = r#"<script type="application/ld+json">{"@type": "Article"}</script>"#;
+        assert!(kind(plain, None, None).article);
+        let website = format!(r#"<meta property="og:type" content="website">{plain}"#);
+        assert_eq!(kind(&website, None, None), article);
         let posting = r#"<script type="application/ld+json">{"@type": "BlogPosting"}</script>"#;
         assert!(kind(posting, None, None).article);
         let body = r#"<body itemscope itemtype="https://schema.org/NewsArticle"><p>x</p></body>"#;

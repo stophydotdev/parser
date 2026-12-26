@@ -5,6 +5,9 @@ use super::tag::Tag;
 
 /// No heading control's text is longer than this.
 const CONTROL_CHARS: u32 = 16;
+/// No more of the `<title>` than this is compared with a heading, so checking every heading
+/// stays linear.
+const TITLE_CHARS: usize = 512;
 /// A section with more of its text in links than this is a list of links, not prose.
 pub(super) const PROSE_LINKED: f32 = 0.5;
 
@@ -96,7 +99,9 @@ pub(super) fn permalinks(document: &Document, heading: u32) -> Vec<u32> {
 /// Readability's test for a heading that repeats the page title, which is metadata rather than
 /// article text: most of the heading's words appear in the `<title>`.
 pub(super) fn repeats_title(document: &Document, index: u32) -> bool {
-    let title = words(document.str(document.title));
+    let title = document.str(document.title);
+    let end = title.char_indices().nth(TITLE_CHARS);
+    let title = words(&title[..end.map_or(title.len(), |(at, _)| at)]);
     if title.is_empty() {
         return false;
     }

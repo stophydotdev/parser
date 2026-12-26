@@ -989,9 +989,7 @@ fn clean(
             let drop = junk[index as usize]
                 || (pass != Pass::Bare
                     && !stats[index as usize].is_sample()
-                    && (((node.tag == Tag::Figcaption
-                        || (node.flags & CAPTION != 0 && chars < CAPTION_TEXT))
-                        && !captions_example(document, stats, index))
+                    && (is_caption(document, stats, index)
                         || (node.flags & META != 0
                             && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
                             && node.flags & (BODY | ARTICLE_BODY) == 0
@@ -1135,6 +1133,15 @@ fn is_announced(document: &Document, index: u32) -> bool {
         && nodes[text.parent as usize].tag == Tag::P
         && nodes[text.parent as usize].parent == node.parent
         && document.str(text.value).trim_end().ends_with(':')
+}
+
+/// Whether an element captions something other than a code sample or a table of data. An
+/// element with a heading of its own, such as a product's details under its picture, is none.
+fn is_caption(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let node = document.nodes[index as usize];
+    let stat = stats[index as usize];
+    let named = node.flags & CAPTION != 0 && stat.chars < CAPTION_TEXT && stat.headings == 0;
+    (node.tag == Tag::Figcaption || named) && !captions_example(document, stats, index)
 }
 
 /// Whether a caption belongs to a figure that shows code or a table of data.

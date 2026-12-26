@@ -11,6 +11,10 @@ use super::tag::Tag;
 /// a wrapper around a whole page is not one because of its class and a link to a policy.
 const CHARS_PER_MENTION: u32 = 400;
 
+/// An element that only looks like a header, dialog or menu is not read for a notice when it
+/// holds more nodes than this, though the elements inside it are.
+const UNNAMED_NODES: u32 = 128;
+
 /// What a notice is about, then what it asks or says, in lowercase, in the languages of large
 /// sites. The first [`SUBJECTS`] entries are the subjects.
 const PHRASES: &[&str] = &[
@@ -44,7 +48,7 @@ const SUBJECTS: usize = 3;
 static MATCHER: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
     AhoCorasick::builder()
         .ascii_case_insensitive(true)
-        .kind(Some(AhoCorasickKind::ContiguousNFA))
+        .kind(Some(AhoCorasickKind::DFA))
         .build(PHRASES)
         .ok()
 });
@@ -77,7 +81,9 @@ pub(super) fn drop_all(document: &mut Document) {
         let own_content = about && (node.tag == Tag::Main || node.flags & ROLE_MAIN != 0);
         if node.flags & (HIDDEN | DROPPED) != 0 || own_content {
             index = node.end as usize;
-        } else if is_candidate(node.tag, node.flags) {
+        } else if is_candidate(node.tag, node.flags)
+            && (node.flags & CONSENT != 0 || node.end - index as u32 <= UNNAMED_NODES)
+        {
             drop_inside(document, index);
             index = node.end as usize;
         } else {

@@ -90,7 +90,7 @@ Web pages: the 181 pages of the [article extraction benchmark](https://github.co
 
 | Extractor | F1 | Precision | Recall | Time | CPU |
 |---|---:|---:|---:|---:|---:|
-| parser | 0.977 | 0.966 | 0.989 | 0.1 s | 0.1 s |
+| parser | 0.979 | 0.969 | 0.989 | 0.1 s | 0.1 s |
 | Trafilatura 2.4.0 | 0.960 | 0.942 | 0.978 | 2.7 s | 2.7 s |
 
 Every tool ran from Python with its default options and no OCR engine, one at a time, on the same 4-core 2.1 GHz Xeon. Kreuzberg's optional layout model was not used. The next best published scores, not run here, are opendataloader hybrid for PDF (0.907 overall, 0.928 on tables) and rs-trafilatura for web pages (F1 0.970). `bench/score.sh` and `bench/articles.sh` reproduce the parser scores.

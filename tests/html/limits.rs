@@ -46,3 +46,24 @@ fn an_element_with_millions_of_attributes_is_too_large_for_selectors() {
     };
     assert_eq!(parse(page.as_bytes(), options), Err(ParseError::TooLarge));
 }
+
+#[test]
+fn pages_of_titles_and_notices_convert_in_linear_time() {
+    let title = "word ".repeat(100_000);
+    for (part, count) in [
+        ("<h1>Other</h1>", 20_000),
+        ("<h3>Related articles</h3><p>x</p>", 20_000),
+        ("<h2>Related articles</h2><h3>Related posts</h3>", 20_000),
+        ("<div class=cookie>We use cookies", 300),
+        ("<div><ul><li><a href=x>x</a></ul>", 300),
+    ] {
+        let parts = part.repeat(count);
+        let page = format!(
+            "<html><title>{title}</title><body><header class=cookie>{parts}</header>\
+             <p>We use text.</p>{parts}<p>The end.</p></body></html>"
+        );
+        let started = std::time::Instant::now();
+        markdown(&page, ParseOptions::default());
+        assert!(started.elapsed().as_secs() < 20, "{part}");
+    }
+}

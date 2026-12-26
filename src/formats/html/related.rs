@@ -1,4 +1,4 @@
-use super::content::{Stat, element_children, remove};
+use super::content::{Stat, remove};
 use super::parse::Document;
 use super::tag::Tag;
 
@@ -51,23 +51,30 @@ pub(super) fn remove_blocks(
             head = nodes[head as usize].parent;
         }
         let parent = nodes[head as usize].parent;
-        let block: Vec<u32> = element_children(document, parent)
-            .skip_while(|&child| child < head)
-            .take_while(|&child| child == head || !outranks(nodes[child as usize].tag, node.tag))
-            .filter(|&child| !removed[child as usize])
-            .collect();
-        let chars: u32 = block.iter().map(|&child| stats[child as usize].chars).sum();
-        let end = block
-            .last()
-            .map_or(node.end, |&last| nodes[last as usize].end);
-        if chars as f32 <= MOST * stats[root as usize].chars as f32 {
-            for child in block {
+        let siblings = nodes[parent as usize].end;
+        let is_kept = |removed: &[bool], child: u32| {
+            !removed[child as usize] && nodes[child as usize].tag != Tag::Text
+        };
+        let mut end = nodes[head as usize].end;
+        let mut chars = stats[head as usize].chars;
+        while end < siblings && !outranks(nodes[end as usize].tag, node.tag) {
+            if is_kept(removed, end) {
+                chars += stats[end as usize].chars;
+            }
+            end = nodes[end as usize].end;
+        }
+        if chars as f32 > MOST * stats[root as usize].chars as f32 {
+            index = node.end;
+            continue;
+        }
+        let mut child = head;
+        while child < end {
+            if is_kept(removed, child) {
                 remove(document, stats, removed, child);
             }
-            index = end;
-        } else {
-            index = node.end;
+            child = nodes[child as usize].end;
         }
+        index = end;
     }
 }
 
@@ -80,15 +87,23 @@ fn is_named(document: &Document, stats: &[Stat], heading: u32) -> bool {
     if stats[heading as usize].chars > HEADING_CHARS {
         return false;
     }
+    let mut text = String::new();
     let inside = heading as usize + 1..document.nodes[heading as usize].end as usize;
-    let words: Vec<String> = document.nodes[inside]
+    for node in document.nodes[inside]
         .iter()
         .filter(|node| node.tag == Tag::Text)
-        .flat_map(|node| document.str(node.value).split_whitespace())
-        .map(str::to_lowercase)
-        .collect();
-    let text = words.join(" ");
-    HEADINGS.contains(&text.trim_end_matches([':', '…', '.']))
+    {
+        for word in document.str(node.value).split_whitespace() {
+            if !text.is_empty() {
+                text.push(' ');
+            }
+            text.push_str(word);
+        }
+    }
+    let text = text.trim_end_matches([':', '…', '.']);
+    HEADINGS
+        .iter()
+        .any(|named| text.eq_ignore_ascii_case(named))
 }
 
 #[cfg(test)]
