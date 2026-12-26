@@ -171,10 +171,9 @@ impl Reader {
         let known = if named("StructTreeRoot") {
             Some(Above { page: None })
         } else if depth < MAX_DEPTH {
-            self.inherited(parent, depth + 1)
-                .map(|above| Above {
-                    page: self.page(parent).or(above.page),
-                })
+            self.inherited(parent, depth + 1).map(|above| Above {
+                page: self.page(parent).or(above.page),
+            })
         } else {
             None
         };

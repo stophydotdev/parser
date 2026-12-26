@@ -1,4 +1,5 @@
 mod blocks;
+mod breaks;
 mod contain;
 mod headings;
 mod info;
@@ -39,7 +40,7 @@ pub(super) fn page_count(pdf: &[u8]) -> Result<usize, ParseError> {
 /// when none of the pages asked for can be read.
 fn pages(pdf: &[u8], options: ParseOptions) -> Result<Document, ParseError> {
     let ParseOptions { pages, stop, .. } = options;
-    let pdf = unicode::repaired(pdf);
+    let pdf = breaks::repaired(unicode::repaired(pdf));
     let reader = Reader::new(&pdf, stop.clone())?;
     let numbers: Vec<usize> = super::wanted(pages, reader.total_pages)?.collect();
     let mut lost = None;

@@ -20,7 +20,7 @@ pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
     while let Some(found) = memmem::find(&pdf[at..], b"stream").filter(|_| left > 0) {
         let keyword = at + found;
         at = keyword + b"stream".len();
-        let Some(start) = map_candidate(&pdf, keyword) else {
+        let Some(start) = stream_data(&pdf, keyword) else {
             continue;
         };
         let (probe, ..) = inflated(&mut inflate, &pdf[start..], PROBE_BYTES);
@@ -42,8 +42,9 @@ pub(super) fn repaired(pdf: &[u8]) -> Cow<'_, [u8]> {
     pdf
 }
 
-/// Where the data of a stream starts, when its dictionary could be a character map's.
-fn map_candidate(pdf: &[u8], keyword: usize) -> Option<usize> {
+/// Where the data of a stream starts, when its dictionary could be a character map's or a
+/// page's.
+pub(super) fn stream_data(pdf: &[u8], keyword: usize) -> Option<usize> {
     let head = &pdf[keyword.saturating_sub(MAX_DICTIONARY_BYTES)..keyword];
     if !head.trim_ascii_end().ends_with(b">>") {
         return None;
@@ -67,7 +68,11 @@ fn map_candidate(pdf: &[u8], keyword: usize) -> Option<usize> {
 
 /// About `limit` bytes of a zlib stream, how many bytes of the input they came from, and
 /// whether they are all of it.
-fn inflated(inflate: &mut Decompress, input: &[u8], limit: usize) -> (Vec<u8>, usize, bool) {
+pub(super) fn inflated(
+    inflate: &mut Decompress,
+    input: &[u8],
+    limit: usize,
+) -> (Vec<u8>, usize, bool) {
     inflate.reset(true);
     let mut out = Vec::with_capacity(limit.min(16 * PROBE_BYTES));
     let whole = loop {
@@ -88,7 +93,7 @@ fn inflated(inflate: &mut Decompress, input: &[u8], limit: usize) -> (Vec<u8>, u
     (out, read, whole)
 }
 
-fn deflated(map: &[u8], room: usize) -> Option<Vec<u8>> {
+pub(super) fn deflated(map: &[u8], room: usize) -> Option<Vec<u8>> {
     let mut packed = Vec::with_capacity(room);
     let status = Compress::new(Compression::best(), true)
         .compress_vec(map, &mut packed, FlushCompress::Finish)
