@@ -149,3 +149,12 @@ fn an_introduction_outside_the_story_and_a_paragraph_with_a_link_card_are_kept()
         "{markdown}"
     );
 }
+
+#[test]
+fn a_table_in_a_scrolling_box_is_kept() {
+    let table = "<table><thead><tr><th>Plan<th>Price</thead><tr><td>Paid<td>$5</table>";
+    for class in ["table-scroll", "scroll", "overflow-x-scroll"] {
+        let text = article(&format!("<div class='{class}'>{table}</div>"), "");
+        assert!(text.contains("| Paid | $5 |"), "{class}: {text}");
+    }
+}

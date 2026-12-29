@@ -158,7 +158,6 @@ const KEYWORDS: &[Keyword] = &[
     ("credit", Prefix, CAPTION),
     ("media", Word, NEGATIVE),
     ("contact", Word, NEGATIVE),
-    ("scroll", Word, NEGATIVE),
     ("shopping", Word, NEGATIVE),
     ("skyscraper", Word, NEGATIVE),
     ("shoutbox", Word, NEGATIVE),
