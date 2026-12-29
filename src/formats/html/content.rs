@@ -668,31 +668,38 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
         let holds_prose = pass.is_area()
             && node.tag == Tag::Form
             && (stats[index].paragraphs > 0 || holds_title[index]);
-        let embedded = match node.tag {
-            Tag::Header => belongs_to_section(document, index as u32, true),
-            Tag::Aside => {
-                let stat = stats[index];
-                node.flags & JUNK == 0
-                    && stat.inputs == 0
-                    && stat.material >= Material::Figure
-                    && stat.link_density() <= PROSE_LINKED
-                    && belongs_to_section(
-                        document,
-                        index as u32,
-                        stat.material == Material::Example && node.flags & EXAMPLE != 0,
-                    )
-            }
-            _ => false,
-        };
         let marked = titled[index]
             || by_class
-            || (is_chrome_tag(node.tag) && !holds_prose && !embedded)
+            || (is_chrome_tag(node.tag)
+                && !holds_prose
+                && !is_embedded(document, stats, index as u32))
             || node.flags & ROLE_CHROME != 0;
         let holds_page = stats[index].chars as f32 > 0.5 * total;
         junk[index] =
             marked && (titled[index] || node.flags & COMMENTS & classes != 0 || !holds_page);
     }
     junk
+}
+
+/// Whether a header or an aside is part of the text around it rather than the page's chrome.
+fn is_embedded(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let node = document.nodes[index as usize];
+    let stat = stats[index as usize];
+    match node.tag {
+        Tag::Header => belongs_to_section(document, index, true),
+        Tag::Aside => {
+            node.flags & JUNK == 0
+                && stat.inputs == 0
+                && stat.material >= Material::Figure
+                && stat.link_density() <= PROSE_LINKED
+                && belongs_to_section(
+                    document,
+                    index,
+                    stat.material == Material::Example && node.flags & EXAMPLE != 0,
+                )
+        }
+        _ => false,
+    }
 }
 
 /// Scores containers by the paragraphs inside them, the way Mozilla Readability does: each
