@@ -57,7 +57,7 @@ fn bulletin_boards_keep_every_post_in_order_without_its_furniture() {
          neighbour's network
          Channel 11 was packed",
         "Home Networking Board | Posts: | Joined: | Newbie | Quote | Post Reply
-         3 posts | Tue Feb 06 | OpenWrt | Quick Reply | Return to | Powered by",
+         3 posts | OpenWrt | Quick Reply | Return to | Powered by",
     );
     check(
         include_str!("../fixtures/html/invision.html"),
@@ -65,7 +65,7 @@ fn bulletin_boards_keep_every_post_in_order_without_its_furniture() {
         "# Sourdough starter smells
          sharply of acetone
          Just hungry",
-        "14 posts | Moderators | September 2 | Quote | Report | Join the conversation
+        "14 posts | Moderators | Quote | Report | Join the conversation
          Popular Contributors | Powered by",
     );
     check(
@@ -92,7 +92,7 @@ fn discourse_and_stack_exchange_keep_every_post_in_order_without_its_furniture()
          [Borrowing]
          [Vec::push]
          That fixed it",
-        "ferris_fan | April 10 | Likes | preview card | Related topics | Powered by",
+        "Likes | preview card | Related topics | Powered by",
     );
     check(
         include_str!("../fixtures/html/stackexchange.html"),
@@ -112,21 +112,27 @@ fn link_boards_keep_the_story_and_every_comment() {
         include_str!("../fixtures/html/hackernews.html"),
         "https://news.ycombinator.com/item?id=40",
         "[A tiny SQLite extension
+         212 points by [trigram]
+         [5 hours ago]
+         [87 comments]
+         [ada]
          900 ms to 30 ms
          a third the size
          https://fuzzy.example/bench
          accented characters",
-        "points | hours ago | reply | next | parent | comments | More | Guidelines
+        "reply | next | parent | More | Guidelines
          login",
     );
     check(
         include_str!("../fixtures/html/reddit.html"),
         "https://old.reddit.example/r/keyboards/comments/abc123/quietest_switch/",
         "quietest mechanical switch
+         submitted 6 hours ago by [clacky]
          blue switches
+         41 points
          Silent linears
          feel mushy",
-        "submitted | points | permalink | embed | save | give award | reply | share
+        "permalink | embed | save | give award | reply | share
          crosspost | enthusiasts | User Agreement",
     );
     check(
@@ -136,6 +142,22 @@ fn link_boards_keep_the_story_and_every_comment() {
          grep in their head
          wrong encoding",
         "Reply to This | Share | Score: | Insightful | wmeyer | Trademarks",
+    );
+}
+
+#[test]
+fn a_front_page_keeps_who_posted_each_story_when_its_points_and_comments() {
+    check(
+        include_str!("../fixtures/html/hackernews-front.html"),
+        "https://news.ycombinator.com/",
+        "[Time to DeClaude](https://de-claude.net/)
+         939 points by [hdjY28]
+         [3 hours ago]
+         [201 comments]
+         [Linux man-pages
+         515 points by [LawnGnome]
+         [241 comments]",
+        "login | newest | submit | Guidelines | More | Search",
     );
 }
 

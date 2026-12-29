@@ -112,6 +112,13 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
             })
             .unwrap_or_default(),
         tags,
+        feeds: document
+            .feeds
+            .iter()
+            .map(|&href| document.str(href).trim())
+            .filter(|href| !href.is_empty())
+            .map(|href| url::resolve(base, href))
+            .collect(),
         alternates: document
             .alternates
             .iter()
@@ -241,6 +248,7 @@ mod tests {
                 ("x-default", "https://news.example/2024/03/rain")
             ]
         );
+        assert_eq!(metadata.feeds, ["https://news.example/feed.xml"]);
         assert_eq!(metadata.tags.len(), 8);
         assert_eq!(metadata.tags[0].name, "og:description");
     }

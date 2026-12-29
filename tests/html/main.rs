@@ -55,6 +55,7 @@ fn keeps_the_article_and_drops_page_furniture() {
     assert_eq!(
         markdown(ARTICLE, options),
         "# Rain returns to the valley\n\n\
+         By Ana Diaz, March 3\n\n\
          After a dry winter, steady rain fell across the valley on Tuesday, filling reservoirs \
          that had dropped to record lows.\n\n\
          Farmers welcomed the change, although forecasters warned that the soil, baked hard for \

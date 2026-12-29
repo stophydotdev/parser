@@ -176,7 +176,8 @@ pub(super) fn base(document: &Document, base_url: Option<&str>) -> Option<String
         .count()
         + document.meta.len()
         + document.head_links.len()
-        + document.alternates.len();
+        + document.alternates.len()
+        + document.feeds.len();
     (base.len().saturating_mul(references) <= MAX_RESOLVED_BYTES).then_some(base)
 }
 

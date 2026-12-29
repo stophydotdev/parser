@@ -99,12 +99,29 @@ pub(super) fn permalinks(document: &Document, heading: u32) -> Vec<u32> {
 /// Readability's test for a heading that repeats the page title, which is metadata rather than
 /// article text: most of the heading's words appear in the `<title>`.
 pub(super) fn repeats_title(document: &Document, index: u32) -> bool {
+    let (title, heading) = title_and_heading(document, index);
+    let length = |words: &[String]| words.iter().map(|word| word.len() + 1).sum::<usize>();
+    let unique: Vec<String> = heading
+        .iter()
+        .filter(|word| !title.contains(word))
+        .cloned()
+        .collect();
+    !title.is_empty()
+        && !heading.is_empty()
+        && (length(&unique) as f32) < 0.25 * length(&heading) as f32
+}
+
+/// Whether a heading says exactly what the `<title>` does.
+pub(super) fn is_page_title(document: &Document, index: u32) -> bool {
+    let (title, heading) = title_and_heading(document, index);
+    !title.is_empty() && title == heading
+}
+
+/// The words of the `<title>` and of a heading.
+fn title_and_heading(document: &Document, index: u32) -> (Vec<String>, Vec<String>) {
     let title = document.str(document.title);
     let end = title.char_indices().nth(TITLE_CHARS);
     let title = words(&title[..end.map_or(title.len(), |(at, _)| at)]);
-    if title.is_empty() {
-        return false;
-    }
     let mut heading = String::new();
     for node in &document.nodes[index as usize + 1..document.nodes[index as usize].end as usize] {
         if node.tag == Tag::Text {
@@ -112,14 +129,7 @@ pub(super) fn repeats_title(document: &Document, index: u32) -> bool {
             heading.push(' ');
         }
     }
-    let heading = words(&heading);
-    let length = |words: &[String]| words.iter().map(|word| word.len() + 1).sum::<usize>();
-    let unique: Vec<String> = heading
-        .iter()
-        .filter(|word| !title.contains(word))
-        .cloned()
-        .collect();
-    !heading.is_empty() && (length(&unique) as f32) < 0.25 * length(&heading) as f32
+    (title, words(&heading))
 }
 
 fn words(text: &str) -> Vec<String> {

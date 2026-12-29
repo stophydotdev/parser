@@ -29,11 +29,14 @@ const MISNAMED: u32 = 4;
 const SENTENCE_TEXT: u32 = 80;
 /// A list of at least this many links is a card, when a picture comes with them.
 const CARD_LINKS: u16 = 3;
-const BYLINE_TEXT: u32 = 200;
+/// No line about the text, such as its author, date or tags, is longer than this.
+const DETAIL_TEXT: u32 = 200;
 const CAPTION_TEXT: u32 = 400;
 const SHARE_TEXT: u32 = 500;
-/// The longest label, such as "Filed under:", beside the links of a listing item's field.
-const FIELD_LABEL: u32 = 12;
+/// No count of comments, such as "12 comments", is longer than this.
+const COUNT_TEXT: u32 = 24;
+/// No such count holds more nodes than this, so checking every one stays linear.
+const COUNT_NODES: u32 = 16;
 /// Forum and product furniture holding more than this share of the text is content.
 const KEEP_SHARE: f32 = 0.4;
 
@@ -261,9 +264,25 @@ pub(super) fn is_chrome_tag(tag: Tag) -> bool {
     )
 }
 
-/// A listing item's field of links, such as its tags: links with at most a label beside them.
-fn is_link_field(stat: &Stat) -> bool {
-    stat.anchors > 0 && stat.chars.saturating_sub(stat.links) <= FIELD_LABEL
+/// Whether an element is a line about the text, such as its author, date or tags.
+pub(super) fn is_detail(node: &Node, stat: &Stat) -> bool {
+    node.flags & META != 0 && stat.chars < DETAIL_TEXT
+}
+
+/// Whether an element named for comments only counts them, such as "12 comments".
+fn is_count(document: &Document, stats: &[Stat], index: u32) -> bool {
+    let end = document.nodes[index as usize].end;
+    stats[index as usize].chars <= COUNT_TEXT
+        && end - index <= COUNT_NODES
+        && document.nodes[index as usize + 1..end as usize]
+            .iter()
+            .any(|node| {
+                node.tag == Tag::Text
+                    && document
+                        .str(node.value)
+                        .bytes()
+                        .any(|byte| byte.is_ascii_digit())
+            })
 }
 
 /// Whether a block is prose rather than a banner: at least two paragraphs, mostly not links.
@@ -291,12 +310,9 @@ fn is_marked_body(node: &Node) -> bool {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Pass {
-    /// A forum thread or a product page's main element: drops chrome by tag, role and class,
-    /// keeping a thread's comments, then cleans only post controls and link lists.
+    /// A forum thread, a listing or a product page's main element: drops chrome by tag, role
+    /// and class, keeping a thread's comments, then cleans only post controls and link lists.
     Area,
-    /// A listing, cleaned as an area, whose items keep their fields, such as author and date,
-    /// but not a field of links, such as tags, which lead to other listings.
-    Listing,
     /// Drops landmark chrome and boilerplate by class name, then cleans conditionally.
     Strict,
     /// Keeps elements that only their class names mark as boilerplate, except comments.
@@ -307,7 +323,7 @@ enum Pass {
 
 impl Pass {
     fn is_area(self) -> bool {
-        matches!(self, Self::Area | Self::Listing)
+        self == Self::Area
     }
 
     fn is_strict(self) -> bool {
@@ -336,7 +352,7 @@ pub(super) fn select(document: &Document, stats: &[Stat], kind: Kind) -> Selecti
     let listing = listing::find(document, stats);
     let as_listing = |listing| {
         let area = main_holding(document, listing).unwrap_or(listing);
-        area_selection(document, stats, area, Pass::Listing, kind)
+        area_selection(document, stats, area, Pass::Area, kind)
     };
     let mut best: Option<(u32, Selection)> = None;
     let mut working = Vec::with_capacity(stats.len());
@@ -560,7 +576,7 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
     let total = stats[0].chars as f32;
     let classes = match pass {
         Pass::Area if kind.forum => JUNK & !COMMENTS,
-        Pass::Strict | Pass::Area | Pass::Listing => JUNK,
+        Pass::Strict | Pass::Area => JUNK,
         Pass::Loose | Pass::Bare => COMMENTS,
     };
     let page_chrome = if pass.is_strict() {
@@ -627,6 +643,9 @@ fn junk(document: &Document, stats: &[Stat], pass: Pass, kind: Kind, kept: &[u32
         let mut marks = node.flags & classes;
         if about_cookies && node.flags & CONSENT != 0 {
             marks &= !MODAL;
+        }
+        if marks & COMMENTS != 0 && is_count(document, stats, index as u32) {
+            marks &= !COMMENTS;
         }
         let calls_to_action =
             pass.is_area() && marks == PROMO && node.tag == Tag::A && !kind.article;
@@ -978,6 +997,7 @@ fn clean(
         let end = nodes[root as usize].end;
         let mut kept = Vec::new();
         let mut table_end = 0;
+        let mut detail_end = 0;
         let mut index = root + 1;
         while index < end {
             let node = nodes[index as usize];
@@ -990,11 +1010,6 @@ fn clean(
                 || (pass != Pass::Bare
                     && !stats[index as usize].is_sample()
                     && (is_caption(document, stats, index)
-                        || (node.flags & META != 0
-                            && (pass != Pass::Listing || is_link_field(&stats[index as usize]))
-                            && !(pass.is_area() && is_card_field(document, index, kind))
-                            && node.flags & (BODY | ARTICLE_BODY) == 0
-                            && chars < BYLINE_TEXT)
                         || (pass.is_strict()
                             && node.flags & SHARE != 0
                             && chars < SHARE_TEXT
@@ -1017,7 +1032,10 @@ fn clean(
             if node.tag == Tag::Table && index >= table_end && is_data_table(document, index) {
                 table_end = node.end;
             }
-            kept.push((index, index < table_end));
+            if is_detail(&node, &stats[index as usize]) {
+                detail_end = detail_end.max(node.end);
+            }
+            kept.push((index, index < table_end.max(detail_end)));
             index += 1;
         }
         if pass == Pass::Bare {
@@ -1030,8 +1048,8 @@ fn clean(
             area::tidy(document, stats, &mut removed, root);
             continue;
         }
-        for &(index, in_data_table) in kept.iter().rev() {
-            if in_data_table {
+        for &(index, settled) in kept.iter().rev() {
+            if settled {
                 continue;
             }
             let node = nodes[index as usize];
@@ -1117,12 +1135,6 @@ fn is_link_card(document: &Document, stats: &[Stat], index: u32) -> bool {
     let paragraph = stats[around as usize];
     nodes[around as usize].tag == Tag::P
         && paragraph.chars.saturating_sub(paragraph.links) > SENTENCE_TEXT
-}
-
-/// Whether a card's field, such as its time or section, on a page that lists other pages: it
-/// sits inside the card's link, where no author line does.
-fn is_card_field(document: &Document, index: u32, kind: Kind) -> bool {
-    !kind.is_known() && has_ancestor(document, index, Tag::A)
 }
 
 /// Whether a short paragraph of one link directly follows a quote, so it says whose words

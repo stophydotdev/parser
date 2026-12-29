@@ -13,6 +13,7 @@ pub(super) const NAV: u32 = 1 << 5;
 pub(super) const CHROME: u32 = 1 << 6;
 pub(super) const MODAL: u32 = 1 << 7;
 pub(super) const HIDDEN: u32 = 1 << 8;
+/// A line about the text, such as its author, date or tags.
 pub(super) const META: u32 = 1 << 9;
 pub(super) const CAPTION: u32 = 1 << 10;
 pub(super) const POSITIVE: u32 = 1 << 11;
@@ -98,6 +99,7 @@ const KEYWORDS: &[Keyword] = &[
     ("dfp", Word, AD),
     ("sponsor", Prefix, AD),
     ("nav", Word, NAV),
+    ("navs", Word, NAV),
     ("navbar", Word, NAV),
     ("navigation", Word, NAV),
     ("subnav", Word, NAV),
@@ -202,13 +204,7 @@ static MATCHER: LazyLock<Option<AhoCorasick>> = LazyLock::new(|| {
         .ok()
 });
 
-const UNSIGNALLED: &[&[u8]] = &[
-    b"tag-",
-    b"category-",
-    b"postid-",
-    b"author-note",
-    b"authors-note",
-];
+const UNSIGNALLED: &[&[u8]] = &[b"tag-", b"category-", b"postid-"];
 
 /// Classifies an element by the words in its `class` or `id` value.
 pub(super) fn signals(value: &[u8]) -> u32 {
@@ -246,7 +242,7 @@ pub(super) fn signals(value: &[u8]) -> u32 {
         }
     }
     signals |= token.finish();
-    if signals & (JUNK | META | CAPTION) != 0 {
+    if signals & (JUNK | CAPTION) != 0 {
         signals |= NEGATIVE;
     }
     signals
@@ -320,6 +316,7 @@ mod tests {
         assert_eq!(signals(b"content-body-footer") & BODY, 0);
         assert_eq!(signals(b"hidden-xs") & HIDDEN, 0);
         assert_ne!(signals(b"sr-only") & HIDDEN, 0);
+        assert_eq!(signals(b"author") & NEGATIVE, 0);
         assert_eq!(signals(b"post type-post tag-social category-ads"), POSITIVE);
     }
 }

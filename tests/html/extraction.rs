@@ -174,7 +174,7 @@ fn page_references_count_toward_the_output_limit() {
 }
 
 #[test]
-fn keeps_content_whose_class_only_starts_like_author() {
+fn keeps_author_lines_and_content_whose_class_starts_like_author() {
     for class in [
         "authorization",
         "authority-info",
@@ -190,9 +190,52 @@ fn keeps_content_whose_class_only_starts_like_author() {
         assert!(text.contains("Send the token"), "{class} was dropped");
     }
     for class in ["author", "authors", "author-name", "authorName", "byline"] {
-        let name = format!(r#"<div class="{class}">Bo Lind</div>"#);
-        let html = ARTICLE.replacen("<p>Farmers", &format!("{name}<p>Farmers"), 1);
+        for name in ["Bo Lind", r#"<a href="/bo">Bo Lind</a>"#] {
+            let line = format!(r#"<div class="{class}">{name}</div>"#);
+            let html = ARTICLE.replacen("<p>Farmers", &format!("{line}<p>Farmers"), 1);
+            let text = markdown(&html, ParseOptions::default());
+            assert!(text.contains("Bo Lind"), "{class} was dropped");
+        }
+    }
+}
+
+#[test]
+fn keeps_the_tags_of_an_article_and_the_line_under_its_title() {
+    let tags: String = ["rain", "farms", "valley", "winter", "water", "soil"]
+        .map(|tag| format!(r#"<li><a href="/tag/{tag}">{tag}</a></li>"#))
+        .concat();
+    for list in [
+        format!(r#"<ul class="post-tags">{tags}</ul>"#),
+        format!(r#"<div class="tags"><ul>{tags}</ul></div>"#),
+    ] {
+        let html = ARTICLE
+            .replacen("<p>Farmers", &format!("{list}<p>Farmers"), 1)
+            .replacen("By Ana Diaz", r#"By <a href="/ana">Ana Diaz</a>"#, 1);
         let text = markdown(&html, ParseOptions::default());
-        assert!(!text.contains("Bo Lind"), "{class} was kept");
+        assert!(text.contains("[soil](/tag/soil)"), "{text}");
+        assert!(text.contains("By [Ana Diaz](/ana), March 3"), "{text}");
+        for dropped in ["Sport", "Snow in the hills", "Copyright", "Share"] {
+            assert!(!text.contains(dropped), "{dropped} in {text}");
+        }
+    }
+}
+
+#[test]
+fn a_listing_keeps_its_comment_counts() {
+    let stories: String = (1..7)
+        .map(|at| {
+            format!(
+                r#"<li class="story"><a href="/s/{at}">Story number {at}</a> <span class="points">{at}0 points</span> <a class="comments" href="/c/{at}">{at}2 comments</a></li>"#
+            )
+        })
+        .collect();
+    let html = format!(
+        r#"<html><body><nav><a href="/new">Newest</a></nav><ol>{stories}</ol><div class="comments"><p>A reader wrote this.</p></div><footer>Contact us</footer></body></html>"#
+    );
+    let text = markdown(&html, ParseOptions::default());
+    assert_eq!(text.matches("2 comments](/c/").count(), 6, "{text}");
+    assert_eq!(text.matches("0 points").count(), 6, "{text}");
+    for dropped in ["Newest", "A reader", "Contact us"] {
+        assert!(!text.contains(dropped), "{dropped} in {text}");
     }
 }
