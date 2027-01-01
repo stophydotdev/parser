@@ -15,8 +15,18 @@ use crate::{Images, ParseError};
 pub(super) enum Headings {
     /// Page furniture: drop them.
     DropEmpty,
-    /// Authored fragments, such as feed items: keep every heading.
+    /// Authored fragments, such as feed items, and parts the caller selected: keep every heading.
     Keep,
+}
+
+impl Headings {
+    pub(super) fn of(selected: bool) -> Self {
+        if selected {
+            Self::Keep
+        } else {
+            Self::DropEmpty
+        }
+    }
 }
 
 pub(super) fn blocks(

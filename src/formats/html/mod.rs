@@ -144,17 +144,12 @@ pub(super) fn extract(
         Some(article) => (article, content::Selection::whole(article)),
         None => (&document, selection),
     };
-    let headings = if include.is_empty() {
-        markdown::Headings::DropEmpty
-    } else {
-        markdown::Headings::Keep
-    };
     let markdown = render::markdown(&markdown::blocks(
         source,
         &selection.roots,
         &selection.removed,
         base,
-        headings,
+        markdown::Headings::of(!include.is_empty()),
         images,
     )?)?;
     budget.check(markdown.len())?;
