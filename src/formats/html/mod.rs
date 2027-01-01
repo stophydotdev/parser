@@ -149,7 +149,7 @@ pub(super) fn extract(
         &selection.roots,
         &selection.removed,
         base,
-        markdown::Headings::DropEmpty,
+        markdown::Headings::of(!include.is_empty()),
         images,
     )?)?;
     budget.check(markdown.len())?;

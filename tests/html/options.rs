@@ -60,6 +60,20 @@ fn include_and_exclude_selectors_choose_what_converts() {
 }
 
 #[test]
+fn a_selected_heading_stays_without_text_below_it() {
+    let html = "<html><body><h1>Title</h1><h2>Part</h2><p>Text</p><h2>End</h2></body></html>";
+    let selected = |tags: &[&str]| {
+        let options = ParseOptions {
+            include_tags: tags.iter().map(|&tag| tag.to_owned()).collect(),
+            ..ParseOptions::default()
+        };
+        markdown(html, options)
+    };
+    assert_eq!(selected(&["h1"]), "# Title");
+    assert_eq!(selected(&["h1", "h2"]), "# Title\n\n## Part\n\n## End");
+}
+
+#[test]
 fn cleaned_html_holds_the_same_content_as_the_markdown() {
     let options = ParseOptions {
         include_tags: vec!["figure".into()],
