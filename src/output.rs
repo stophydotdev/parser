@@ -88,6 +88,13 @@ pub struct Metadata {
         serde(skip_serializing_if = "Vec::is_empty")
     )]
     pub tags: Vec<MetaTag>,
+    /// The page's RSS and Atom feeds from `<link rel="alternate">`, resolved against the base
+    /// URL, in document order.
+    #[cfg_attr(
+        feature = "serialization",
+        serde(skip_serializing_if = "Vec::is_empty")
+    )]
+    pub feeds: Vec<String>,
     /// The page's translations from `<link rel="alternate" hreflang>`, in document order.
     #[cfg_attr(
         feature = "serialization",

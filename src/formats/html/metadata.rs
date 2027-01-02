@@ -45,21 +45,6 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
         .map(|url| (url, CanonicalSource::Link))
         .or_else(|| find(&["og:url"]).map(|url| (resolve(url), CanonicalSource::OpenGraph)));
     let (canonical_url, canonical_source) = canonical.unzip();
-    let mut robots = None;
-    for tag in tags
-        .iter()
-        .filter(|tag| tag.name.eq_ignore_ascii_case("robots"))
-    {
-        let rules = robots.get_or_insert_with(Robots::default);
-        for directive in tag
-            .content
-            .split(|c: char| c == ',' || c.is_ascii_whitespace())
-        {
-            let none = directive.eq_ignore_ascii_case("none");
-            rules.noindex |= none || directive.eq_ignore_ascii_case("noindex");
-            rules.nofollow |= none || directive.eq_ignore_ascii_case("nofollow");
-        }
-    }
     Metadata {
         title: present(collapse(document.str(document.title)))
             .or_else(|| find(&["og:title", "twitter:title"]))
@@ -92,7 +77,7 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
         site_name: find(&["og:site_name", "application-name"]).or_else(|| item("publisher")),
         canonical_url,
         canonical_source,
-        robots,
+        robots: robots(&tags),
         image: find(&[
             "og:image",
             "og:image:url",
@@ -112,6 +97,13 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
             })
             .unwrap_or_default(),
         tags,
+        feeds: document
+            .feeds
+            .iter()
+            .map(|&href| document.str(href).trim())
+            .filter(|href| !href.is_empty())
+            .map(|href| url::resolve(base, href))
+            .collect(),
         alternates: document
             .alternates
             .iter()
@@ -125,6 +117,26 @@ pub(super) fn metadata(document: &Document, base: Option<&str>, items: &[Value])
             })
             .collect(),
     }
+}
+
+/// What every `robots` tag says together, or `None` without one.
+fn robots(tags: &[MetaTag]) -> Option<Robots> {
+    let mut robots = None;
+    for tag in tags
+        .iter()
+        .filter(|tag| tag.name.eq_ignore_ascii_case("robots"))
+    {
+        let rules = robots.get_or_insert_with(Robots::default);
+        for directive in tag
+            .content
+            .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        {
+            let none = directive.eq_ignore_ascii_case("none");
+            rules.noindex |= none || directive.eq_ignore_ascii_case("noindex");
+            rules.nofollow |= none || directive.eq_ignore_ascii_case("nofollow");
+        }
+    }
+    robots
 }
 
 /// Types whose properties describe the page itself, rather than a thing it mentions.
@@ -241,6 +253,7 @@ mod tests {
                 ("x-default", "https://news.example/2024/03/rain")
             ]
         );
+        assert_eq!(metadata.feeds, ["https://news.example/feed.xml"]);
         assert_eq!(metadata.tags.len(), 8);
         assert_eq!(metadata.tags[0].name, "og:description");
     }

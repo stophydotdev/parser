@@ -116,7 +116,7 @@ fn a_heading_that_links_to_itself_keeps_its_text() {
 }
 
 #[test]
-fn a_page_of_quotes_keeps_each_quote_and_author_without_tag_links() {
+fn a_page_of_quotes_keeps_its_title_and_each_quote_author_and_tag() {
     let quotes = page(
         include_bytes!("../fixtures/html/golden/toscrape-quotes.html.gz"),
         "https://quotes.toscrape.com/",
@@ -124,12 +124,16 @@ fn a_page_of_quotes_keeps_each_quote_and_author_without_tag_links() {
     in_order(
         &quotes,
         &[
+            "# [Quotes to Scrape](https://quotes.toscrape.com/)",
             "“The world as we have created it is a process of our thinking.",
             "by Albert Einstein [(about)](https://quotes.toscrape.com/author/Albert-Einstein)",
+            "Tags: [change](https://quotes.toscrape.com/tag/change/page/1/)",
             "“A day without sunshine is like, you know, night.” by Steve Martin",
         ],
     );
-    assert!(!quotes.contains("/tag/"), "{quotes}");
+    for left_out in ["Login", "Top Ten tags", "GoodReads", "Next"] {
+        assert!(!quotes.contains(left_out), "{left_out} in {quotes}");
+    }
 }
 
 #[test]

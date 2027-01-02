@@ -13,17 +13,17 @@ pub(super) const POST_CHROME: u32 = 1 << 24;
 const THREAD_NAMES: &str = "mainbar block--messages messagelist ctopic fatitem comment-tree \
     page-body commentlisting commentarea thread-content topic-body posts linklisting fhitem-story";
 
-/// Class and id names, each a whole token, of per-post furniture in the same forums.
-const POST_NAMES: &str = "message-cell--user message-actionbar message-attribution message-footer \
-    message-lastedit message-userextras xfa-gptts-block p-body-sidebar p-body-sidebarcol \
-    js-quickreply block-outer messageuserinfo messageuserblock messagedetails dark_postrating \
-    extrauserinfo crawler-post-meta post-likes related-topics more-topics__list votecell \
-    post-layout--left user-info user-gravatar32 hot-network-questions js-post-menu post-form \
-    related sidebar js-comments-container comments-link post-signature ipscomment_author \
-    cauthorpane ipscomment_tools ipscomment_meta ipscomment_badges ipssidemenu ipswidget pagetop \
-    yclinks morelink subtext comhead votelinks ind onebox bbcodeblock--quote \
-    bbcodeblock--expandable postprofile tagline midcol commenttop post-actions post-toolbar \
-    reply-button share-button user-signature signature userinfo posthead action-bar side";
+/// Class and id names, each a whole token, of per-post furniture in the same forums. A line that
+/// says who wrote a post, when, or its points is not furniture.
+const POST_NAMES: &str = "message-cell--user message-actionbar message-footer message-lastedit \
+    message-userextras xfa-gptts-block p-body-sidebar p-body-sidebarcol js-quickreply block-outer \
+    messageuserinfo messageuserblock messagedetails dark_postrating extrauserinfo post-likes \
+    related-topics more-topics__list votecell post-layout--left user-info user-gravatar32 \
+    hot-network-questions js-post-menu post-form related sidebar js-comments-container \
+    comments-link post-signature ipscomment_author cauthorpane ipscomment_tools ipscomment_badges \
+    ipssidemenu ipswidget pagetop yclinks morelink votelinks ind onebox bbcodeblock--quote \
+    bbcodeblock--expandable postprofile midcol commenttop post-actions post-toolbar reply-button \
+    share-button user-signature signature userinfo posthead action-bar side";
 
 /// The names above as classifier keywords, and any name holding `ai-summary`.
 pub(super) fn keywords() -> impl Iterator<Item = Keyword> {

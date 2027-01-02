@@ -1,18 +1,18 @@
-use super::classify::{CAPTION, JUNK, META};
-use super::content::{Stat, is_chrome_tag};
+use super::classify::{CAPTION, JUNK};
+use super::content::{Stat, is_chrome_tag, is_detail};
 use super::forum::POST_CHROME;
 use super::kind::Kind;
 use super::parse::{DROPPED, Document, HIDDEN, ROLE_CHROME, ROLE_MAIN};
 use super::product::PRODUCT_CHROME;
-use super::section::{PROSE_LINKED, repeats_title};
+use super::section::{PROSE_LINKED, is_page_title, repeats_title};
 use super::tag::Tag;
 
-/// An introduction has at most this many paragraphs.
+/// An introduction has at most this many paragraphs and lines such as an author or a date.
 const PARAGRAPHS: usize = 3;
 
 /// What to render before `area`: the page's title, when it comes before the area and outside
-/// it, and the paragraphs between the two that introduce the area. A forum thread has no
-/// introduction but its first post.
+/// it, and the paragraphs, author, date and tags between the two that introduce the area. A
+/// forum thread has no introduction but its first post.
 pub(super) fn before(document: &Document, stats: &[Stat], area: u32, kind: Kind) -> Vec<u32> {
     let Some(title) = title(document, stats, area) else {
         return Vec::new();
@@ -29,13 +29,20 @@ pub(super) fn before(document: &Document, stats: &[Stat], area: u32, kind: Kind)
             index += 1;
             continue;
         }
-        let furniture = JUNK | META | CAPTION | POST_CHROME | PRODUCT_CHROME | ROLE_CHROME;
+        let furniture = JUNK | CAPTION | POST_CHROME | PRODUCT_CHROME | ROLE_CHROME;
         if node.flags & (HIDDEN | DROPPED | furniture) != 0 || is_chrome_tag(node.tag) {
             index = node.end;
             continue;
         }
+        let stat = stats[index as usize];
+        if is_detail(&node, &stat) {
+            if stat.chars > 0 {
+                lead.push(index);
+            }
+            index = node.end;
+            continue;
+        }
         if node.tag == Tag::P {
-            let stat = stats[index as usize];
             if stat.chars > 0 && stat.link_density() <= PROSE_LINKED {
                 lead.push(index);
             }
@@ -49,7 +56,7 @@ pub(super) fn before(document: &Document, stats: &[Stat], area: u32, kind: Kind)
 
 /// The page's first visible `<h1>` before `area` and outside it that is not furniture. One
 /// outside the main element, or in the page's own header, must repeat the `<title>`, and a
-/// site's name that links to its home page is no title.
+/// site's name that links to its home page is no title, unless it is all the `<title>` says.
 fn title(document: &Document, stats: &[Stat], area: u32) -> Option<u32> {
     let nodes = &document.nodes;
     let mut index = 1;
@@ -75,7 +82,8 @@ fn title(document: &Document, stats: &[Stat], area: u32) -> Option<u32> {
                 return None;
             }
             let certain = index < main_end || index >= header_end;
-            if !links_home(document, index) && (certain || repeats_title(document, index)) {
+            let names_site = links_home(document, index) && !is_page_title(document, index);
+            if !names_site && (certain || repeats_title(document, index)) {
                 return Some(index);
             }
             index = node.end;

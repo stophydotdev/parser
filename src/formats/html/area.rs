@@ -1,5 +1,5 @@
 use super::classify::CHROME;
-use super::content::{Stat, remove};
+use super::content::{Stat, is_detail, remove};
 use super::parse::{DROPPED, Document, HIDDEN, ROLE_CHROME, SPACE};
 use super::tag::Tag;
 
@@ -147,13 +147,15 @@ fn is_control(document: &Document, index: u32, chars: u32) -> bool {
 }
 
 /// Stophy's test for a list of links: five or more, holding most of its text, with no heading,
-/// paragraph of prose or text just before it to introduce it.
+/// paragraph of prose or text just before it to introduce it, that is not a text's own tags.
 fn is_link_list(document: &Document, stats: &[Stat], removed: &[bool], index: u32) -> bool {
+    let node = document.nodes[index as usize];
     let stat = stats[index as usize];
-    matches!(
-        document.nodes[index as usize].tag,
-        Tag::Ul | Tag::Ol | Tag::Dl
-    ) && stat.anchors >= LIST_LINKS
+    matches!(node.tag, Tag::Ul | Tag::Ol | Tag::Dl)
+        && ![index, node.parent]
+            .iter()
+            .any(|&at| is_detail(&document.nodes[at as usize], &stats[at as usize]))
+        && stat.anchors >= LIST_LINKS
         && stat.chars > 0
         && stat.links as f32 >= LIST_LINKED * stat.chars as f32
         && !is_introduced(document, stats, removed, index)

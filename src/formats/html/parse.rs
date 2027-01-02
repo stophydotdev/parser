@@ -83,6 +83,8 @@ pub(super) struct Document {
     /// `<link rel="alternate">` tags with an `hreflang`, as `hreflang` and `href`, in document
     /// order.
     pub alternates: Vec<(Span, Span)>,
+    /// `href` of each `<link rel="alternate">` tag whose type is RSS or Atom, in document order.
+    pub feeds: Vec<Span>,
     /// Contents of `<script type="application/ld+json">` elements, in document order.
     pub json_ld: Vec<Span>,
     /// Whether the page has a `<script>` that runs, rather than one that holds data.
@@ -150,6 +152,7 @@ pub(super) fn parse(html: &str, record_attributes: bool) -> Result<Document, Par
             meta: Vec::new(),
             head_links: Vec::new(),
             alternates: Vec::new(),
+            feeds: Vec::new(),
             json_ld: Vec::new(),
             scripts: false,
             app_shell: false,
@@ -231,6 +234,14 @@ struct Attributes {
     hidden: bool,
     /// Every attribute's name and value as byte ranges, collected only when they are recorded.
     all: Vec<((usize, usize), (usize, usize))>,
+}
+
+/// Whether a `<link>`'s `type` is RSS or Atom.
+fn is_feed(kind: &[u8]) -> bool {
+    let media = kind.split(|&byte| byte == b';').next().unwrap_or_default();
+    [&b"application/rss+xml"[..], b"application/atom+xml"]
+        .iter()
+        .any(|feed| media.trim_ascii().eq_ignore_ascii_case(feed))
 }
 
 pub(super) fn is_space(byte: u8) -> bool {
@@ -466,18 +477,23 @@ impl Parser<'_> {
                     let rel = self.decoded(rel.0, rel.1, true);
                     let href = self.decoded(href.0, href.1, true);
                     self.document.head_links.push((rel, href));
-                    if let Some(hreflang) = attributes.hreflang
-                        && self.document.alternates.len() < MAX_HEAD_TAGS
+                    let alternate = self
+                        .document
+                        .str(rel)
+                        .split_ascii_whitespace()
+                        .any(|token| token.eq_ignore_ascii_case("alternate"));
+                    if !alternate {
+                        return;
+                    }
+                    if attributes
+                        .kind
+                        .is_some_and(|(start, end)| is_feed(&self.src[start..end]))
                     {
-                        let alternate = self
-                            .document
-                            .str(rel)
-                            .split_ascii_whitespace()
-                            .any(|token| token.eq_ignore_ascii_case("alternate"));
-                        if alternate {
-                            let hreflang = self.decoded(hreflang.0, hreflang.1, true);
-                            self.document.alternates.push((hreflang, href));
-                        }
+                        self.document.feeds.push(href);
+                    }
+                    if let Some(hreflang) = attributes.hreflang {
+                        let hreflang = self.decoded(hreflang.0, hreflang.1, true);
+                        self.document.alternates.push((hreflang, href));
                     }
                 }
             }

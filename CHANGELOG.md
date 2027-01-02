@@ -2,6 +2,19 @@
 
 The Rust crate, the npm package and the Python package share these versions.
 
+## Unreleased
+
+### New
+
+- Rust: `Metadata` has a new field, `feeds`, with the address of each RSS and Atom feed the page names.
+
+### Fixed
+
+- Web pages keep author names, dates and tags beside their text.
+- Forum threads and front pages keep who posted, when, and the points and comment counts.
+- Lists of stories keep their comment counts.
+- A home page keeps its title when that title links to itself.
+
 ## v0.5.1
 
 ### Faster and lighter
